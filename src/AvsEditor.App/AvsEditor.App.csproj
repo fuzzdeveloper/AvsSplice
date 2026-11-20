@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AvsEditor.FrameServer\AvsEditor.FrameServer.csproj" />
+    <!-- The host runs out-of-process; reference it so its exe is copied alongside the app. -->
+    <ProjectReference Include="..\AvsEditor.Host\AvsEditor.Host.csproj" />
+  </ItemGroup>
+</Project>
