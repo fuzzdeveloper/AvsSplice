@@ -1,0 +1,132 @@
+# AvsEditor – design draft
+
+Status: **agreed draft**. Decisions log at the bottom.
+
+AvsPmod and VirtualDub2 (GPLv2) are **reference only** – no code is copied.
+
+## Goals
+
+- Timeline editor that produces clean, readable `.avs` scripts (the script is the
+  render format; the project file is the editing format).
+- Cover the operations used in `examples/`; anything else via hand-written code.
+- Accurate preview via AviSynth+ itself (what you see = what gets encoded).
+- Windows x64 only, AviSynth+ 3.7.4+ (C API interface 11), .NET 10 + WPF.
+
+## Non-goals (for now)
+
+- Parsing/round-tripping arbitrary hand-written `.avs` into a timeline.
+  (Existing scripts can still be used as a source via `Import()`.)
+- 32-bit, Linux, GPU effects, multicam, keyframe curves beyond linear ramps.
+
+## Solution layout
+
+| Project | Type | Purpose |
+|---|---|---|
+| `AvsEditor.Core` | class lib | Project model, JSON (de)serialization, script generator. No UI, no native code. Unit-tested. |
+| `AvsEditor.Avs` | class lib | P/Invoke wrapper over the AviSynth **C API** (dynamic load of `AviSynth.dll`). |
+| `AvsEditor.Host` | console exe | Out-of-process frame server: loads a script, serves frames/audio over a named pipe + shared memory. A crashing plugin kills the host, not the editor. |
+| `AvsEditor.App` | WPF exe | UI: media bin, timeline, inspector, preview, script view, code editor (AvalonEdit), export. |
+| `AvsEditor.Tests` | xUnit | Generator snapshot tests (+ optional runtime tests when AviSynth is present). |
+
+## Project model (JSON, `*.avsproj`)
+
+```
+Project
+  Settings     width, height, fps (rational), pixel type, audio rate/channels,
+               plugin paths, FFMS2 path. Chosen in a New Project dialog
+               (defaults 1920x1080, 30 fps, YV12, 48 kHz stereo) with a
+               "match first clip" option; editable later.
+  Media[]      id, path, kind (video|audio|image|avs|blank|custom), loader options
+               (fps override for images/VFR, audio-from-other-file, etc.).
+               Probed on import: has video? has audio? size, fps, length.
+               Videos without audio are fine (silence is generated).
+  TextStyles[] name, font, size, colour, halo, align, x/y (absolute or fraction of height)
+  CustomCode   global block (functions, LoadPlugin, etc.) inserted near the top
+  Timeline
+    MainTrack  ordered Segments: media ref, in/out (source frames), speed mode
+               (AssumeFPS / ChangeFPS / ConvertFPS), effects[], transition to next
+               (cut | dissolve N | fade-through-colour N)
+    Overlay tracks  items at timeline frames: media/box/colour, x/y, optional
+               size, opacity, fade-in/out frames, blend mode
+               (blend|add|multiply|…), transparency source (none | image
+               alpha | colour key | separate mask clip), effects[]
+    Text track items: text, style, start, length
+    Audio tracks items: media ref, source in/out, timeline start, gain, fade in/out,
+               mode (mix with main audio | replace main audio)
+    Global     fade in/out (+ colour), final custom code ("post-process")
+```
+
+Times are stored as **frames at the project fps** (matching how you already
+think in scripts); the UI shows frames and timecode.
+
+### Built-in effects (initial set)
+
+Crop, Resize/fit (letterbox/pad), Blur box (region + frame range + strength),
+Freeze frame (pause N frames, optional mute), Speed, Amplify/gain, Fade in/out,
+**Custom effect** (code snippet taking `last`). Rotate deferred (plugin; use
+custom code meanwhile).
+
+### Custom code – four insertion points
+
+1. **Global block** – functions/plugins, emitted after `LoadPlugin`s.
+2. **Custom source** – any expression returning a clip (e.g. `wowText()`),
+   usable on any track like a media file.
+3. **Custom effect** – snippet applied to a segment/item, with `last` = the clip;
+   may expose named parameters editable in the inspector.
+4. **Post-process** – appended before `return`.
+
+## Script generation
+
+- Deterministic, readable output with comments linking back to timeline items
+  (`# seg 3: MVI_7811.mp4 [4625..6620]`).
+- **Main-track** sources are normalized to the project format (size, fps,
+  pixel type, audio rate/channels; silent audio added if missing) so
+  `++`/`Dissolve` are safe.
+- **Overlay** sources are *not* scaled to project size: they keep their own
+  dimensions (optionally resized by the user) and only get fps/length/colour
+  handling needed by `Overlay`. Their audio is ignored unless explicitly used.
+- Masks: alpha is extracted explicitly (`ShowAlpha()` / `ColorKeyMask` →
+  `ShowAlpha()`) and passed as `Overlay(mask=…)`; images with alpha are
+  loaded with `pixel_type="RGB32"`.
+- Timed effects use generated helpers in the style of your own scripts
+  (split → apply → rejoin) rather than ad-hoc code per item.
+- Strings/paths are always escaped; never raw-concatenated user text.
+- Preview variant = same script + `ConvertToRGB32(matrix=…)`; the export script
+  doesn't include preview-only conversions.
+
+## Preview
+
+- Host evaluates the script, App requests frame N → BGRA into shared memory →
+  `WriteableBitmap`. Small LRU cache, prefetch ahead during playback.
+- Audio: host returns float samples; App plays via NAudio (WASAPI), audio clock
+  drives video presentation.
+- Re-generate + reload script on edit (debounced); keep current frame position.
+- Errors from evaluation/`GetFrame` shown inline (AviSynth draws error text in-frame anyway).
+
+## Export
+
+Presets mirroring `encode64.bat`: `ffmpeg-built` reads the `.avs` directly,
+audio extracted → `qaac -q2 -V63` → x264 (`-preset slower -tune film -crf 25`).
+Tool paths and arguments are configurable; progress parsed from ffmpeg output.
+
+## Milestones
+
+| # | Deliverable |
+|---|---|
+| M0 | Solution skeleton, C API wrapper, host process, **open any `.avs` and scrub/play it** (replaces MPC-HC preview immediately). |
+| M1 | Project model + generator, main track (sources, trims, dissolve/fade), script view, export. |
+| M2 | Text track with styles; audio tracks (mix/replace, gain, fades). |
+| M3 | Overlay tracks (opacity ramps, blend modes, colour key), blur box, crop/resize, speed, freeze. |
+| M4 | Custom code (all four insertion points), plugin management, AVS syntax highlighting/autocomplete. |
+| M5 | Polish: undo/redo, thumbnails, waveforms, shortcuts, autosave. |
+
+## Decisions log
+
+- Licence: own code; AvsPmod/VirtualDub2 reference only.
+- Units: frames at project fps, UI also shows timecode. Mixed-fps sources are
+  converted to project fps.
+- New-project dialog asks for format; defaults 30 fps, YV12, 48 kHz stereo.
+- Loader: FFMS2 only for now (per-clip loader choice later). Sources may lack audio.
+- Rotate: out of scope for now. Masked video overlays: in scope.
+- Overlays are not auto-scaled to project size.
+- Runtime: AviSynth+ 3.7.4 x64 (interface 11), .NET 10 SDK 10.0.404.

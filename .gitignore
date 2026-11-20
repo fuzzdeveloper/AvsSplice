@@ -1,0 +1,12 @@
+# build output
+bin/
+obj/
+.vs/
+*.user
+
+# local reference material (not part of this repo)
+AvsPmod/
+VirtualDub2/
+avisynthdocs/
+avisynthplus.readthedocs.io/
+AGENTS.md
