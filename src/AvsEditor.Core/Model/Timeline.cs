@@ -13,6 +13,12 @@ public sealed class Timeline
     /// <summary>Extra audio (narration, music), positioned in timeline frames and mixed over the main track.</summary>
     public List<AudioClip> Audio { get; set; } = [];
 
+    /// <summary>
+    /// Pictures over the main track (media or solid boxes). Drawn in lane order (lane 0 first,
+    /// so higher lanes are on top) and always underneath the text track.
+    /// </summary>
+    public List<OverlayItem> Overlays { get; set; } = [];
+
     /// <summary>Fade from colour at the very start (frames, 0 = none).</summary>
     public int FadeInFrames { get; set; }
     /// <summary>Fade to colour at the very end (frames, 0 = none).</summary>

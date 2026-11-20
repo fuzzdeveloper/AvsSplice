@@ -16,7 +16,8 @@ public sealed class Project
     public string NewId(string prefix)
     {
         var used = new HashSet<string>(Media.Select(m => m.Id).Concat(Timeline.Main.Select(s => s.Id))
-            .Concat(Timeline.Texts.Select(t => t.Id)).Concat(Timeline.Audio.Select(a => a.Id)));
+            .Concat(Timeline.Texts.Select(t => t.Id)).Concat(Timeline.Audio.Select(a => a.Id))
+            .Concat(Timeline.Overlays.Select(o => o.Id)));
         for (int i = 1; ; i++)
         {
             string id = prefix + i;

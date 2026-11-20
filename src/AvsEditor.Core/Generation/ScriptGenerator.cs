@@ -100,7 +100,48 @@ public sealed class ScriptGenerator
         var audioMedia = audioClips.Select(x => x.Media).Distinct().ToList();
         var texts = tl.Texts.Where(t => t.Length > 0 && t.Start >= 0 && t.Text.Length > 0).ToList();
 
-        var allMedia = sources.Select(x => x.Media).Concat(audioMedia)
+        // Overlay pictures and masks: loaded at their native size in their own format (never fitted
+        // to the project), because Overlay does the placing and scaling itself.
+        var overlayItems = new List<(OverlayItem Item, MediaItem? Media, MediaItem? MaskMedia)>();
+        foreach (var o in tl.Overlays)
+        {
+            if (o.Length <= 0) { _errors.Add($"Overlay {OverlayLabel(o)} has no length."); continue; }
+            if (o.Start < 0) { _errors.Add($"Overlay {OverlayLabel(o)} starts before the start of the timeline."); continue; }
+            MediaItem? media = null, maskMedia = null;
+            if (o.Kind == OverlayKind.Media)
+            {
+                media = _project.FindMedia(o.MediaId);
+                if (media == null) { _errors.Add($"Overlay {OverlayLabel(o)} refers to missing media '{o.MediaId}'."); continue; }
+                if (media.Kind == MediaKind.Audio) { _errors.Add($"{media.FileName} is audio-only and can't be used as an overlay."); continue; }
+            }
+            else if (o.Width is not > 0 || o.Height is not > 0)
+            {
+                _errors.Add($"Overlay {OverlayLabel(o)} (box) needs a positive width and height.");
+                continue;
+            }
+            if (o.Mask == OverlayMask.MaskClip)
+            {
+                maskMedia = _project.FindMedia(o.MaskMediaId ?? "");
+                if (maskMedia == null) { _errors.Add($"Overlay {OverlayLabel(o)} has no mask media (or it is missing)."); continue; }
+                if (maskMedia.Kind == MediaKind.Audio) { _errors.Add($"{maskMedia.FileName} is audio-only and can't supply a mask."); continue; }
+            }
+            overlayItems.Add((o, media, maskMedia));
+        }
+
+        var overlaySources = new List<(string Var, MediaItem Media, bool AsMask, int Frames)>();
+        void NeedOverlaySource(MediaItem m, bool asMask, int frames)
+        {
+            int idx = overlaySources.FindIndex(x => x.Media == m && x.AsMask == asMask);
+            if (idx < 0) overlaySources.Add(((asMask ? "ovm_" : "ov_") + SafeId(m.Id), m, asMask, frames));
+            else if (overlaySources[idx].Frames < frames) overlaySources[idx] = overlaySources[idx] with { Frames = frames };
+        }
+        foreach (var (o, media, maskMedia) in overlayItems)
+        {
+            if (media != null) NeedOverlaySource(media, false, OverlayIn(o, media) + o.Length);
+            if (maskMedia != null) NeedOverlaySource(maskMedia, true, OverlayIn(o, maskMedia) + o.Length);
+        }
+
+        var allMedia = sources.Select(x => x.Media).Concat(audioMedia).Concat(overlaySources.Select(x => x.Media))
             .Concat(sources.Select(x => x.Media.AudioReplacementId != null ? _project.FindMedia(x.Media.AudioReplacementId) : null).OfType<MediaItem>());
         if (allMedia.Any()) LoadPlugins(allMedia);
 
@@ -123,12 +164,22 @@ public sealed class ScriptGenerator
             }
             Line();
         }
+        if (overlaySources.Count > 0)
+        {
+            Line("# ---- overlay media (native size, not fitted to the project) ----");
+            foreach (var src in overlaySources)
+            {
+                EmitOverlaySource(src.Var, src.Media, src.AsMask, src.Frames);
+                Line();
+            }
+        }
 
         int length;
         if (validSegments.Count == 0)
         {
-            // Nothing on the main track: text/audio alone go over a blank clip.
-            int end = texts.Select(t => t.End + 1).Concat(audioClips.Select(x => x.Clip.End + 1)).DefaultIfEmpty(0).Max();
+            // Nothing on the main track: text/audio/overlays alone go over a blank clip.
+            int end = texts.Select(t => t.End + 1).Concat(audioClips.Select(x => x.Clip.End + 1))
+                .Concat(overlayItems.Select(x => x.Item.End + 1)).DefaultIfEmpty(0).Max();
             if (end == 0)
             {
                 EmitEmpty();
@@ -138,7 +189,7 @@ public sealed class ScriptGenerator
             Line($"BlankClip(length={end}, width={_s.Width}, height={_s.Height}, fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, " +
                  $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\", color={Color(_s.BorderColor)})");
             length = end;
-            EmitOverlays(length, audioClips, texts);
+            EmitOverlays(length, audioClips, texts, overlayItems);
             return Result(length);
         }
 
@@ -201,15 +252,20 @@ public sealed class ScriptGenerator
             }
         }
 
-        EmitOverlays(length, audioClips, texts);
+        EmitOverlays(length, audioClips, texts, overlayItems);
         return Result(length);
     }
 
-    /// <summary>Audio levels, audio clips, text, then global fades (which therefore apply to everything).</summary>
-    private void EmitOverlays(int length, List<(AudioClip Clip, MediaItem Media)> audioClips, List<TextItem> texts)
+    /// <summary>
+    /// Audio levels, audio clips, overlays, text, then global fades (which therefore apply to everything).
+    /// Overlays are drawn above the picture but below the text.
+    /// </summary>
+    private void EmitOverlays(int length, List<(AudioClip Clip, MediaItem Media)> audioClips, List<TextItem> texts,
+        List<(OverlayItem Item, MediaItem? Media, MediaItem? MaskMedia)> overlays)
     {
         EmitMainAudioLevels(length, audioClips.Select(x => x.Clip));
         EmitAudioClips(length, audioClips);
+        EmitOverlayItems(length, overlays);
         EmitTexts(length, texts);
 
         var tl = _project.Timeline;
@@ -224,6 +280,204 @@ public sealed class ScriptGenerator
         Line();
         Line("return last");
     }
+
+    /// <summary>
+    /// Draws the overlay pictures over the main track. Each overlay splits the track into
+    /// "before / overlay frames / after" and splices the composited middle piece back in, so the
+    /// total length never changes. Lane order is stacking order (lane 0 first, so higher lanes
+    /// end up on top). Overlays never contribute audio.
+    /// </summary>
+    private void EmitOverlayItems(int length, List<(OverlayItem Item, MediaItem? Media, MediaItem? MaskMedia)> overlays)
+    {
+        foreach (var (o, _, _) in overlays.Where(x => x.Item.Start >= length))
+            _warnings.Add($"Overlay {OverlayLabel(o)} starts after the end of the video and is not shown.");
+        var shown = overlays.Where(x => x.Item.Start < length)
+            .OrderBy(x => x.Item.Lane).ThenBy(x => x.Item.Start).ThenBy(x => x.Item.Id).ToList();
+        if (shown.Count == 0) return;
+
+        Line();
+        Line("# ---- overlays (pictures over the main track; lane 0 first, so higher lanes are on top) ----");
+        int k = 0;
+        foreach (var (o, media, maskMedia) in shown)
+        {
+            k++;
+            int s = o.Start, e = Math.Min(o.End, length - 1), n = e - s + 1;
+            if (n < o.Length)
+                _warnings.Add($"Overlay {OverlayLabel(o)} is cut off at the end of the video ({o.Length - n} frames).");
+
+            string pic = "p" + k;
+            var (pw, ph) = EmitOverlayPicture(pic, o, media, n);
+            string? mask = EmitOverlayMask("m" + k, o, pic, maskMedia, n, pw, ph);
+
+            var args = new List<string> { pic };
+            if (o.X != 0) args.Add($"x={o.X}");
+            if (o.Y != 0) args.Add($"y={o.Y}");
+            if (mask != null) args.Add($"mask={mask}");
+            if (o.Opacity < 1) args.Add($"opacity={Float(Math.Clamp(o.Opacity, 0, 1))}");
+            if (o.Mode != OverlayMode.Blend) args.Add($"mode={Quote(o.Mode.ToString().ToLowerInvariant())}");
+            bool odd = pw % 2 != 0 || ph % 2 != 0;
+            if (odd && _s.PixelType is PixelType.YV12 or PixelType.YV16) args.Add("use444=true");
+
+            string what = o.Kind == OverlayKind.Box ? "box" : "picture";
+            string label = o.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
+            string mode = o.Mode.ToString().ToLowerInvariant();
+            Line($"# overlay {k}{label}: {what} at frames {s}..{e} ({mode}{(mask != null ? ", masked" : "")})");
+            Line($"o{k} = last.Trim({s}, length={n})");
+            Line($"o{k} = Overlay(o{k}, {string.Join(", ", args)})");
+            string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
+            string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
+            Line($"last = {before}o{k}{after}");
+        }
+    }
+
+    /// <summary>Emits the overlay picture clip and returns its size in pixels.</summary>
+    private (int Width, int Height) EmitOverlayPicture(string pic, OverlayItem o, MediaItem? media, int n)
+    {
+        if (o.Kind == OverlayKind.Box)
+        {
+            int bw = o.Width ?? 0, bh = o.Height ?? 0;
+            Line($"{pic} = BlankClip(last, length={n}, width={bw}, height={bh}, pixel_type=\"RGB32\", color={Color(o.BoxColor)})");
+            return (bw, bh);
+        }
+
+        var m = media!;
+        string src = "ov_" + SafeId(m.Id);
+        int inFrame = OverlayIn(o, m);
+        int avail = n;
+        if (m.Kind != MediaKind.Image && m.FramesAt(_s.Fps) is int total)
+        {
+            int left = total - inFrame;
+            if (left <= 0)
+            {
+                _warnings.Add($"Overlay {OverlayLabel(o)} starts past the end of {m.FileName}; its last frame is held.");
+                inFrame = Math.Max(0, total - 1);
+                avail = 1;
+            }
+            else if (left < n)
+            {
+                _warnings.Add($"Overlay {OverlayLabel(o)} runs past the end of {m.FileName}; its last frame is held.");
+                avail = left;
+            }
+        }
+        Line($"{pic} = {src}.Trim({inFrame}, length={avail})");
+        if (avail < n)
+            Line($"{pic} = {pic}.Loop(-1, {avail - 1}, {avail - 1}).Trim(0, length={n})  # hold the last frame");
+
+        int ow = m.Info?.Width ?? 0, oh = m.Info?.Height ?? 0;
+        int w = o.Width is int rw && rw > 0 ? rw : 0;
+        int h = o.Height is int rh && rh > 0 ? rh : 0;
+        if (w == 0 && h == 0) { w = ow; h = oh; }
+        else if (w == 0 && ow > 0 && oh > 0) w = Math.Max(1, (int)Math.Round((double)ow * h / oh));
+        else if (h == 0 && ow > 0 && oh > 0) h = Math.Max(1, (int)Math.Round((double)oh * w / ow));
+        if (w > 0 && h > 0 && (w != ow || h != oh))
+        {
+            bool rgb = m.Kind == MediaKind.Image || (m.Info?.PixelFormat is { } pf && IsRgbFormat(pf));
+            if ((w % 2 != 0 || h % 2 != 0) && !rgb)
+                Line($"{pic} = {pic}.ConvertToRGB32()  # odd size: resize in RGB (subsampled YUV resizers need even sizes)");
+            Line($"{pic} = {pic}.{_s.Resizer}({w}, {h})  # stretch {ow}x{oh} -> {w}x{h}");
+        }
+        else if (ow <= 0 || oh <= 0)
+        {
+            _warnings.Add($"{m.FileName} has not been probed; its overlay size is unknown.");
+        }
+        return (w > 0 ? w : ow, h > 0 ? h : oh);
+    }
+
+    /// <summary>
+    /// Emits the mask clip for an overlay (white = opaque, black = transparent), or null when
+    /// none is needed. Fades are implemented by ramping this mask, so an overlay with a fade but
+    /// no mask gets a plain white mask.
+    /// </summary>
+    private string? EmitOverlayMask(string mask, OverlayItem o, string pic, MediaItem? maskMedia, int n, int pw, int ph)
+    {
+        bool fades = o.FadeIn > 0 || o.FadeOut > 0;
+        bool defined = false;
+        switch (o.Mask)
+        {
+            case OverlayMask.Alpha:
+                Line($"{mask} = {pic}.ConvertToRGB32().ShowAlpha(pixel_type=\"y\")  # alpha channel as mask");
+                defined = true;
+                break;
+
+            case OverlayMask.ColorKey:
+                Line($"{mask} = {pic}.ConvertToRGB32().ResetMask().ColorKeyMask({Color(o.KeyColor)}, {Math.Clamp(o.KeyTolerance, 0, 255)}).ShowAlpha(pixel_type=\"y\")  # colour key {Color(o.KeyColor)}");
+                defined = true;
+                break;
+
+            case OverlayMask.MaskClip:
+            {
+                var mm = maskMedia!;
+                string src = "ovm_" + SafeId(mm.Id);
+                int inFrame = OverlayIn(o, mm);
+                int avail = n;
+                if (mm.Kind != MediaKind.Image && mm.FramesAt(_s.Fps) is int total)
+                {
+                    int left = total - inFrame;
+                    if (left <= 0) { inFrame = Math.Max(0, total - 1); avail = 1; }
+                    else if (left < n) avail = left;
+                }
+                Line($"{mask} = {src}.Trim({inFrame}, length={avail})");
+                if (avail < n)
+                    Line($"{mask} = {mask}.Loop(-1, {avail - 1}, {avail - 1}).Trim(0, length={n})  # hold the last frame");
+                int mw = mm.Info?.Width ?? 0, mh = mm.Info?.Height ?? 0;
+                if (mw > 0 && mh > 0 && pw > 0 && ph > 0 && (mw != pw || mh != ph))
+                {
+                    _warnings.Add($"Mask {mm.FileName} ({mw}x{mh}) is resized to the overlay size ({pw}x{ph}).");
+                    Line($"{mask} = {mask}.{_s.Resizer}({pw}, {ph})");
+                }
+                defined = true;
+                break;
+            }
+        }
+
+        if (!defined)
+        {
+            if (!fades) return null;
+            Line($"{mask} = BlankClip({pic}, length={n}, pixel_type=\"Y8\", colors=[255])  # white mask to fade");
+        }
+        if (o.FadeIn > 0) Line($"{mask} = {mask}.FadeIn0({Math.Min(o.FadeIn, n)})");
+        if (o.FadeOut > 0) Line($"{mask} = {mask}.FadeOut0({Math.Min(o.FadeOut, n)})");
+        return mask;
+    }
+
+    /// <summary>
+    /// Emits an overlay picture or mask source at its native size and format. Unlike the main
+    /// track it is not fitted to the project: Overlay places and scales it.
+    /// </summary>
+    private void EmitOverlaySource(string v, MediaItem media, bool asMask, int frames)
+    {
+        var info = media.Info;
+        string path = Quote(media.Path);
+        string what = asMask ? "mask" : "overlay";
+        Line($"# {v}: {what} {Comment(media.FileName)}{(info != null ? $" ({Comment(info.ToString())})" : "")}");
+        if (info == null)
+            _warnings.Add($"{media.FileName} has not been probed; assuming its size and format are usable.");
+
+        if (media.Kind == MediaKind.Image)
+        {
+            frames = Math.Max(1, frames);
+            Line($"{v} = ImageSource({path}, end={frames - 1}, pixel_type=\"{(asMask ? "Y8" : "RGB32")}\").AssumeFPS({_s.Fps.Num}, {_s.Fps.Den})");
+            return;
+        }
+
+        Line($"{v} = FFVideoSource({path}, fpsnum={_s.Fps.Num}, fpsden={_s.Fps.Den})");
+        if (info is { BitDepth: > 8 }) Line($"{v} = {v}.ConvertBits(8)");
+        if (asMask)
+        {
+            Line($"{v} = {v}.ConvertToY()");
+            if (info is not { IsFullRange: true })
+                Line($"{v} = {v}.ColorYUV(levels=\"TV->PC\")  # mask: TV range -> full range");
+        }
+        else if (info is { IsFullRange: true } && info.PixelFormat is { } pf && !IsRgbFormat(pf))
+        {
+            Line($"{v} = {v}.ColorYUV(levels=\"PC->TV\")  # full-range source");
+        }
+    }
+
+    /// <summary>Source frame an overlay starts at (images ignore <see cref="OverlayItem.In"/>).</summary>
+    private static int OverlayIn(OverlayItem o, MediaItem m) => m.Kind == MediaKind.Image ? 0 : o.In;
+
+    private static string OverlayLabel(OverlayItem o) => o.Label is { Length: > 0 } l ? l : o.Id;
 
     /// <summary>Scales the main track's audio under audio clips whose MainVolume isn't 1 (overlaps: lowest wins).</summary>
     private void EmitMainAudioLevels(int length, IEnumerable<AudioClip> clips)

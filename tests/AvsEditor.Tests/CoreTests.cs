@@ -73,6 +73,64 @@ public class CoreModelTests
     }
 
     [Fact]
+    public void ProjectFile_RoundTripsOverlays()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "avsed-proj-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string projPath = Path.Combine(dir, "overlays.avsproj");
+            var p = new Project();
+            p.Media.Add(new MediaItem { Id = "m1", Path = Path.Combine(dir, "a.png"), Kind = MediaKind.Image });
+            p.Media.Add(new MediaItem { Id = "m2", Path = Path.Combine(dir, "mask.png"), Kind = MediaKind.Image });
+            p.Timeline.Overlays.Add(new OverlayItem
+            {
+                Id = "o1", Kind = OverlayKind.Media, MediaId = "m1", In = 7, Start = 12, Length = 40, Lane = 2,
+                X = -30, Y = 25, Width = 200, Height = 120, Opacity = 0.35, FadeIn = 6, FadeOut = 9,
+                Mode = OverlayMode.Multiply, Mask = OverlayMask.MaskClip, MaskMediaId = "m2", Label = "logo",
+            });
+            p.Timeline.Overlays.Add(new OverlayItem
+            {
+                Id = "o2", Kind = OverlayKind.Box, Start = 0, Length = 15, Width = 300, Height = 80,
+                BoxColor = 0x112233, Mask = OverlayMask.ColorKey, KeyColor = 0x00FF00, KeyTolerance = 42,
+            });
+
+            ProjectFile.Save(p, projPath);
+            var q = ProjectFile.Load(projPath);
+            Assert.Equal(2, q.Timeline.Overlays.Count);
+            var a = q.Timeline.Overlays[0];
+            Assert.Equal("m1", a.MediaId);
+            Assert.Equal(7, a.In);
+            Assert.Equal(12, a.Start);
+            Assert.Equal(40, a.Length);
+            Assert.Equal(2, a.Lane);
+            Assert.Equal(-30, a.X);
+            Assert.Equal(25, a.Y);
+            Assert.Equal(200, a.Width);
+            Assert.Equal(120, a.Height);
+            Assert.Equal(0.35, a.Opacity);
+            Assert.Equal(6, a.FadeIn);
+            Assert.Equal(9, a.FadeOut);
+            Assert.Equal(OverlayMode.Multiply, a.Mode);
+            Assert.Equal(OverlayMask.MaskClip, a.Mask);
+            Assert.Equal("m2", a.MaskMediaId);
+            Assert.Equal("logo", a.Label);
+            var b = q.Timeline.Overlays[1];
+            Assert.Equal(OverlayKind.Box, b.Kind);
+            Assert.Equal(0x112233, b.BoxColor);
+            Assert.Equal(OverlayMask.ColorKey, b.Mask);
+            Assert.Equal(0x00FF00, b.KeyColor);
+            Assert.Equal(42, b.KeyTolerance);
+            Assert.Equal(300, b.Width);
+            Assert.Equal(80, b.Height);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public void Prober_ParsesVfrMkvWithoutAudio()
     {
         const string json = """

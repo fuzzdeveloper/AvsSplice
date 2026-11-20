@@ -5,7 +5,8 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 ## Progress (keep updated)
 
-Last updated: M2b implemented (not yet committed), awaiting the user's manual UI test.
+Last updated: M3a (overlay model + generator + runtime tests) implemented, awaiting the
+user's review. M2b UI is committed and tested.
 
 | Milestone | State | Commits |
 |---|---|---|
@@ -14,10 +15,13 @@ Last updated: M2b implemented (not yet committed), awaiting the user's manual UI
 | M1b Editor UI | ✅ done, manually tested by user | `a3305f6` |
 | M1c Export | ✅ done | `93748b9` |
 | M2a Text + audio model/generator | ✅ done (no UI yet) | `2a4b037` + MainVolume>1 fix |
-| M2b Text/audio UI | 🧪 built, user testing | |
-| M3 Overlays, M4 custom code, M5 polish | planned | |
+| M2b Text/audio UI | ✅ done | |
+| M3a Overlay model + generator | ✅ done (no UI yet) | |
+| M3b Overlay UI | planned | |
+| M3c Blur box, crop/resize, speed, freeze | planned | |
+| M4 custom code, M5 polish | planned | |
 
-51 tests pass, clean build, 0 warnings. Checked by the agent (UIA, no mouse):
+60 tests pass, clean build, 0 warnings. Checked by the agent (UIA, no mouse):
 `vids/m2b-smoke.avsproj` opens and draws lanes/items; "Add text" picks a free
 lane, selects it and opens the text panel; multiline text with quotes, size and
 empty outline apply and render in the preview. Everything with the mouse
@@ -59,7 +63,48 @@ don't reach WPF, so the agent can't drive it.
 
 User feedback round 1 (after `892c1ea`) applied: items 2, 4, 8 above.
 
-### Next: M3 (overlay tracks) – after the user signs off M2b
+### M3a (built) – overlays in the model and the generator
+
+An overlay is a picture placed over the main track: a media item (video or still
+image) or a solid colour `box` (W×H, colour, opacity). Overlays live in lanes;
+lane order is stacking order (lane 0 first, so higher lanes end up on top) and
+they are always drawn **beneath the text track**. They never contribute audio.
+
+- Model: `OverlayItem` in `Model/Overlay.cs`, `Timeline.Overlays`;
+  `Edits.AddOverlay` / `Edits.AddBox` (first free lane from a given lane).
+- Placement: `X`/`Y` in project pixels (negatives allowed), optional
+  `Width`/`Height` stretch (one may be omitted → aspect ratio kept).
+- Transparency: `None` (opaque), `Alpha` (image/video alpha), `ColorKey`
+  (colour + tolerance), `MaskClip` (a second media item, white = opaque).
+- Opacity 0..1 and fade in/out in frames. Fades ramp the mask with
+  `FadeIn0`/`FadeOut0`, so an overlay without a mask gets a plain white mask
+  when it fades.
+- Blend modes: AviSynth's own set – blend, add, subtract, multiply, darken,
+  lighten.
+- Generator: overlay sources are loaded at native size in their own format
+  (never fitted to the project); each item splits the track
+  (`last.Trim(0, length=s) ++ overlay-frames ++ last.Trim(e+1, …)`), so the
+  total length never changes. Runtime tests cover boxes, alpha and luma masks,
+  fades, lanes, text-on-top, odd sizes and length/audio preservation.
+
+AviSynth gotchas found while building this (all verified in runtime tests):
+
+- `Overlay` on a 4:2:0/4:2:2 base needs even overlay dimensions in the
+  conversionless paths; odd sizes fail with "planar frame wasn't mod2".
+  `use444=true` fixes it (and keeps the format and audio).
+- `ShowAlpha` needs RGB32/RGB64/RGBA/YUVA – a YUV clip errors, so the mask is
+  built from `ConvertToRGB32()` first.
+- `ColorKeyMask` needs an opaque starting alpha: `ResetMask()` first.
+- `Trim` past the end clamps (it doesn't error), so a short overlay would
+  silently shorten the whole video; the generator pads with
+  `Loop(-1, last, last)` to hold the last frame.
+- `ImageSource(pixel_type="Y8")` gives a full-range mask (255 = opaque);
+  `color=`/`ConvertToY()` give TV range (235) which never reaches full opacity.
+- `heart.png` is a white heart on black (a natural luma mask);
+  `heart-transparency.png` is the inverse – a heart-shaped hole in an opaque
+  black plate (alpha 0 where the heart is).
+
+### Next: M3b (overlay UI), then M3c
 
 ### Known limitations / ideas noted
 
@@ -200,7 +245,7 @@ Tool paths and arguments are configurable; progress parsed from ffmpeg output.
 | M0 ✅ | Solution skeleton, C API wrapper, host process, **open any `.avs` and scrub/play it** (replaces MPC-HC preview immediately). |
 | M1 ✅ | Project model + generator, main track (sources, trims, dissolve/fade), script view, export. Split: **M1a ✅** Core model/generator/probing + tests; **M1b ✅** UI (media bin, source viewer, timeline, inspector, script view, undo); **M1c ✅** export (ffmpeg → qaac → x264, as encode64.bat; also exports a hand-written .avs). |
 | M2 | Split: **M2a ✅** model + generator + runtime tests; **M2b** UI (text/audio lanes, inspectors, media audio replacement). Text track using core `Subtitle()` only (font/size/colour/position/fade; no SRT/ASS – subtitles ship as separate files). Audio tracks: place/trim clips (e.g. narration), per-clip gain + fades, mixer ratios between tracks and the main-track audio, and **replace audio** of a main-track segment with an external file of the same length (`AudioDub`, for pre-processed audio). Borrow features from `examples/volcontrol64fix.avs` (user's most complex script). Test media: `vids/mono.wav` (48 kHz mono s16, 29.9 s), `vids/audio-only.m4a`. |
-| M3 | Overlay tracks (opacity ramps, blend modes, colour key), blur box, crop/resize, speed, freeze. |
+| M3 | Split: **M3a ✅** overlay model + generator + runtime tests; **M3b** overlay UI (lanes, drag, media-bin drop, inspector); **M3c** remaining effects (blur box, crop/resize, speed, freeze). Overlay tracks: media/box items, x/y, optional size, opacity, fades, blend modes (blend/add/subtract/multiply/darken/lighten), transparency (none/alpha/colour key/mask clip). |
 | M4 | Custom code (all four insertion points), plugin management, AVS syntax highlighting/autocomplete. |
 | M5 | Polish: thumbnails, waveforms, shortcuts, autosave. |
 
@@ -249,8 +294,17 @@ Tool paths and arguments are configurable; progress parsed from ffmpeg output.
   the user's scripts); short ramps could be added later.
 - Replacement audio is per media item (`AudioReplacementId`), aligned to the
   source start, so every segment of that recording uses the pre-processed audio.
-- Order: main track → audio levels → audio clips → text → global fades (fades
-  apply to everything). Text/audio don't move when main-track segments change.
+- Order: main track → audio levels → audio clips → overlays → text → global
+  fades (fades apply to everything). Text/audio don't move when main-track
+  segments change.
+- Overlays are video content: they sit just under the main video lane in the
+  lane model (drawn above the main picture, always beneath subtitles), and
+  lane order is stacking order. Sources keep their native size (no auto-fit).
+- Overlay fades ramp the mask (`FadeIn0`/`FadeOut0`) rather than using
+  `Animate`, so they compose with alpha/colour-key/mask-clip transparency.
+- A mask clip is trimmed from the same source frame as the overlay's `In`
+  (so a mask video runs in sync with the overlay video), and is resized to the
+  overlay's size when the sizes differ (with a warning).
 - Timeline fade wedges build their `LinearGradientBrush` from explicit
   `StartPoint`/`EndPoint`, not the `(colour, colour, angle)` constructor: WPF anchors
   the angle form at the bounding box origin, so angle 180 puts the gradient axis

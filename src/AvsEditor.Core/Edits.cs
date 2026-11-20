@@ -73,6 +73,9 @@ public static class Edits
     {
         p.Timeline.Main.RemoveAll(s => s.MediaId == m.Id);
         p.Timeline.Audio.RemoveAll(a => a.MediaId == m.Id);
+        p.Timeline.Overlays.RemoveAll(o => o.Kind == OverlayKind.Media && o.MediaId == m.Id);
+        foreach (var o in p.Timeline.Overlays)
+            if (o.MaskMediaId == m.Id) { o.Mask = OverlayMask.None; o.MaskMediaId = null; }
         foreach (var other in p.Media)
             if (other.AudioReplacementId == m.Id) other.AudioReplacementId = null;
         p.Media.Remove(m);
@@ -99,6 +102,41 @@ public static class Edits
         a.Lane = FreeLane(p.Timeline.Audio.Select(x => (x.Lane, x.Start, x.End)), a.Start, a.End, Math.Max(0, lane ?? 0));
         p.Timeline.Audio.Add(a);
         return a;
+    }
+
+    /// <summary>
+    /// Adds a media item as an overlay (picture over the main track) at a timeline frame, on the
+    /// first lane from <paramref name="lane"/> where it doesn't overlap another overlay.
+    /// Items with an alpha channel default to the alpha mask.
+    /// </summary>
+    public static OverlayItem AddOverlay(Project p, MediaItem m, int start, int? length = null, int? lane = null)
+    {
+        int total = m.FramesAt(p.Settings.Fps) ?? p.Settings.DefaultImageFrames;
+        int n = Math.Clamp(length ?? total, 1, Math.Max(1, total));
+        var o = new OverlayItem
+        {
+            Id = p.NewId("o"), Kind = OverlayKind.Media, MediaId = m.Id,
+            Start = Math.Max(0, start), Length = n,
+            Mask = m.Info?.HasAlpha == true ? OverlayMask.Alpha : OverlayMask.None,
+        };
+        o.Lane = FreeLane(p.Timeline.Overlays.Select(x => (x.Lane, x.Start, x.End)), o.Start, o.End, Math.Max(0, lane ?? 0));
+        p.Timeline.Overlays.Add(o);
+        return o;
+    }
+
+    /// <summary>Adds a solid colour box (text backing plate, dimmed region, …) over the main track.</summary>
+    public static OverlayItem AddBox(Project p, int start, int? length = null, int width = 400, int height = 82,
+        int color = 0x000000, int? lane = null)
+    {
+        var o = new OverlayItem
+        {
+            Id = p.NewId("o"), Kind = OverlayKind.Box,
+            Start = Math.Max(0, start), Length = Math.Clamp(length ?? 90, 1, int.MaxValue),
+            Width = Math.Max(1, width), Height = Math.Max(1, height), BoxColor = color,
+        };
+        o.Lane = FreeLane(p.Timeline.Overlays.Select(x => (x.Lane, x.Start, x.End)), o.Start, o.End, Math.Max(0, lane ?? 0));
+        p.Timeline.Overlays.Add(o);
+        return o;
     }
 
     private static int FreeLane(IEnumerable<(int Lane, int Start, int End)> items, int start, int end, int from = 0)
@@ -144,6 +182,15 @@ public static class Edits
             a.Out = a.In + len - 1;
             a.FadeIn = Scale(a.FadeIn);
             a.FadeOut = Scale(a.FadeOut);
+        }
+        foreach (var o in p.Timeline.Overlays)
+        {
+            int len = Math.Max(1, Scale(o.Length));
+            o.Start = Scale(o.Start);
+            o.Length = len;
+            o.In = Scale(o.In);
+            o.FadeIn = Scale(o.FadeIn);
+            o.FadeOut = Scale(o.FadeOut);
         }
         p.Timeline.FadeInFrames = Scale(p.Timeline.FadeInFrames);
         p.Timeline.FadeOutFrames = Scale(p.Timeline.FadeOutFrames);

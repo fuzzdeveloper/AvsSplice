@@ -65,8 +65,14 @@ AvsEditor.slnx
     `FramesAt(fps)` = measured count if available else estimate.
   - `Timeline`: `Main` segments (`MediaId`, inclusive `In`/`Out` in **project frames of
     the normalized source**, `Fit?`, `TransitionOut` Cut/Dissolve/FadeThroughColor,
-    `Label`, `Volume`), `Texts` (`TextItem`), `Audio` (`AudioClip`), global fade in/out + colour.
+    `Label`, `Volume`), `Texts` (`TextItem`), `Audio` (`AudioClip`),
+    `Overlays` (`OverlayItem`), global fade in/out + colour.
     `LayoutMain()` gives segment start frames (dissolves overlap).
+  - `OverlayItem` (`Model/Overlay.cs`): `Kind` Media/Box, `MediaId`, `In`, `Start`,
+    `Length`, `Lane` (stacking order, lane 0 first), `X`/`Y`, optional `Width`/`Height`
+    stretch, `BoxColor`, `Opacity`, `FadeIn`/`FadeOut`, `Mode` (blend/add/subtract/
+    multiply/darken/lighten), `Mask` (None/Alpha/ColorKey/MaskClip), `KeyColor`,
+    `KeyTolerance`, `MaskMediaId`, `Label`.
   - `TextItem`: text, `Start`/`Length` (timeline frames), `Lane`, font/size/colour/halo
     (null = none)/bold/italic, numpad `Align`, optional `X`/`Y`, `FadeIn`/`FadeOut`.
   - `AudioClip`: `MediaId`, `Start` (timeline frame), `In`/`Out` (source frames), `Lane`,
@@ -80,8 +86,10 @@ AvsEditor.slnx
   `GuessKind`; detects VFR, full range (`pc`/`yuvj*`), alpha, bit depth; skips attached pictures.
 - `Edits`: model operations used by the UI and tests: `HitTest`, `AddSegment`,
   `CanSplitAt`/`SplitAt`, `Move`, `RemoveMedia` (also audio clips + replacement refs),
-  `AddText`/`AddAudio` (first free lane; audio drops search from the dropped lane), `ApplySettings` (rescales **all** frame values
-  when fps changes), `MatchMedia`. `UndoHistory`: whole-project JSON snapshots, 200 deep,
+  `AddText`/`AddAudio` (first free lane; audio drops search from the dropped lane),
+  `AddOverlay`/`AddBox` (first free overlay lane; alpha-capable media default to the
+  alpha mask), `ApplySettings` (rescales **all** frame values when fps changes),
+  `MatchMedia`. `UndoHistory`: whole-project JSON snapshots, 200 deep,
   checkpoints with the same coalesce key within 1.5 s merge.
 - `Generation/AvsSyntax`: `Quote` (triple quotes if text has `"`), `QuoteAny`
   (`Chr(34)` concatenation, any text), `Color` (`$RRGGBB`), `Float`, `Comment`.
@@ -98,13 +106,22 @@ AvsEditor.slnx
      `MergeChannels` / `GetChannel` / silent padding) → `AudioDub`; replacement audio
      replaces the source's audio; silence (`BlankClip`) when there is none;
   3. audio-track media: `mN_a = FFAudioSource(...)` normalized the same way;
-  4. segments `sN = mX.Trim(in, length=n)[.Amplify(vol)]`, joined with `Dissolve`,
-     `FadeOut0/FadeIn0(color)` or `++` (empty main track → `BlankClip` base sized to text/audio);
-  5. main-audio levels: `d = last` then spliced `d.Trim(..).Amplify(level)` pieces;
-  6. audio clips: `AudioDub(BlankClip(last, length=in+n), mN_a).Trim(in, length=n)`,
+  4. overlay media (`ov_<id>` pictures, `ovm_<id>` masks): loaded at **native** size in
+     their own format (images `ImageSource(pixel_type="RGB32")` / `"Y8"` for masks;
+     video `FFVideoSource` + `ConvertToY()` + `ColorYUV(levels="TV->PC")` for masks);
+  5. segments `sN = mX.Trim(in, length=n)[.Amplify(vol)]`, joined with `Dissolve`,
+     `FadeOut0/FadeIn0(color)` or `++` (empty main track → `BlankClip` base sized to
+     text/audio/overlays);
+  6. main-audio levels: `d = last` then spliced `d.Trim(..).Amplify(level)` pieces;
+  7. audio clips: `AudioDub(BlankClip(last, length=in+n), mN_a).Trim(in, length=n)`,
      Amplify/fades, padded with `BlankClip(last)` to full length, `MixAudio(last, a, 1, 1)`;
-  7. text: `last.Subtitle(...)`; with fades `Animate(..., "Merge", t, 0.0, t, 1.0)`;
-  8. global `FadeIn0`/`FadeOut0`; `return last`.
+  8. overlays, in lane order: `pN` = the picture (trimmed, optionally stretched,
+     `Loop`-held when the media runs out), `mN` = the mask (`ShowAlpha`/`ColorKeyMask`/
+     mask clip/white `BlankClip`, faded with `FadeIn0`/`FadeOut0`), then
+     `oN = Overlay(last.Trim(s, length=n), pN, x=, y=, mask=, opacity=, mode=, use444=true)`
+     and `last = last.Trim(0, length=s) ++ oN ++ last.Trim(e+1, …)`;
+  9. text: `last.Subtitle(...)`; with fades `Animate(..., "Merge", t, 0.0, t, 1.0)`;
+  10. global `FadeIn0`/`FadeOut0`; `return last`.
 - `Export/ExportPlan` + `ExportRunner`: the `encode64.bat` pipeline as process steps
   (ffmpeg → float WAV, qaac `-q2 -V<n>`, ffmpeg libx264 preset/tune/CRF + copy AAC,
   `-movflags +faststart`; or single-step ffmpeg AAC). Progress from `-progress pipe:1`
@@ -156,14 +173,16 @@ AvsEditor.slnx
   `ExportDialog` (output, CRF slider, preset/tune, qaac or ffmpeg AAC, progress/ETA,
   log, Play / Show in folder).
 
-## Tests (`tests/AvsEditor.Tests`, 51 tests)
+## Tests (`tests/AvsEditor.Tests`, 60 tests)
 
 - `CoreTests.cs`: rationals, JSON round trip, prober parsing, generator snapshots,
   `EditsTests` (add/split/move/rescale/lanes/undo).
 - `AvsRuntimeTests.cs`, `FrameServerTests.cs`: C API wrapper and host protocol with synthetic scripts.
 - `GeneratorRuntimeTests.cs`: evaluates generated scripts with real AviSynth on `vids/`
   media: project format, exact lengths, A/V sync (VFR + delayed audio), audio
-  replace/mix by comparing samples, replacement-audio alignment, text fade by pixel diffs.
+  replace/mix by comparing samples, replacement-audio alignment, text fade by pixel diffs,
+  overlays (box ranges, alpha and luma masks, fades, lane stacking, text on top,
+  odd sizes, length/audio preservation, short-media hold).
 - `ExportTests.cs`: plan arguments, progress parsing, real exports (qaac and ffmpeg AAC)
   verified with ffprobe, failing-script error log.
 - Runtime tests return early (pass) when media/tools are missing. Never use
@@ -177,6 +196,12 @@ AvsEditor.slnx
 
 - Frames everywhere (project fps); in/out inclusive; `Trim(in, length=n)` (never
   `Trim(a, b)` with computed b: `Trim(x, 0)`/`length=0` mean "to the end").
+- `Overlay` needs even overlay dimensions on 4:2:0/4:2:2 bases (else "planar frame
+  wasn't mod2"); pass `use444=true` for odd sizes. `ShowAlpha` needs RGB32/RGB64/
+  RGBA/YUVA. `ColorKeyMask` needs `ResetMask()` first. Masks should be full-range
+  (Y8 from `ImageSource`, or `ColorYUV(levels="TV->PC")`); `color=` gives TV range.
+- `Trim` past the end clamps instead of erroring – hold the last frame with
+  `Loop(-1, last, last)` when a source runs out mid-item.
 - All user text and paths go through `Quote`/`QuoteAny`; comments through `Comment`.
 - XAML: elements inside a `UserControl`'s content can't be named from the host
   window (MC3093), so host-specific bars live outside `PreviewPanel`.

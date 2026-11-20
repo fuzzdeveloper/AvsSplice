@@ -259,6 +259,256 @@ public class GeneratorRuntimeTests(ITestOutputHelper output)
         Assert.Equal(full, Diff(20), 1);
     }
 
+    // ---- M3: overlays (pictures and boxes over the main track) ----------------------
+
+    /// <summary>Evaluates a script once and reads pixels from it as RGB32.</summary>
+    private sealed class RgbClip : IDisposable
+    {
+        private readonly Clip _clip;
+        private readonly byte[] _buf;
+        public RgbClip(ScriptEnvironment env, string script)
+        {
+            using var src = env.Eval(script);
+            _clip = env.Invoke("ConvertToRGB32", src);
+            _buf = new byte[_clip.Info.Width * _clip.Info.Height * 4];
+        }
+        public int Width => _clip.Info.Width;
+        public int Height => _clip.Info.Height;
+        public int NumFrames => _clip.Info.NumFrames;
+        public long NumAudioSamples => _clip.Info.NumAudioSamples;
+        public (int R, int G, int B) At(int frame, int x, int y)
+        {
+            _clip.CopyFrameBgra(frame, _buf, Width * 4);
+            int i = y * Width * 4 + x * 4;
+            return (_buf[i + 2], _buf[i + 1], _buf[i]);
+        }
+        public void Dispose() => _clip.Dispose();
+    }
+
+    /// <summary>Colour distance, for "did this pixel change?" checks.</summary>
+    private static int Dist((int R, int G, int B) a, (int R, int G, int B) b) =>
+        Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B);
+
+    private static Project OverlayProject(int w = 320, int h = 240)
+    {
+        var p = new Project();
+        p.Settings.Width = w;
+        p.Settings.Height = h;
+        p.Settings.BorderColor = 0x000000;
+        return p;
+    }
+
+    [Fact]
+    public void Overlay_Box_IsDrawnOnlyInItsRange()
+    {
+        var p = OverlayProject();
+        var box = Core.Edits.AddBox(p, 10, 40, 100, 50, 0x00FF00);
+        box.X = 20;
+        box.Y = 20;
+        var g = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = Ffms2Path });
+        output.WriteLine(g.Text);
+        Assert.Empty(g.Errors);
+        Assert.Equal(50, g.FrameCount);
+
+        using var env = new ScriptEnvironment();
+        using var rgb = new RgbClip(env, g.Text);
+        Assert.Equal(50, rgb.NumFrames);
+        var baseColor = rgb.At(0, 40, 40);
+        Assert.Equal(baseColor, rgb.At(9, 40, 40));          // not started yet
+        Assert.Equal(baseColor, rgb.At(20, 10, 10));         // left of / above the box
+        Assert.Equal(baseColor, rgb.At(20, 130, 40));        // right of the box
+        Assert.Equal(baseColor, rgb.At(20, 40, 80));         // below the box
+        Assert.NotEqual(baseColor, rgb.At(20, 40, 40));      // inside the box
+        Assert.NotEqual(baseColor, rgb.At(49, 40, 40));      // still there at the last frame
+    }
+
+    [Fact]
+    public async Task Overlay_Image_WithAlphaMask_PunchesThrough()
+    {
+        if (!Available("heart-transparency.png", out string path)) return;
+        var p = OverlayProject(320, 280);
+        p.Settings.BorderColor = 0xFF0000;   // red base, so the opaque black overlay is visible
+        var m = await Import(p, path);
+        Assert.True(m.Info!.HasAlpha, "heart-transparency.png should report an alpha channel");
+        var o = Core.Edits.AddOverlay(p, m, 10, 40);
+        Assert.Equal(OverlayMask.Alpha, o.Mask);
+        var g = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = Ffms2Path });
+        output.WriteLine(g.Text);
+        Assert.Empty(g.Errors);
+
+        using var env = new ScriptEnvironment();
+        using var rgb = new RgbClip(env, g.Text);
+        var baseColor = rgb.At(0, 124, 126);
+        // The heart is white with alpha 0 in this image: the base shows through.
+        Assert.Equal(baseColor, rgb.At(20, 124, 126));
+        Assert.Equal(baseColor, rgb.At(20, 124, 200));
+        // The surround is opaque black: it covers the base.
+        Assert.NotEqual(baseColor, rgb.At(20, 5, 5));
+        Assert.NotEqual(baseColor, rgb.At(20, 0, 0));
+    }
+
+    [Fact]
+    public async Task Overlay_Image_WithLumaMask_KeepsTheBaseOutsideTheMask()
+    {
+        if (!Available("heart.png", out string path)) return;
+        var p = OverlayProject(320, 280);
+        var mask = await Import(p, path);
+        var box = Core.Edits.AddBox(p, 10, 40, 248, 252, 0x00FF00);
+        box.Mask = OverlayMask.MaskClip;
+        box.MaskMediaId = mask.Id;
+        var g = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = Ffms2Path });
+        output.WriteLine(g.Text);
+        Assert.Empty(g.Errors);
+
+        using var env = new ScriptEnvironment();
+        using var rgb = new RgbClip(env, g.Text);
+        var baseColor = rgb.At(0, 124, 126);
+        Assert.NotEqual(baseColor, rgb.At(20, 124, 126));    // white heart = opaque
+        Assert.NotEqual(baseColor, rgb.At(20, 124, 200));
+        Assert.Equal(baseColor, rgb.At(20, 5, 5));           // black surround = transparent
+        Assert.Equal(baseColor, rgb.At(20, 0, 0));
+    }
+
+    [Fact]
+    public void Overlay_Fades_RampTheMask()
+    {
+        var p = OverlayProject();
+        var box = Core.Edits.AddBox(p, 10, 40, 100, 50, 0x00FF00);
+        box.FadeIn = 10;
+        box.FadeOut = 10;
+        var g = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = Ffms2Path });
+        output.WriteLine(g.Text);
+        Assert.Empty(g.Errors);
+        Assert.Equal(50, g.FrameCount);
+        Assert.Contains("FadeIn0(10)", g.Text);
+        Assert.Contains("FadeOut0(10)", g.Text);
+
+        using var env = new ScriptEnvironment();
+        using var rgb = new RgbClip(env, g.Text);
+        var baseColor = rgb.At(0, 40, 40);
+        Assert.Equal(baseColor, rgb.At(9, 40, 40));          // before the overlay
+        int d0 = Dist(baseColor, rgb.At(10, 40, 40));        // first faded frame
+        int dMid = Dist(baseColor, rgb.At(30, 40, 40));      // fully opaque
+        int dEnd = Dist(baseColor, rgb.At(49, 40, 40));      // last faded frame
+        int dIn = Dist(baseColor, rgb.At(19, 40, 40));       // end of the fade-in
+        output.WriteLine($"distances: first={d0} fadein-end={dIn} mid={dMid} last={dEnd}");
+        Assert.True(dMid > 0, "the overlay should be visible in the middle");
+        Assert.True(d0 < dMid, "the first frame should be mostly transparent");
+        Assert.True(dEnd < dMid, "the last frame should be mostly transparent");
+        Assert.True(dIn > dMid * 0.8, "the fade-in should be (nearly) complete at its end");
+    }
+
+    [Fact]
+    public async Task Overlay_KeepsLengthAndAudio()
+    {
+        if (!Available("essendon-simulated-kiosk.mp4", out string kiosk)) return;
+        var p = new Project();
+        var m = await Import(p, kiosk);
+        Core.Edits.AddSegment(p, m, 0, 59);
+        var opts = new GeneratorOptions { Ffms2Path = Ffms2Path };
+        var plain = ScriptGenerator.Generate(
+            new Project { Settings = p.Settings, Media = p.Media, Timeline = new Timeline { Main = p.Timeline.Main } }, opts);
+        var box = Core.Edits.AddBox(p, 10, 20, 100, 50, 0x00FF00);
+        box.Opacity = 0.5;
+        var g = ScriptGenerator.Generate(p, opts);
+        output.WriteLine(g.Text);
+        Assert.Empty(g.Errors);
+        Assert.Equal(plain.FrameCount, g.FrameCount);
+
+        using var env = new ScriptEnvironment();
+        using var a = new RgbClip(env, plain.Text);
+        using var b = new RgbClip(env, g.Text);
+        Assert.Equal(a.NumFrames, b.NumFrames);
+        Assert.Equal(a.NumAudioSamples, b.NumAudioSamples);
+        Assert.NotEqual(a.At(20, 40, 40), b.At(20, 40, 40));  // the box is there
+        Assert.Equal(a.At(0, 40, 40), b.At(0, 40, 40));       // ...but only in its range
+    }
+
+    [Fact]
+    public void Overlay_LanesStackAndTextStaysOnTop()
+    {
+        var p = OverlayProject();
+        var under = Core.Edits.AddBox(p, 0, 40, 320, 240, 0x00FF00, lane: 0);
+        var over = Core.Edits.AddBox(p, 0, 40, 320, 240, 0xFF0000, lane: 1);
+        var g = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = Ffms2Path });
+        output.WriteLine(g.Text);
+        Assert.Empty(g.Errors);
+        Assert.Equal(0, under.Lane);
+        Assert.Equal(1, over.Lane);
+
+        var opts = new GeneratorOptions { Ffms2Path = Ffms2Path };
+        var pGreen = OverlayProject();
+        Core.Edits.AddBox(pGreen, 0, 40, 320, 240, 0x00FF00);
+        var pRed = OverlayProject();
+        Core.Edits.AddBox(pRed, 0, 40, 320, 240, 0xFF0000);
+
+        using var env = new ScriptEnvironment();
+        using var rgb = new RgbClip(env, g.Text);
+        using var green = new RgbClip(env, ScriptGenerator.Generate(pGreen, opts).Text);
+        using var red = new RgbClip(env, ScriptGenerator.Generate(pRed, opts).Text);
+        var top = rgb.At(20, 40, 40);
+        Assert.Equal(red.At(20, 40, 40), top);         // lane 1 (red) is drawn last, so it wins
+        Assert.NotEqual(green.At(20, 40, 40), top);
+
+        // Text is drawn after the overlays, so an opaque box cannot hide it.
+        Core.Edits.AddText(p, 10, 30, "ON TOP");
+        var withText = ScriptGenerator.Generate(p, opts);
+        using var rgb2 = new RgbClip(env, withText.Text);
+        int changed = 0;
+        for (int y = 0; y < rgb.Height; y += 4)
+            for (int x = 0; x < rgb.Width; x += 4)
+                if (Dist(rgb.At(20, x, y), rgb2.At(20, x, y)) > 0) changed++;
+        Assert.True(changed > 0, "text should be visible above the overlay boxes");
+    }
+
+    [Fact]
+    public async Task Overlay_PastTheEndOfTheMedia_HoldsTheLastFrame()
+    {
+        if (!Available("essendon-simulated-kiosk.mp4", out string kiosk) ||
+            !Available("noaudio-low-res-clip.mp4", out string small)) return;
+        var p = new Project();
+        p.Settings.Width = 640;
+        p.Settings.Height = 360;
+        var main = await Import(p, kiosk);
+        var over = await Import(p, small);
+        Core.Edits.AddSegment(p, main, 0, 249);
+        var o = Core.Edits.AddOverlay(p, over, 200, 100);
+        o.In = 150;                                     // only ~31 frames left in the file
+        var opts = new GeneratorOptions { Ffms2Path = Ffms2Path };
+        var g = ScriptGenerator.Generate(p, opts);
+        output.WriteLine(g.Text);
+        Assert.Empty(g.Errors);
+        Assert.Equal(250, g.FrameCount);
+        Assert.Contains(g.Warnings, w => w.Contains("last frame is held"));
+        Assert.Contains(".Loop(-1", g.Text);
+
+        var plain = new Project { Settings = p.Settings, Media = p.Media, Timeline = new Timeline { Main = p.Timeline.Main } };
+        using var env = new ScriptEnvironment();
+        using var withOverlay = new RgbClip(env, g.Text);
+        using var withoutOverlay = new RgbClip(env, ScriptGenerator.Generate(plain, opts).Text);
+        Assert.Equal(250, withOverlay.NumFrames);
+        Assert.Equal(withoutOverlay.NumFrames, withOverlay.NumFrames);
+        Assert.NotEqual(withoutOverlay.At(249, 320, 180), withOverlay.At(249, 320, 180));  // still covered
+    }
+
+    [Fact]
+    public void Overlay_OddSize_WorksOnYv12()
+    {
+        var p = OverlayProject();
+        Core.Edits.AddBox(p, 10, 20, 33, 33, 0x00FF00);
+        var g = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = Ffms2Path });
+        output.WriteLine(g.Text);
+        Assert.Empty(g.Errors);
+        Assert.Contains("use444=true", g.Text);
+
+        using var env = new ScriptEnvironment();
+        using var rgb = new RgbClip(env, g.Text);
+        Assert.Equal(30, rgb.NumFrames);
+        var baseColor = rgb.At(0, 20, 20);
+        Assert.NotEqual(baseColor, rgb.At(20, 20, 20));
+        Assert.Equal(baseColor, rgb.At(20, 50, 20));
+    }
+
     [Fact]
     public async Task EmptyMainTrack_WithTextAndAudio_UsesBlankBase()
     {
