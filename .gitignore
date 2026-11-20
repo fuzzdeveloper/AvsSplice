@@ -10,3 +10,5 @@ VirtualDub2/
 avisynthdocs/
 avisynthplus.readthedocs.io/
 AGENTS.md
+vids/
+*.ffindex
