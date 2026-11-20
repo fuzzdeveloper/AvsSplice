@@ -115,11 +115,11 @@ Tool paths and arguments are configurable; progress parsed from ffmpeg output.
 | # | Deliverable |
 |---|---|
 | M0 ✅ | Solution skeleton, C API wrapper, host process, **open any `.avs` and scrub/play it** (replaces MPC-HC preview immediately). |
-| M1 | Project model + generator, main track (sources, trims, dissolve/fade), script view, export. Split: **M1a ✅** Core model/generator/probing + tests; **M1b ✅** UI (media bin, source viewer, timeline, inspector, script view, undo); **M1c ✅** export (ffmpeg → qaac → x264, as encode64.bat; also exports a hand-written .avs). |
-| M2 | Text track with styles; audio tracks (mix/replace, gain, fades). |
+| M1 ✅ | Project model + generator, main track (sources, trims, dissolve/fade), script view, export. Split: **M1a ✅** Core model/generator/probing + tests; **M1b ✅** UI (media bin, source viewer, timeline, inspector, script view, undo); **M1c ✅** export (ffmpeg → qaac → x264, as encode64.bat; also exports a hand-written .avs). |
+| M2 | Text track using core `Subtitle()` only (font/size/colour/position/fade; no SRT/ASS – subtitles ship as separate files). Audio tracks: place/trim clips (e.g. narration), per-clip gain + fades, mixer ratios between tracks and the main-track audio, and **replace audio** of a main-track segment with an external file of the same length (`AudioDub`, for pre-processed audio). Borrow features from `examples/volcontrol64fix.avs` (user's most complex script). Test media: `vids/mono.wav` (48 kHz mono s16, 29.9 s), `vids/audio-only.m4a`. |
 | M3 | Overlay tracks (opacity ramps, blend modes, colour key), blur box, crop/resize, speed, freeze. |
 | M4 | Custom code (all four insertion points), plugin management, AVS syntax highlighting/autocomplete. |
-| M5 | Polish: undo/redo, thumbnails, waveforms, shortcuts, autosave. |
+| M5 | Polish: thumbnails, waveforms, shortcuts, autosave. |
 
 ## Decisions log
 
@@ -148,3 +148,6 @@ Tool paths and arguments are configurable; progress parsed from ffmpeg output.
 - Export = encode64.bat pipeline: ffmpeg (avs → float WAV) → qaac -q2 -V63 →
   ffmpeg libx264 (preset/tune/CRF) + copy AAC, -movflags +faststart. ffmpeg AAC
   fallback when qaac is missing. Progress from ffmpeg `-progress pipe:1`.
+- Low-res preview is not needed as a feature: temporarily lowering the project
+  size in Project settings is good enough (user, M1 review).
+- qaac is optional; Export disables it with a hint when not found.
