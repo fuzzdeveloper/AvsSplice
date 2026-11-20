@@ -251,3 +251,8 @@ Tool paths and arguments are configurable; progress parsed from ffmpeg output.
   source start, so every segment of that recording uses the pre-processed audio.
 - Order: main track → audio levels → audio clips → text → global fades (fades
   apply to everything). Text/audio don't move when main-track segments change.
+- Timeline fade wedges build their `LinearGradientBrush` from explicit
+  `StartPoint`/`EndPoint`, not the `(colour, colour, angle)` constructor: WPF anchors
+  the angle form at the bounding box origin, so angle 180 puts the gradient axis
+  outside the geometry and the fade-out rendered as a flat opaque fill (user spotted
+  it: fade-outs looked more opaque than fade-ins).

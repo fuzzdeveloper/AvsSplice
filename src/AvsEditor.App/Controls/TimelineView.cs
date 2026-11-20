@@ -489,8 +489,13 @@ public sealed class TimelineView : FrameworkElement
             g.LineTo(new Point(x2, top), false, false);
             g.LineTo(new Point(x, top + height), false, false);
         }
-        var brush = new LinearGradientBrush(Color.FromArgb(0xD0, c.R, c.G, c.B), Color.FromArgb(0x20, c.R, c.G, c.B),
-            toRight ? 0 : 180);
+        // Build the ramp from explicit points: the (colour, colour, angle) constructor anchors the
+        // start point at the bounding box origin, so angle 180 lands the gradient axis outside the
+        // box and the fade-out came out as a flat opaque fill instead of a ramp.
+        var strong = Color.FromArgb(0xD0, c.R, c.G, c.B);
+        var faint = Color.FromArgb(0x20, c.R, c.G, c.B);
+        var brush = new LinearGradientBrush(toRight ? strong : faint, toRight ? faint : strong,
+            new Point(0, 0), new Point(1, 0));
         var outline = new Pen(new SolidColorBrush(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF)), 1);
         dc.DrawGeometry(brush, outline, geo);
     }
