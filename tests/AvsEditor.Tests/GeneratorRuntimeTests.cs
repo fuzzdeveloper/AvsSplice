@@ -63,6 +63,7 @@ public class GeneratorRuntimeTests(ITestOutputHelper output)
     [InlineData("noaudio-low-res-clip.mp4", false)]
     [InlineData("fraps1440p.avi", true)]
     [InlineData("noaudio.mkv", false)]
+    [InlineData("variableFPS-withAud.mkv", true)]
     [InlineData("heart.png", false)]
     public async Task MediaPreview_IsNormalizedToProjectFormat(string file, bool hasAudio)
     {
@@ -81,6 +82,14 @@ public class GeneratorRuntimeTests(ITestOutputHelper output)
         AssertProjectFormat(clip, p.Settings);
         // Probe-based length estimate should be within a frame or two of FFMS2's real count.
         Assert.InRange(clip.Info.NumFrames, g.FrameCount - 3, g.FrameCount + 3);
+        if (hasAudio)
+        {
+            // FFMS2 must apply the audio start delay (e.g. scrcpy audio starts 0.195 s late),
+            // otherwise audio ends early and drifts against the video.
+            double vsec = p.Settings.Fps.SecondsFor(clip.Info.NumFrames);
+            double asec = clip.Info.NumAudioSamples / (double)clip.Info.AudioSamplesPerSecond;
+            Assert.InRange(asec - vsec, -0.15, 0.15);
+        }
 
         // Decode a frame mid-way to make sure the chain actually runs.
         var buf = new byte[clip.Info.Width * clip.Info.Height * 4];
