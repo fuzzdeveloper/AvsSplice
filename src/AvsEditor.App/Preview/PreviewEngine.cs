@@ -173,11 +173,16 @@ internal sealed class PreviewEngine : IDisposable
         if (info == null || !info.HasVideo || _playing) return;
         if (fromFrame >= info.FrameCount - 1) fromFrame = 0;
 
-        Interlocked.Increment(ref _generation);
-        DrainReady();
         _playStartFrame = fromFrame;
         _playTargetFrame = fromFrame;
         _frameError = null;
+        _clock.Reset();
+        _awaitingFirstFrame = true;
+        // _playing before the new generation: otherwise the worker can serve the last scrub
+        // request under the play generation, and that frame blocks the head of the play queue.
+        _playing = true;
+        Interlocked.Increment(ref _generation);
+        DrainReady();
 
         if (info.HasAudio)
         {
@@ -196,9 +201,6 @@ internal sealed class PreviewEngine : IDisposable
             }
         }
 
-        _clock.Reset();
-        _awaitingFirstFrame = true;
-        _playing = true;
         _wake.Set();
     }
 

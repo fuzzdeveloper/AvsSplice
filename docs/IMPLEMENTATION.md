@@ -147,6 +147,8 @@ AvsEditor.slnx
   the audio clock (`AudioOutput`, WASAPI shared mode via NAudio) or a stopwatch when
   silent. The UI polls `TakeFrameToShow` from `CompositionTarget.Rendering`.
   Clock and audio start only when the first frame of a play is ready (slow far seeks).
+  Frames are tagged with a generation; `Play` must set `_playing` *before* bumping it
+  (else a scrub frame gets the play generation and blocks the queue).
 - `Preview/MediaMeasurer`: separate host used only to open a media-preview script and
   read its exact frame count (and trigger FFMS2 indexing at import).
 - `Dialogs/`: `ProjectSettingsDialog` (size presets, fps, pixel type, audio, fit,

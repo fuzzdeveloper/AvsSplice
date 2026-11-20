@@ -49,8 +49,13 @@ don't reach WPF, so the agent can't drive it.
 6. Manual scroll/zoom stop the auto-fit (inspector edits no longer reset the view).
    Preview shows text/audio-only timelines (blank clip) instead of the placeholder.
 7. Per-lane master volume: not wanted (user: too many ways to adjust volume).
-8. Playback fix: the clock/audio start only once the first frame is decoded. Restarting
-   from the end (a far seek) made the audio run ahead while video skipped frames.
+8. Playback fixes (pre-existing M0 bugs, found with `vids/user.avsproj`):
+   - `Play()` bumped the generation before setting `_playing`, so the worker could serve
+     the last scrub request (e.g. the pause frame) under the play generation; it sat at
+     the head of the play queue and froze video until the clock reached it.
+   - At the end of playback the last frame wasn't re-requested, so the idle worker
+     re-served an older request (frame 0 – black for clips that fade in).
+   - The clock/audio start only once the first frame is ready.
 
 User feedback round 1 (after `892c1ea`) applied: items 2, 4, 8 above.
 

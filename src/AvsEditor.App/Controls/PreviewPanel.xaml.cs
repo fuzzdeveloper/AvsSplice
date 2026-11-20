@@ -241,6 +241,8 @@ public partial class PreviewPanel : UserControl
         {
             _engine.Stop();
             if (_info != null) _currentFrame = _info.FrameCount - 1;
+            // Keep the last frame on screen (otherwise the idle worker re-serves an older request).
+            _engine.RequestFrame(_currentFrame);
             UpdateTransport();
             FrameChanged?.Invoke(_currentFrame);
         }
