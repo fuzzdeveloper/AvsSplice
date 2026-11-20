@@ -1,6 +1,63 @@
 # AvsEditor – design draft
 
-Status: **agreed draft**. Decisions log at the bottom.
+Status: **agreed draft**. Decisions log at the bottom. How the code is
+structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
+
+## Progress (keep updated)
+
+Last updated: after M2a (commit "Allow main-track volume above 1 under audio clips").
+The project is **parked** by the user at this point; resume with M2b.
+
+| Milestone | State | Commits |
+|---|---|---|
+| M0 frame server + `.avs` player | ✅ done | `777730a` … `be17390` |
+| M1a Core model / probing / generator | ✅ done | `42d35c4`, VFR test `86915b8` |
+| M1b Editor UI | ✅ done, manually tested by user | `a3305f6` |
+| M1c Export | ✅ done | `93748b9` |
+| M2a Text + audio model/generator | ✅ done (no UI yet) | `2a4b037` + MainVolume>1 fix |
+| M2b Text/audio UI | ⏳ next | |
+| M3 Overlays, M4 custom code, M5 polish | planned | |
+
+State at parking: 50 tests pass, clean build, 0 warnings. Verified by the user
+by hand: timeline drag/trim/reorder/drop, undo/redo, New project with "match first clip",
+Save (Ctrl+Shift+S was blocked by an AMD Radeon hotkey – disabled by the user).
+
+### Next: M2b (UI for what M2a generates)
+
+1. Accept audio-only files on import (currently rejected); show them in the bin;
+   skip `MediaMeasurer` / use ffprobe duration for audio (media preview can't show audio-only).
+2. `TimelineView`: text lanes and audio lanes under the main track (lane = `Lane`),
+   draw items, select, move (drag), trim edges, drop audio media onto an audio lane,
+   "Add text" at the playhead; delete; undo checkpoints.
+3. Inspector panels: text (text box with newlines, font, size, colour, outline
+   colour/none, bold, italic, align 1–9 picker, X/Y or default, fade in/out) and
+   audio clip (volume, main volume with hints "0 = replace, 0.2 = duck", fades,
+   in/out, label). Segment panel: add `Volume`.
+4. Media bin context/inspector: "Replace audio with…" (pick an audio/video item,
+   or clear) → `MediaItem.AudioReplacementId`.
+5. Optional (asked user, no answer yet): master volume per audio lane.
+6. Then manual UI test, update docs, commit, **stop** for user review.
+
+### Known limitations / ideas noted
+
+- Text and audio clips are pinned to timeline frames; they don't follow main-track edits.
+- Main-audio level changes under audio clips are abrupt (as in the user's scripts);
+  short ramps could be added.
+- Generated helper variable names (`d`, `aN`, `tN`, `sN`, `mN`) may need namespacing
+  when custom code arrives (M4).
+- Per-clip "convert to CFR with ffmpeg first" fallback for problem VFR files is planned
+  but not built (FFMS2 fps conversion has worked on all test files).
+- Default ffmpeg resolution picks `ffmpeg.exe` from PATH (a 2018 build); the user's
+  `ffmpeg-built.exe` can be set in Options. Both support AviSynth input + libx264.
+
+### Working agreements with the user
+
+- Stop after each phase/milestone for review/compaction.
+- Don't scan the drive (`find /`) – ask.
+- Don't use `examples/*.avs` in tests (media missing). `examples/volcontrol64fix.avs`
+  (the user's most complex script) is slow to start: manual checks only.
+- Git identity `fuzzdeveloper` / `fuzzdeveloper`.
+- OK to force-close the user's running instance of the app to rebuild.
 
 AvsPmod and VirtualDub2 (GPLv2) are **reference only** – no code is copied.
 
@@ -154,8 +211,10 @@ Tool paths and arguments are configurable; progress parsed from ffmpeg output.
 - Text = core `Subtitle()`; fades blend clip-without/with-text via
   `Animate(..., "Merge", t, 0.0, t, 1.0)` (alpha-byte animation of `$AARRGGBB`
   is unsafe: FF alpha makes the int negative). `"` in text via `Chr(34)`,
-  newlines as `
-` + `lsp=0`, `utf8=true` for non-ASCII.
+  newlines as a literal backslash-n + `lsp=0`, `utf8=true` for non-ASCII.
+- Mix ratios are free numbers (not presets): clip `Volume` (≥ 0), clip
+  `MainVolume` (any ≥ 0, >1 boosts), segment `Volume`. Applied with `Amplify`
+  before `MixAudio(..., 1.0, 1.0)` (equivalent to MixAudio factors; float audio).
 - Audio clips: `AudioDub(BlankClip(last, length=in+n), src).Trim(in, length=n)`,
   padded with `BlankClip(last)` to full length, then `MixAudio(last, a, 1, 1)`.
   Main-track audio under a clip is scaled by the clip's `MainVolume` (0 = replace,

@@ -1,0 +1,176 @@
+# AvsEditor – implementation overview
+
+How the code is put together today. For goals, the agreed design, milestones and
+progress, see [`design.md`](design.md). Keep both files current when changing things.
+
+## Build, run, test
+
+- .NET 10 SDK (10.0.404), C# + WPF, Windows x64 only. No Visual Studio; use the CLI:
+  - `dotnet build AvsEditor.slnx -nologo -v q` (build the **solution**: building
+    `src/AvsEditor.App` alone writes to `bin\Debug` while the app runs from
+    `bin\x64\Debug`, leaving a stale DLL).
+  - `dotnet test -nologo` (optionally `--filter "FullyQualifiedName~Name"`).
+  - Set `DOTNET_CLI_TELEMETRY_OPTOUT=1`.
+- App: `src\AvsEditor.App\bin\x64\Debug\net10.0-windows\AvsEditor.App.exe [file.avsproj | file.avs | media file]`.
+  A running app locks its DLLs (build "errors" MSB3026). Close it first or
+  `taskkill //F //IM AvsEditor.App.exe //IM AvsEditor.Host.exe`.
+- Runtime dependencies: AviSynth+ 3.7.4 x64 (`C:\Windows\System32\AviSynth.dll`,
+  C API interface 11), FFMS2 (`C:\Users\Fuzz\bin\ffms\x64\ffms2.dll`), ffprobe/ffmpeg,
+  optional qaac (all in `C:\Users\Fuzz\bin`). Tool paths: File → Options, else app dir, else PATH.
+- Errors are logged to `%APPDATA%\AvsEditor\error.log`; settings in `%APPDATA%\AvsEditor\settings.json`.
+
+## Projects
+
+```
+AvsEditor.slnx
+├─ src/AvsEditor.Avs          P/Invoke wrapper of the AviSynth C API (no UI)
+├─ src/AvsEditor.FrameServer  pipe + shared-memory protocol and client
+├─ src/AvsEditor.Host         console exe: evaluates scripts out of process
+├─ src/AvsEditor.Core         model, JSON file, probing, edits/undo, script generator, export
+├─ src/AvsEditor.App          WPF UI (references Core, FrameServer, Host)
+└─ tests/AvsEditor.Tests      xUnit: unit + runtime tests (AviSynth, FFMS2, ffmpeg)
+```
+
+### AvsEditor.Avs – AviSynth C API
+
+- `Native/AvsNative.cs`: `LoadLibrary("AviSynth.dll")` + function pointers for the
+  C API (`avs_create_script_environment`, `avs_invoke`, `avs_get_frame`, `avs_get_audio`, …).
+  C API instead of C++ to avoid ABI issues.
+- `ScriptEnvironment`: owns an environment; `Eval(text, workingDir)`, `ImportFile(path)`,
+  `Invoke(filter, clip, named args)`. Not thread-safe (one thread per environment).
+- `Clip`: `Info` (video/audio format), `CopyFrameBgra(n, dest, stride)` for RGB32
+  frames, `GetAudio(start, count, bytes)`.
+
+### AvsEditor.FrameServer + AvsEditor.Host – out-of-process preview
+
+- The app starts `AvsEditor.Host.exe --pipe NAME`; a plugin crash kills only the host.
+- `Protocol.cs`: length-prefixed messages over a named pipe; commands `Hello`, `Open`
+  (path + preview matrix → `ScriptInfo`), `GetFrame`, `GetAudio`, `Close`, `Shutdown`.
+  Frame (BGRA) and audio (float32 interleaved) data travel via a shared-memory section.
+- Host `PreviewPipeline`: preview-only conversions (to 8-bit RGB32 with Rec709/601 by
+  height, audio to float). The scripts themselves never contain preview conversions.
+- `FrameServerClient`: thread-safe, serialised requests; `ScriptErrorException`
+  (script error, host OK) vs `HostCrashedException` (restart host). `Abort()` kills a
+  host stuck in a long open (e.g. FFMS2 indexing).
+
+### AvsEditor.Core
+
+- `Model/`
+  - `Project`: `Version` (=1), `Settings`, `Media[]`, `Timeline`, `NewId(prefix)`.
+  - `ProjectSettings`: size, `Rational Fps`, `PixelType` (YV12/YV16/YV24/RGB32), audio
+    rate/channels, default `FitMode` (Fit/Fill/Stretch), border colour, resizer,
+    still-image length.
+  - `MediaItem`: id, path, `Kind` (Video/Audio/Image), `MediaInfo` from ffprobe,
+    measured `FrameCount`@`FrameCountFps` (exact, from FFMS2), `AudioReplacementId`.
+    `FramesAt(fps)` = measured count if available else estimate.
+  - `Timeline`: `Main` segments (`MediaId`, inclusive `In`/`Out` in **project frames of
+    the normalized source**, `Fit?`, `TransitionOut` Cut/Dissolve/FadeThroughColor,
+    `Label`, `Volume`), `Texts` (`TextItem`), `Audio` (`AudioClip`), global fade in/out + colour.
+    `LayoutMain()` gives segment start frames (dissolves overlap).
+  - `TextItem`: text, `Start`/`Length` (timeline frames), `Lane`, font/size/colour/halo
+    (null = none)/bold/italic, numpad `Align`, optional `X`/`Y`, `FadeIn`/`FadeOut`.
+  - `AudioClip`: `MediaId`, `Start` (timeline frame), `In`/`Out` (source frames), `Lane`,
+    `Volume`, `FadeIn`/`FadeOut`, `MainVolume` (main-track audio level while it plays:
+    1 unchanged, 0.2 ducked, 0 replaced, >1 boosted), `Label`.
+  - `Rational`: fps as num/den; `default` (0/0) = unknown (images, VFR).
+- `ProjectFile`: `.avsproj` = camelCase JSON with string enums; media paths stored
+  relative to the project when on the same drive (≤ 2 levels up); atomic save
+  (`.tmp` + move); rejects newer `Version`.
+- `Media/MediaProber`: runs `ffprobe -print_format json`; `Parse` (public for tests),
+  `GuessKind`; detects VFR, full range (`pc`/`yuvj*`), alpha, bit depth; skips attached pictures.
+- `Edits`: model operations used by the UI and tests: `HitTest`, `AddSegment`,
+  `CanSplitAt`/`SplitAt`, `Move`, `RemoveMedia` (also audio clips + replacement refs),
+  `AddText`/`AddAudio` (first free lane), `ApplySettings` (rescales **all** frame values
+  when fps changes), `MatchMedia`. `UndoHistory`: whole-project JSON snapshots, 200 deep,
+  checkpoints with the same coalesce key within 1.5 s merge.
+- `Generation/AvsSyntax`: `Quote` (triple quotes if text has `"`), `QuoteAny`
+  (`Chr(34)` concatenation, any text), `Color` (`$RRGGBB`), `Float`, `Comment`.
+- `Generation/ScriptGenerator`: `Generate(project)` → `GeneratedScript { Text, Errors,
+  Warnings, FrameCount }`; `GenerateMediaPreview(project, media, fit)` for the source
+  viewer. Emitted order:
+  1. header comment, `LoadPlugin(ffms2)` if any non-image media;
+  2. one variable per (media, fit) on the main track (`m1`, `m1_fill`): `FFVideoSource(path,
+     fpsnum, fpsden)` (converts fps/VFR by timestamp) or `ImageSource(..., pixel_type="RGB32")
+     .AssumeFPS`; `ConvertBits(8)` for >8-bit; `ColorYUV(levels="PC->TV")` for full range;
+     fit (AddBorders / resize-with-crop / stretch); `ConvertTo{PixelType}` (Rec709 if
+     height ≥ 720 else Rec601 when RGB is involved); audio `FFAudioSource` →
+     `ConvertAudioToFloat` → `ResampleAudio` → channel fix (`ConvertToMono` /
+     `MergeChannels` / `GetChannel` / silent padding) → `AudioDub`; replacement audio
+     replaces the source's audio; silence (`BlankClip`) when there is none;
+  3. audio-track media: `mN_a = FFAudioSource(...)` normalized the same way;
+  4. segments `sN = mX.Trim(in, length=n)[.Amplify(vol)]`, joined with `Dissolve`,
+     `FadeOut0/FadeIn0(color)` or `++` (empty main track → `BlankClip` base sized to text/audio);
+  5. main-audio levels: `d = last` then spliced `d.Trim(..).Amplify(level)` pieces;
+  6. audio clips: `AudioDub(BlankClip(last, length=in+n), mN_a).Trim(in, length=n)`,
+     Amplify/fades, padded with `BlankClip(last)` to full length, `MixAudio(last, a, 1, 1)`;
+  7. text: `last.Subtitle(...)`; with fades `Animate(..., "Merge", t, 0.0, t, 1.0)`;
+  8. global `FadeIn0`/`FadeOut0`; `return last`.
+- `Export/ExportPlan` + `ExportRunner`: the `encode64.bat` pipeline as process steps
+  (ffmpeg → float WAV, qaac `-q2 -V<n>`, ffmpeg libx264 preset/tune/CRF + copy AAC,
+  `-movflags +faststart`; or single-step ffmpeg AAC). Progress from `-progress pipe:1`
+  (`out_time_us`), weighted per step; cancel kills the process tree; failures throw
+  `ExportFailedException` with the log tail.
+
+### AvsEditor.App (WPF)
+
+- `App.xaml.cs`: error logging, `DispatcherUnhandledException` → message box.
+- `AppSettings` (JSON in %APPDATA%): tool paths, last export settings, misc. `Tools`
+  resolves ffprobe/ffmpeg/qaac/ffms2 (setting → app dir → PATH; qaac64/qaac; `ffms\x64`).
+- `MainWindow` is split into partial files:
+  - `MainWindow.xaml(.cs)`: layout (menus; media bin left; centre tabs Preview/Script;
+    inspector right; timeline bottom), preview modes **Timeline / Source / Script**
+    (each remembers its frame), timeline regeneration to
+    `%TEMP%\AvsEditor\<pid>\timeline.avs` with a 250 ms debounce, external `.avs`
+    viewing with a `FileSystemWatcher` auto-reload, keyboard shortcuts.
+  - `MainWindow.Project.cs`: New/Open/Save (also writes `<name>.avs` next to the
+    `.avsproj`), import (ffprobe, then `MediaMeasurer` for the exact count),
+    media bin, source viewer (in/out marks, add / update segment), split/delete, undo/redo.
+  - `MainWindow.Inspector.cs`: segment + project fades + media info panels; commits
+    on Enter / lost focus with coalesced undo checkpoints.
+  - `MainWindow.Export.cs`: builds the timeline or opened-script `ExportSource`
+    and shows `ExportDialog`.
+- `Controls/PreviewPanel`: wraps `PreviewEngine` + transport (play, step, frame box,
+  scrubber with in/out marks, volume, zoom). Also `Timecode.Format`.
+- `Controls/TimelineView`: custom-drawn `FrameworkElement` (ruler, segments, dissolve and fade
+  wedges, global fades, playhead, selection, insert marker); scrub, edge trim, drag
+  reorder, drop from media bin (`"AvsEditor.MediaId"`), Ctrl+wheel zoom. Currently
+  shows the **main track only** (text/audio lanes are M2b).
+- `Preview/PreviewEngine`: open on a background thread (kills a stuck host), scrubbing =
+  latest request wins, playback = decode-ahead queue (6 frames) presented against
+  the audio clock (`AudioOutput`, WASAPI shared mode via NAudio) or a stopwatch when
+  silent. The UI polls `TakeFrameToShow` from `CompositionTarget.Rendering`.
+- `Preview/MediaMeasurer`: separate host used only to open a media-preview script and
+  read its exact frame count (and trigger FFMS2 indexing at import).
+- `Dialogs/`: `ProjectSettingsDialog` (size presets, fps, pixel type, audio, fit,
+  image length, match first clip), `OptionsDialog` (tool paths with auto-detected hints),
+  `ExportDialog` (output, CRF slider, preset/tune, qaac or ffmpeg AAC, progress/ETA,
+  log, Play / Show in folder).
+
+## Tests (`tests/AvsEditor.Tests`, 50 tests)
+
+- `CoreTests.cs`: rationals, JSON round trip, prober parsing, generator snapshots,
+  `EditsTests` (add/split/move/rescale/lanes/undo).
+- `AvsRuntimeTests.cs`, `FrameServerTests.cs`: C API wrapper and host protocol with synthetic scripts.
+- `GeneratorRuntimeTests.cs`: evaluates generated scripts with real AviSynth on `vids/`
+  media: project format, exact lengths, A/V sync (VFR + delayed audio), audio
+  replace/mix by comparing samples, replacement-audio alignment, text fade by pixel diffs.
+- `ExportTests.cs`: plan arguments, progress parsing, real exports (qaac and ffmpeg AAC)
+  verified with ffprobe, failing-script error log.
+- Runtime tests return early (pass) when media/tools are missing. Never use
+  `examples/*.avs` in tests (their media isn't available).
+- Test media (gitignored, `vids/`): `essendon-simulated-kiosk.mp4` (1080p 29.94, AAC),
+  `noaudio-low-res-clip.mp4` (640x424, no audio), `fraps1440p.avi` (yuvj420p, PCM 192 kHz),
+  `noaudio.mkv` (VFR, 49 min), `variableFPS-withAud.mkv` (scrcpy VFR, opus delayed 0.195 s),
+  `heart.png`, `heart-transparency.png`, `audio-only.m4a`, `mono.wav` (48 kHz mono).
+
+## Conventions and gotchas
+
+- Frames everywhere (project fps); in/out inclusive; `Trim(in, length=n)` (never
+  `Trim(a, b)` with computed b: `Trim(x, 0)`/`length=0` mean "to the end").
+- All user text and paths go through `Quote`/`QuoteAny`; comments through `Comment`.
+- XAML: elements inside a `UserControl`'s content can't be named from the host
+  window (MC3093), so host-specific bars live outside `PreviewPanel`.
+- `TabControl` only realises the selected tab's content (matters for UI automation).
+- AvsPmod and VirtualDub2 sources in the repo folder are GPL reference only – never copy code.
+- UI automation for manual testing (PowerShell UIA scripts) lived in `/tmp` and is not
+  part of the repo; named elements (`x:Name`) exist for it.
