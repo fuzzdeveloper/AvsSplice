@@ -299,13 +299,14 @@ public class EditsTests
     }
 
     [Fact]
-    public void AddAudio_UsesGivenLaneElseFirstFree()
+    public void AddAudio_UsesFirstFreeLaneFromGivenLane()
     {
         var (p, m) = Setup();
         var dropped = Edits.AddAudio(p, m, 10, lane: 2);
         Assert.Equal((2, 10, 0, 299), (dropped.Lane, dropped.Start, dropped.In, dropped.Out));
         Assert.Equal(0, Edits.AddAudio(p, m, 0, 90).Lane);
         Assert.Equal(1, Edits.AddAudio(p, m, 0, 90).Lane);
+        Assert.Equal(3, Edits.AddAudio(p, m, 100, 10, lane: 2).Lane);   // overlaps the clip on lane 2
     }
 
     [Fact]

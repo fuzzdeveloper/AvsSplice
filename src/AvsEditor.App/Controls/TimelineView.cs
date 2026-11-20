@@ -18,7 +18,8 @@ public readonly record struct TimelineSel(TimelineItemKind Kind, int Index)
 /// <summary>
 /// Custom-drawn timeline: ruler, main track, text lanes and audio lanes, playhead.
 /// Segments trim/reorder; text and audio items move (also between lanes) and trim; media drops.
-/// Each lane group always shows one spare empty lane so items can be moved/dropped onto a new lane.
+/// Each lane group shows its used lanes (at least one). Dragging an item below the last lane
+/// creates a new lane, but only if the item's lane keeps other items (one new lane at a time).
 /// </summary>
 public sealed class TimelineView : FrameworkElement
 {
@@ -209,9 +210,9 @@ public sealed class TimelineView : FrameworkElement
 
     private Rational Fps => _project?.Settings.Fps is { IsValid: true } f ? f : Rational.Fps30;
 
-    /// <summary>Lanes shown per group: used lanes plus one spare.</summary>
-    private int TextLanes => (_project?.Timeline.Texts.Select(t => t.Lane).DefaultIfEmpty(-1).Max() ?? -1) + 2;
-    private int AudioLanes => (_project?.Timeline.Audio.Select(a => a.Lane).DefaultIfEmpty(-1).Max() ?? -1) + 2;
+    /// <summary>Lanes shown per group: used lanes, at least one.</summary>
+    private int TextLanes => (_project?.Timeline.Texts.Select(t => t.Lane).DefaultIfEmpty(0).Max() ?? 0) + 1;
+    private int AudioLanes => (_project?.Timeline.Audio.Select(a => a.Lane).DefaultIfEmpty(0).Max() ?? 0) + 1;
 
     private static double TextTop(int lane) => TrackTop + TrackHeight + GroupGap + lane * (TextLaneHeight + LaneGap);
     private double AudioTop(int lane) => TextTop(TextLanes) + GroupGap + lane * (AudioLaneHeight + LaneGap);
@@ -744,13 +745,23 @@ public sealed class TimelineView : FrameworkElement
     /// <summary>Live move of a text item / audio clip: start by <paramref name="d"/> frames, lane from the mouse row.</summary>
     private void MoveItem(int d, double y)
     {
-        var (group, lane) = RowAt(y);
         int start = Math.Max(0, _origStart + d);
         var tl = _project!.Timeline;
+        bool text = _dragItem.Kind == TimelineItemKind.Text;
         int curStart, curLane;
-        if (_dragItem.Kind == TimelineItemKind.Text) (curStart, curLane) = (tl.Texts[_dragItem.Index].Start, tl.Texts[_dragItem.Index].Lane);
+        if (text) (curStart, curLane) = (tl.Texts[_dragItem.Index].Start, tl.Texts[_dragItem.Index].Lane);
         else (curStart, curLane) = (tl.Audio[_dragItem.Index].Start, tl.Audio[_dragItem.Index].Lane);
-        if (group != _dragItem.Kind) lane = curLane;
+
+        // Lane from the mouse row within the item's own group; past the last lane = a new lane.
+        int lanes = text ? TextLanes : AudioLanes;
+        double top = text ? TextTop(0) : AudioTop(0), pitch = (text ? TextLaneHeight : AudioLaneHeight) + LaneGap;
+        int lane = Math.Clamp((int)Math.Floor((y - top) / pitch), 0, lanes);
+        if (lane == lanes)
+        {
+            // Don't leave the current lane empty (that would just add empty lanes while dragging).
+            int othersOnLane = text ? tl.Texts.Count(t => t.Lane == curLane) : tl.Audio.Count(a => a.Lane == curLane);
+            if (othersOnLane <= 1) lane = lanes - 1;
+        }
         if (start == curStart && lane == curLane) return;
 
         if (_dragItem.Kind == TimelineItemKind.Text)

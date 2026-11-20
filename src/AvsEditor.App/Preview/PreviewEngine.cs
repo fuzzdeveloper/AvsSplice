@@ -39,6 +39,10 @@ internal sealed class PreviewEngine : IDisposable
 
     // Playback state
     private volatile bool _playing;
+    /// <summary>Playing, but the clock (and audio) wait for the first frame: after a far seek
+    /// (e.g. restarting from the end) decoding it can take a while, and starting the clock
+    /// early made video skip its first frames while the audio ran on.</summary>
+    private bool _awaitingFirstFrame;
     private int _playStartFrame;
     private volatile int _playTargetFrame;
     private AudioOutput? _audio;
@@ -192,10 +196,10 @@ internal sealed class PreviewEngine : IDisposable
             }
         }
 
+        _clock.Reset();
+        _awaitingFirstFrame = true;
         _playing = true;
         _wake.Set();
-        _clock.Restart();
-        _audio?.Start();
     }
 
     public void Stop()
@@ -234,6 +238,14 @@ internal sealed class PreviewEngine : IDisposable
         FrameBuffer? candidate = null;
         if (_playing)
         {
+            if (_awaitingFirstFrame)
+            {
+                while (_ready.TryPeek(out var first) && first.Generation != gen) { _ready.TryDequeue(out _); Recycle(first); }
+                if (_ready.IsEmpty) return null;
+                _awaitingFirstFrame = false;
+                _clock.Start();
+                _audio?.Start();
+            }
             int target = ClockFrame(info);
             _playTargetFrame = target;
             while (_ready.TryPeek(out var f))

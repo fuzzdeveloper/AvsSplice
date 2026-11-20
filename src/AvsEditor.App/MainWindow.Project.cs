@@ -407,6 +407,7 @@ public partial class MainWindow
     private void OnMediaContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         ReplaceAudioMenu.IsEnabled = SelectedMedia is { Kind: MediaKind.Video };
+        AddAsAudioMenu.Visibility = SelectedMedia is { Kind: MediaKind.Video, CanProvideAudio: true } ? Visibility.Visible : Visibility.Collapsed;
         // Keep the submenu arrow: it is filled when opened.
         if (ReplaceAudioMenu.Items.Count == 0) ReplaceAudioMenu.Items.Add(new MenuItem { Header = "(none)" });
     }
@@ -445,6 +446,11 @@ public partial class MainWindow
         if (SelectedMedia is not { } m) { SetStatus("Select media in the bin first."); return; }
         if (m.Kind == MediaKind.Audio) AddAudioClip(m, Timeline.Playhead, lane: null);
         else AddToTimeline(m, 0, null);
+    }
+
+    private void OnAddSelectedMediaAudio(object sender, RoutedEventArgs e)
+    {
+        if (SelectedMedia is { } m) AddAudioClip(m, Timeline.Playhead, lane: null);
     }
 
     private void OnMediaDroppedOnTimeline(string mediaId, int index)

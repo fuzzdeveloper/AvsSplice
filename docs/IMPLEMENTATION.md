@@ -80,7 +80,7 @@ AvsEditor.slnx
   `GuessKind`; detects VFR, full range (`pc`/`yuvj*`), alpha, bit depth; skips attached pictures.
 - `Edits`: model operations used by the UI and tests: `HitTest`, `AddSegment`,
   `CanSplitAt`/`SplitAt`, `Move`, `RemoveMedia` (also audio clips + replacement refs),
-  `AddText`/`AddAudio` (first free lane, or the given lane for audio drops), `ApplySettings` (rescales **all** frame values
+  `AddText`/`AddAudio` (first free lane; audio drops search from the dropped lane), `ApplySettings` (rescales **all** frame values
   when fps changes), `MatchMedia`. `UndoHistory`: whole-project JSON snapshots, 200 deep,
   checkpoints with the same coalesce key within 1.5 s merge.
 - `Generation/AvsSyntax`: `Quote` (triple quotes if text has `"`), `QuoteAny`
@@ -136,7 +136,8 @@ AvsEditor.slnx
   scrubber with in/out marks, volume, zoom). Also `Timecode.Format`.
 - `Controls/TimelineView`: custom-drawn `FrameworkElement`: header gutter, ruler, main
   track (segments, dissolve/fade wedges, global fades), text lanes, audio lanes (each
-  group = used lanes + 1 spare; height follows), playhead. Selection `TimelineSel(Kind,
+  group = used lanes, min 1; dragging below the last lane adds one only if the item's lane
+  keeps other items; height follows), playhead. Selection `TimelineSel(Kind,
   Index)`; `HitItem` → item + edge; drags: scrub, trim in/out, segment reorder
   (insert marker), text/audio move (frame + lane). Drop from media bin
   (`"AvsEditor.MediaId"`): main track → `MediaDropped(id, index)`, audio lane →
@@ -145,6 +146,7 @@ AvsEditor.slnx
   latest request wins, playback = decode-ahead queue (6 frames) presented against
   the audio clock (`AudioOutput`, WASAPI shared mode via NAudio) or a stopwatch when
   silent. The UI polls `TakeFrameToShow` from `CompositionTarget.Rendering`.
+  Clock and audio start only when the first frame of a play is ready (slow far seeks).
 - `Preview/MediaMeasurer`: separate host used only to open a media-preview script and
   read its exact frame count (and trigger FFMS2 indexing at import).
 - `Dialogs/`: `ProjectSettingsDialog` (size presets, fps, pixel type, audio, fit,

@@ -89,22 +89,22 @@ public static class Edits
 
     /// <summary>
     /// Adds a media item's audio at a timeline frame (whole file, or <paramref name="length"/> frames)
-    /// on <paramref name="lane"/>, or the first free lane when null.
+    /// on the first lane from <paramref name="lane"/> (default 0) where it doesn't overlap another clip.
     /// </summary>
     public static AudioClip AddAudio(Project p, MediaItem m, int start, int? length = null, int? lane = null)
     {
         int total = m.FramesAt(p.Settings.Fps) ?? p.Settings.DefaultImageFrames;
         int n = Math.Clamp(length ?? total, 1, Math.Max(1, total));
         var a = new AudioClip { Id = p.NewId("a"), MediaId = m.Id, Start = Math.Max(0, start), In = 0, Out = n - 1 };
-        a.Lane = lane is int l ? Math.Max(0, l) : FreeLane(p.Timeline.Audio.Select(x => (x.Lane, x.Start, x.End)), a.Start, a.End);
+        a.Lane = FreeLane(p.Timeline.Audio.Select(x => (x.Lane, x.Start, x.End)), a.Start, a.End, Math.Max(0, lane ?? 0));
         p.Timeline.Audio.Add(a);
         return a;
     }
 
-    private static int FreeLane(IEnumerable<(int Lane, int Start, int End)> items, int start, int end)
+    private static int FreeLane(IEnumerable<(int Lane, int Start, int End)> items, int start, int end, int from = 0)
     {
         var list = items.ToList();
-        for (int lane = 0; ; lane++)
+        for (int lane = from; ; lane++)
             if (!list.Any(x => x.Lane == lane && x.Start <= end && x.End >= start)) return lane;
     }
 

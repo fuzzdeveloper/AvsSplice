@@ -131,6 +131,7 @@
                             <ContextMenu>
                                 <MenuItem Header="Show in source viewer" Click="OnMediaShowSource" />
                                 <MenuItem Header="Add to timeline" Click="OnAddSelectedMedia" />
+                                <MenuItem x:Name="AddAsAudioMenu" Header="Add audio only (at playhead)" Click="OnAddSelectedMediaAudio" />
                                 <MenuItem x:Name="ReplaceAudioMenu" Header="Replace audio with" SubmenuOpened="OnReplaceAudioMenuOpened">
                                     <MenuItem Header="(none)" />
                                 </MenuItem>

@@ -30,23 +30,29 @@ don't reach WPF, so the agent can't drive it.
    Double-click/F3 on them explains where they go; "Add to timeline" puts them
    on the first free audio lane at the playhead.
 2. `TimelineView`: header gutter; under the main track, text lanes and audio
-   lanes, each group with one spare empty lane (so items can be moved/dropped onto a
-   new lane). One selection (`TimelineSel`: segment/text/audio) drives the inspector
+   lanes, each group showing only its used lanes (min 1, no empty spare lane – user's
+   request). Dragging an item below the last lane creates one new lane, only if the
+   item's lane keeps other items (stops runaway lane creation). One selection (`TimelineSel`: segment/text/audio) drives the inspector
    and Delete. Text/audio items move by drag (also across lanes in their group)
    and trim by their edges (audio start-trim shifts `In` and `Start` together).
-   Media dropped on an audio lane → `AudioClip` at that frame/lane (ghost outline
-   while dragging); main-track drops unchanged; audio-only media can't go on the
+   Media dropped on an audio lane → `AudioClip` at that frame, on the first lane from
+   there where it doesn't overlap (ghost outline while dragging); main-track drops unchanged; audio-only media can't go on the
    main track, silent media can't go on audio lanes.
 3. Inspector: Text panel (multiline – Enter = newline, Ctrl+Enter/leaving applies –
    start/length, font, size, colour, outline (empty = none), bold/italic, align 1–9,
    X/Y (empty = default), fades), Audio clip panel (start, in/out, volume, main
    volume, fades, label), segment "Audio volume". Media info shows the replacement.
 4. Media bin context menu "Replace audio with" (✓ current, other audio-capable
-   media, or the file's own audio); the bin row shows "audio from X".
+   media, or the file's own audio); the bin row shows "audio from X". "Add audio
+   only (at playhead)" for videos with audio (first free audio lane).
 5. `T` / "Add text [T]" / Edit menu; Delete removes any selected item; all undoable.
 6. Manual scroll/zoom stop the auto-fit (inspector edits no longer reset the view).
    Preview shows text/audio-only timelines (blank clip) instead of the placeholder.
-7. Per-lane master volume: not done (never requested).
+7. Per-lane master volume: not wanted (user: too many ways to adjust volume).
+8. Playback fix: the clock/audio start only once the first frame is decoded. Restarting
+   from the end (a far seek) made the audio run ahead while video skipped frames.
+
+User feedback round 1 (after `892c1ea`) applied: items 2, 4, 8 above.
 
 ### Next: M3 (overlay tracks) – after the user signs off M2b
 
@@ -54,7 +60,8 @@ don't reach WPF, so the agent can't drive it.
 
 - Text and audio clips are pinned to timeline frames; they don't follow main-track edits.
 - Audio-only media length is ffprobe's estimate (not measured); audio clip trims clamp to it.
-- Text lane is set only by dragging (not in the inspector).
+- Text lane is set only by dragging (not in the inspector) – accepted by the user.
+- The audio drop ghost shows the lane under the mouse even if the clip ends up on a lower free lane.
 - Main-audio level changes under audio clips are abrupt (as in the user's scripts);
   short ramps could be added.
 - Generated helper variable names (`d`, `aN`, `tN`, `sN`, `mN`) may need namespacing
