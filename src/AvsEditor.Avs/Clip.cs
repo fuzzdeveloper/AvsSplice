@@ -12,8 +12,17 @@ public sealed unsafe class Clip : IDisposable
     {
         _env = env;
         _clip = clip;
-        Info = *AvsNative.GetVideoInfo(clip);
+        var vi = AvsNative.GetVideoInfo(clip);
+        Info = *vi;
+        BitsPerComponent = Info.HasVideo ? AvsNative.BitsPerComponent(vi) : 0;
     }
+
+    /// <summary>8, 10, 12, 14, 16 or 32 (float). 0 if the clip has no video.</summary>
+    public int BitsPerComponent { get; }
+
+    public bool IsYuv => (Info.PixelType & AvsConstants.CsYuv) != 0;
+    public bool IsRgb => (Info.PixelType & AvsConstants.CsBgr) != 0;
+    public bool IsFloatAudio => Info.SampleType == AvsConstants.SampleFloat;
 
     internal nint Handle => _clip != 0 ? _clip : throw new ObjectDisposedException(nameof(Clip));
 

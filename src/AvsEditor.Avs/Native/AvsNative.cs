@@ -74,6 +74,9 @@ internal static unsafe partial class AvsNative
     [LibraryImport(Dll, EntryPoint = "avs_get_audio")]
     public static partial int GetAudio(nint clip, void* buf, long start, long count);
 
+    [LibraryImport(Dll, EntryPoint = "avs_bits_per_component")]
+    public static partial int BitsPerComponent(AvsVideoInfo* vi);
+
     // ---- Frames ------------------------------------------------------------
     [LibraryImport(Dll, EntryPoint = "avs_release_video_frame")]
     public static partial void ReleaseVideoFrame(nint frame);

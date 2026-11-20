@@ -50,12 +50,25 @@ public sealed unsafe class ScriptEnvironment : IDisposable
         return result.ToClip(this, "Eval");
     }
 
-    /// <summary>Invoke a filter on a clip with optional named string args, returning a new clip.</summary>
-    public Clip Invoke(string function, Clip input, params (string Name, string Value)[] namedStrings)
+    /// <summary>
+    /// Invoke a filter on a clip with optional named args (string, int or bool values), returning a new clip.
+    /// A null/empty name passes the value positionally.
+    /// </summary>
+    public Clip Invoke(string function, Clip input, params (string? Name, object Value)[] namedArgs)
     {
         var args = new List<Arg> { Arg.ClipArg(input) };
         var names = new List<string?> { null };
-        foreach (var (n, v) in namedStrings) { args.Add(Arg.Str(v)); names.Add(n); }
+        foreach (var (n, v) in namedArgs)
+        {
+            args.Add(v switch
+            {
+                string str => Arg.Str(str),
+                int i => Arg.Int(i),
+                bool b => Arg.Bool(b),
+                _ => throw new ArgumentException($"Unsupported argument type {v?.GetType().Name}"),
+            });
+            names.Add(n);
+        }
         using var result = InvokeRaw(function, args, names);
         return result.ToClip(this, function);
     }
@@ -72,11 +85,12 @@ public sealed unsafe class ScriptEnvironment : IDisposable
 
     internal readonly struct Arg
     {
-        public readonly char Kind; public readonly string? S; public readonly bool B; public readonly Clip? C;
-        private Arg(char k, string? s, bool b, Clip? c) { Kind = k; S = s; B = b; C = c; }
-        public static Arg Str(string s) => new('s', s, false, null);
-        public static Arg Bool(bool b) => new('b', null, b, null);
-        public static Arg ClipArg(Clip c) => new('c', null, false, c);
+        public readonly char Kind; public readonly string? S; public readonly bool B; public readonly int I; public readonly Clip? C;
+        private Arg(char k, string? s = null, bool b = false, int i = 0, Clip? c = null) { Kind = k; S = s; B = b; I = i; C = c; }
+        public static Arg Str(string s) => new('s', s: s);
+        public static Arg Bool(bool b) => new('b', b: b);
+        public static Arg Int(int i) => new('i', i: i);
+        public static Arg ClipArg(Clip c) => new('c', c: c);
     }
 
     private sealed class OwnedValue(AvsValue value) : IDisposable
@@ -114,6 +128,7 @@ public sealed unsafe class ScriptEnvironment : IDisposable
                 {
                     's' => new AvsValue { Type = (short)'s', Pointer = Pin(Utf8Z(a.S!)) },
                     'b' => new AvsValue { Type = (short)'b', Boolean = (byte)(a.B ? 1 : 0) },
+                    'i' => new AvsValue { Type = (short)'i', Integer = a.I },
                     'c' => ClipValue(a.C!),
                     _ => AvsValue.Void,
                 };
