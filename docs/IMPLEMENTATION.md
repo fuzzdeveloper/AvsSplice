@@ -142,23 +142,25 @@ AvsEditor.slnx
   - `MainWindow.Project.cs`: New/Open/Save (also writes `<name>.avs` next to the
     `.avsproj`), import (ffprobe, then `MediaMeasurer` for the exact count),
     media bin, source viewer (in/out marks, add / update segment), split/delete, undo/redo.
-  - `MainWindow.Inspector.cs`: segment, text, audio clip, project fades and media info
+  - `MainWindow.Inspector.cs`: segment, overlay, text, audio clip, project fades and media info
     panels; commits on Enter (Ctrl+Enter for the multiline text) / lost focus with
     coalesced undo checkpoints. Empty X/Y/outline boxes mean null.
   - `MainWindow.Project.cs` also has: audio-only import, "Replace audio with" bin
-    submenu, `AddAudioClip`, `AddText`, delete of any selected timeline item.
+    submenu, `AddAudioClip`, `AddOverlay` (+`CentreOverlay`), `AddBox`, `AddText`,
+    delete of any selected timeline item.
   - `MainWindow.Export.cs`: builds the timeline or opened-script `ExportSource`
     and shows `ExportDialog`.
 - `Controls/PreviewPanel`: wraps `PreviewEngine` + transport (play, step, frame box,
   scrubber with in/out marks, volume, zoom). Also `Timecode.Format`.
 - `Controls/TimelineView`: custom-drawn `FrameworkElement`: header gutter, ruler, main
-  track (segments, dissolve/fade wedges, global fades), text lanes, audio lanes (each
-  group = used lanes, min 1; dragging below the last lane adds one only if the item's lane
-  keeps other items; height follows), playhead. Selection `TimelineSel(Kind,
-  Index)`; `HitItem` → item + edge; drags: scrub, trim in/out, segment reorder
-  (insert marker), text/audio move (frame + lane). Drop from media bin
-  (`"AvsEditor.MediaId"`): main track → `MediaDropped(id, index)`, audio lane →
-  `AudioDropped(id, lane, frame)`. Ctrl+wheel zoom; manual scroll/zoom disables auto-fit.
+  track (segments, dissolve/fade wedges, global fades), overlay lanes, text lanes, audio
+  lanes (each group = used lanes, min 1; dragging below the last lane adds one only if the
+  item's lane keeps other items; height follows), playhead. Row order top to bottom:
+  video, overlays, text, audio. Selection `TimelineSel(Kind, Index)`; `HitItem` → item +
+  edge; drags: scrub, trim in/out, segment reorder (insert marker), overlay/text/audio
+  move (frame + lane). Drop from media bin (`"AvsEditor.MediaId"`): main track →
+  `MediaDropped(id, index)`, overlay lane → `OverlayDropped(id, lane, frame)`, audio lane
+  → `AudioDropped(id, lane, frame)`. Ctrl+wheel zoom; manual scroll/zoom disables auto-fit.
 - `Preview/PreviewEngine`: open on a background thread (kills a stuck host), scrubbing =
   latest request wins, playback = decode-ahead queue (6 frames) presented against
   the audio clock (`AudioOutput`, WASAPI shared mode via NAudio) or a stopwatch when
@@ -173,10 +175,11 @@ AvsEditor.slnx
   `ExportDialog` (output, CRF slider, preset/tune, qaac or ffmpeg AAC, progress/ETA,
   log, Play / Show in folder).
 
-## Tests (`tests/AvsEditor.Tests`, 60 tests)
+## Tests (`tests/AvsEditor.Tests`, 61 tests)
 
-- `CoreTests.cs`: rationals, JSON round trip, prober parsing, generator snapshots,
-  `EditsTests` (add/split/move/rescale/lanes/undo).
+- `CoreTests.cs`: rationals, JSON round trip (including overlays), prober parsing,
+  generator snapshots, `EditsTests` (add/split/move/rescale/lanes/undo, overlay lane
+  allocation and frame-rate rescale).
 - `AvsRuntimeTests.cs`, `FrameServerTests.cs`: C API wrapper and host protocol with synthetic scripts.
 - `GeneratorRuntimeTests.cs`: evaluates generated scripts with real AviSynth on `vids/`
   media: project format, exact lengths, A/V sync (VFR + delayed audio), audio

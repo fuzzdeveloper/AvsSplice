@@ -71,6 +71,8 @@
                 <Separator />
                 <MenuItem Header="_Split at playhead" InputGestureText="S" Click="OnSplit" />
                 <MenuItem Header="Add _text at playhead" InputGestureText="T" Click="OnAddText" />
+                <MenuItem Header="Add _overlay from selected media" InputGestureText="O" Click="OnAddOverlay" />
+                <MenuItem Header="Add _box (plate) at playhead" InputGestureText="B" Click="OnAddBox" />
                 <MenuItem Header="_Delete selected" InputGestureText="Del" Click="OnDeleteSegment" />
             </MenuItem>
             <MenuItem Header="_View">
@@ -132,6 +134,7 @@
                                 <MenuItem Header="Show in source viewer" Click="OnMediaShowSource" />
                                 <MenuItem Header="Add to timeline" Click="OnAddSelectedMedia" />
                                 <MenuItem x:Name="AddAsAudioMenu" Header="Add audio only (at playhead)" Click="OnAddSelectedMediaAudio" />
+                                <MenuItem x:Name="AddAsOverlayMenu" Header="Add as overlay (at playhead)" InputGestureText="O" Click="OnAddSelectedMediaOverlay" />
                                 <MenuItem x:Name="ReplaceAudioMenu" Header="Replace audio with" SubmenuOpened="OnReplaceAudioMenuOpened">
                                     <MenuItem Header="(none)" />
                                 </MenuItem>
@@ -248,6 +251,66 @@
                             </Grid>
                         </GroupBox>
 
+                        <GroupBox x:Name="OverlayGroup" Header="Overlay" Padding="6" Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                                    <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.ColumnSpan="4" x:Name="OverlayKindText" Margin="0,0,0,2" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="1" Style="{StaticResource InspectorLabel}" Text="Media" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" x:Name="OverlayMedia" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Row="2" Style="{StaticResource InspectorLabel}" Text="Start" />
+                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="OverlayStart" Style="{StaticResource InspectorBox}" ToolTip="First timeline frame" />
+                                <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Length" />
+                                <TextBox Grid.Row="2" Grid.Column="3" x:Name="OverlayLength" Style="{StaticResource InspectorBox}" ToolTip="Frames" />
+                                <TextBlock Grid.Row="3" Style="{StaticResource InspectorLabel}" Text="Lane" />
+                                <TextBox Grid.Row="3" Grid.Column="1" x:Name="OverlayLane" Style="{StaticResource InspectorBox}" ToolTip="Higher lanes are drawn on top of lower ones (the text is always above them)" />
+                                <TextBlock Grid.Row="3" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Opacity" />
+                                <TextBox Grid.Row="3" Grid.Column="3" x:Name="OverlayOpacity" Style="{StaticResource InspectorBox}" ToolTip="0 = invisible, 1 = fully opaque" />
+                                <TextBlock Grid.Row="4" Style="{StaticResource InspectorLabel}" Text="X" />
+                                <TextBox Grid.Row="4" Grid.Column="1" x:Name="OverlayX" Style="{StaticResource InspectorBox}" ToolTip="Position in project pixels (may be negative)" />
+                                <TextBlock Grid.Row="4" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Y" />
+                                <TextBox Grid.Row="4" Grid.Column="3" x:Name="OverlayY" Style="{StaticResource InspectorBox}" />
+                                <TextBlock Grid.Row="5" Style="{StaticResource InspectorLabel}" Text="Width" />
+                                <TextBox Grid.Row="5" Grid.Column="1" x:Name="OverlayWidth" Style="{StaticResource InspectorBox}" ToolTip="Pixels; empty = native width" />
+                                <TextBlock Grid.Row="5" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Height" />
+                                <TextBox Grid.Row="5" Grid.Column="3" x:Name="OverlayHeight" Style="{StaticResource InspectorBox}" ToolTip="Pixels; empty = native height (a size stretches the overlay)" />
+                                <TextBlock Grid.Row="6" Style="{StaticResource InspectorLabel}" Text="Colour" />
+                                <TextBox Grid.Row="6" Grid.Column="1" x:Name="OverlayColor" Style="{StaticResource InspectorBox}" ToolTip="Box fill colour, hex (boxes only)" />
+                                <TextBlock Grid.Row="6" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Label" />
+                                <TextBox Grid.Row="6" Grid.Column="3" x:Name="OverlayLabel" Style="{StaticResource InspectorBox}" />
+                                <TextBlock Grid.Row="7" Style="{StaticResource InspectorLabel}" Text="Blend" />
+                                <ComboBox Grid.Row="7" Grid.Column="1" x:Name="OverlayModeBox" Margin="0,3" SelectionChanged="OnOverlayModeChanged">
+                                    <ComboBoxItem Content="Blend" Tag="Blend" />
+                                    <ComboBoxItem Content="Add" Tag="Add" />
+                                    <ComboBoxItem Content="Subtract" Tag="Subtract" />
+                                    <ComboBoxItem Content="Multiply" Tag="Multiply" />
+                                    <ComboBoxItem Content="Darken" Tag="Darken" />
+                                    <ComboBoxItem Content="Lighten" Tag="Lighten" />
+                                </ComboBox>
+                                <TextBlock Grid.Row="7" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Mask" />
+                                <ComboBox Grid.Row="7" Grid.Column="3" x:Name="OverlayMaskBox" Margin="0,3" SelectionChanged="OnOverlayMaskChanged">
+                                    <ComboBoxItem Content="None (opaque)" Tag="None" />
+                                    <ComboBoxItem Content="Image alpha" Tag="Alpha" />
+                                    <ComboBoxItem Content="Colour key" Tag="ColorKey" />
+                                    <ComboBoxItem Content="Mask clip" Tag="MaskClip" />
+                                </ComboBox>
+                                <TextBlock Grid.Row="8" Style="{StaticResource InspectorLabel}" Text="Key" />
+                                <TextBox Grid.Row="8" Grid.Column="1" x:Name="OverlayKeyColor" Style="{StaticResource InspectorBox}" ToolTip="Colour keyed out, hex (colour key mask)" />
+                                <TextBlock Grid.Row="8" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Tolerance" />
+                                <TextBox Grid.Row="8" Grid.Column="3" x:Name="OverlayKeyTolerance" Style="{StaticResource InspectorBox}" ToolTip="0..255" />
+                                <TextBlock Grid.Row="9" Style="{StaticResource InspectorLabel}" Text="Mask clip" />
+                                <ComboBox Grid.Row="9" Grid.Column="1" Grid.ColumnSpan="3" x:Name="OverlayMaskMediaBox" Margin="0,3" SelectionChanged="OnOverlayMaskMediaChanged" />
+                                <TextBlock Grid.Row="10" Style="{StaticResource InspectorLabel}" Text="Fade in" />
+                                <TextBox Grid.Row="10" Grid.Column="1" x:Name="OverlayFadeIn" Style="{StaticResource InspectorBox}" ToolTip="Frames" />
+                                <TextBlock Grid.Row="10" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Fade out" />
+                                <TextBox Grid.Row="10" Grid.Column="3" x:Name="OverlayFadeOut" Style="{StaticResource InspectorBox}" ToolTip="Frames" />
+                                <Button Grid.Row="11" Grid.ColumnSpan="4" HorizontalAlignment="Left" Margin="0,8,0,0" Style="{StaticResource BarButton}" Content="Delete" Click="OnDeleteSegment" />
+                            </Grid>
+                        </GroupBox>
+
                         <GroupBox x:Name="TextGroup" Header="Text" Padding="6" Margin="0,0,0,8">
                             <Grid>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
@@ -357,6 +420,8 @@
                     <Button Style="{StaticResource BarButton}" x:Name="SplitButton" Content="Split [S]" Click="OnSplit" ToolTip="Split the segment under the playhead" />
                     <Button Style="{StaticResource BarButton}" x:Name="DeleteButton" Content="Delete [Del]" Click="OnDeleteSegment" ToolTip="Delete the selected segment, text or audio clip" />
                     <Button Style="{StaticResource BarButton}" x:Name="AddTextButton" Content="Add text [T]" Click="OnAddText" ToolTip="Add a text item at the playhead" />
+                    <Button Style="{StaticResource BarButton}" x:Name="AddOverlayButton" Content="Add overlay [O]" Click="OnAddOverlay" ToolTip="Place the media selected in the bin over the video, at the playhead" />
+                    <Button Style="{StaticResource BarButton}" x:Name="AddBoxButton" Content="Add box [B]" Click="OnAddBox" ToolTip="Add a semi-transparent colour box (a backing plate or a dimmed region) at the playhead" />
                     <Button Style="{StaticResource BarButton}" Content="Zoom to fit" Click="OnZoomTimelineFit" ToolTip="Ctrl+wheel zooms, wheel scrolls" />
                     <Button x:Name="ExportButton" Style="{StaticResource BarButton}" Content="Export video…" Command="{StaticResource ExportCommand}" ToolTip="Render to MP4 with x264 + AAC (Ctrl+E)" />
                     <TextBlock x:Name="TimelineInfo" Foreground="#FFAAAAAA" VerticalAlignment="Center" Margin="10,0" />

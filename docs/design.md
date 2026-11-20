@@ -5,8 +5,8 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 ## Progress (keep updated)
 
-Last updated: M3a (overlay model + generator + runtime tests) implemented, awaiting the
-user's review. M2b UI is committed and tested.
+Last updated: M3b (overlay UI) implemented and awaiting the user's test pass; M3a is
+committed (`640f9f4`).
 
 | Milestone | State | Commits |
 |---|---|---|
@@ -16,12 +16,12 @@ user's review. M2b UI is committed and tested.
 | M1c Export | ✅ done | `93748b9` |
 | M2a Text + audio model/generator | ✅ done (no UI yet) | `2a4b037` + MainVolume>1 fix |
 | M2b Text/audio UI | ✅ done | |
-| M3a Overlay model + generator | ✅ done (no UI yet) | |
-| M3b Overlay UI | planned | |
+| M3a Overlay model + generator | ✅ done | `640f9f4` |
+| M3b Overlay UI | ✅ done, awaiting user test | |
 | M3c Blur box, crop/resize, speed, freeze | planned | |
 | M4 custom code, M5 polish | planned | |
 
-60 tests pass, clean build, 0 warnings. Checked by the agent (UIA, no mouse):
+61 tests pass, clean build, 0 warnings. Checked by the agent (UIA, no mouse):
 `vids/m2b-smoke.avsproj` opens and draws lanes/items; "Add text" picks a free
 lane, selects it and opens the text panel; multiline text with quotes, size and
 empty outline apply and render in the preview. Everything with the mouse
@@ -104,12 +104,43 @@ AviSynth gotchas found while building this (all verified in runtime tests):
   `heart-transparency.png` is the inverse – a heart-shaped hole in an opaque
   black plate (alpha 0 where the heart is).
 
-### Next: M3b (overlay UI), then M3c
+### M3b (built) – overlay UI
+
+1. `TimelineView`: a new `TimelineItemKind.Overlay` and an overlay lane group drawn
+   **between the video track and the text lanes** (user's rule: overlays are picture
+   content, above the video, always below the text; lane order is stacking order).
+   Like the other groups it shows the used lanes but never fewer than one, so there is
+   always one lane to drop onto. Items show the label / file name (`box W×H` for boxes)
+   plus opacity, mask and blend mode, and their fade wedges. Items move by drag
+   (frame + lane within the group, one new lane past the last) and trim by their edges;
+   trimming the start edge also shifts `In`, so the picture doesn't slide.
+2. Media dropped on an overlay lane → `Edits.AddOverlay` at that frame and lane, then
+   centred in the frame (ghost outline while dragging, like audio). Audio-only media is
+   refused there.
+3. `O` / "Add overlay [O]" / Edit menu / bin context menu "Add as overlay" place the
+   selected media at the playhead; `B` / "Add box [B]" adds a semi-transparent box
+   (half the project width, 1/6 the height, at 72% down, opacity 0.7) – a backing plate
+   for text or a dimmed region.
+4. Inspector overlay panel: kind/media, start, length, lane, opacity, X/Y (negatives
+   allowed), width/height (empty = native; required for boxes), colour (boxes), label,
+   blend mode, mask (none / image alpha / colour key / mask clip), key colour +
+   tolerance (enabled for colour keys), mask media (enabled for mask clips, defaults to
+   the overlay's own media), fades, delete. All undoable; each box commits only when the
+   value actually changed.
+5. Delete (`Del`) removes a selected overlay; "Remove media" counts overlays and mask
+   clips as uses before warning.
+6. The shortcut list (Help) documents `O`, `B` and overlay dragging.
+
+### Next: M3c (blur box, crop/resize, speed, freeze)
 
 ### Known limitations / ideas noted
 
 - Text and audio clips are pinned to timeline frames; they don't follow main-track edits.
 - Audio-only media length is ffprobe's estimate (not measured); audio clip trims clamp to it.
+- Overlay placement is set in the inspector (X/Y/width/height); dragging overlays
+  around in the preview is deferred to the M5 polish milestone. Overlays still
+  don't auto-scale when the project size changes (only the frame-rate rescale in
+  `Edits.ApplySettings`).
 - Text lane is set only by dragging (not in the inspector) – accepted by the user.
 - The audio drop ghost shows the lane under the mouse even if the clip ends up on a lower free lane.
 - Main-audio level changes under audio clips are abrupt (as in the user's scripts);

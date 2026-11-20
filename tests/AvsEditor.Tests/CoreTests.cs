@@ -131,6 +131,34 @@ public class CoreModelTests
     }
 
     [Fact]
+    public void AddOverlay_UsesTheFirstFreeLaneAndFollowsTheFrameRate()
+    {
+        var p = new Project();
+        p.Media.Add(new MediaItem
+        {
+            Id = "m1", Path = "a.png", Kind = MediaKind.Image,
+            Info = new MediaInfo { HasVideo = true, Width = 100, Height = 100, PixelFormat = "rgba", HasAlpha = true },
+        });
+        var m = p.Media[0];
+
+        var a = Edits.AddOverlay(p, m, 0, 30);
+        Assert.Equal(0, a.Lane);
+        Assert.Equal(OverlayMask.Alpha, a.Mask); // alpha images default to the alpha mask
+        var b = Edits.AddOverlay(p, m, 10, 30);
+        Assert.Equal(1, b.Lane); // overlaps a, so it goes one lane up
+        var c = Edits.AddOverlay(p, m, 30, 30);
+        Assert.Equal(0, c.Lane); // starts where a ends, so lane 0 is free again
+        Assert.Equal(5, Edits.AddBox(p, 0, 60, 50, 20, 0x123456, lane: 5).Lane);
+
+        var s = p.Settings.Clone();
+        s.Fps = new Rational(60, 1);
+        Edits.ApplySettings(p, s);
+        Assert.Equal(60, a.Length);
+        Assert.Equal(20, b.Start);
+        Assert.Equal(60, c.Start);
+    }
+
+    [Fact]
     public void Prober_ParsesVfrMkvWithoutAudio()
     {
         const string json = """

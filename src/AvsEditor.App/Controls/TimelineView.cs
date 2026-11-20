@@ -7,7 +7,7 @@ using AvsEditor.Core.Model;
 
 namespace AvsEditor.App.Controls;
 
-public enum TimelineItemKind { None, Segment, Text, Audio }
+public enum TimelineItemKind { None, Segment, Overlay, Text, Audio }
 
 /// <summary>What is selected on the timeline: a main-track segment, text item or audio clip (index into its list).</summary>
 public readonly record struct TimelineSel(TimelineItemKind Kind, int Index)
@@ -28,12 +28,13 @@ public sealed class TimelineView : FrameworkElement
     private const double RulerHeight = 22;
     private const double TrackTop = 30;
     private const double TrackHeight = 58;
+    private const double OverlayLaneHeight = 26;
     private const double TextLaneHeight = 24;
     private const double AudioLaneHeight = 32;
     private const double LaneGap = 2;
     private const double GroupGap = 6;
     private const double EdgeGrab = 6;
-    private const double HeaderWidth = 58;
+    private const double HeaderWidth = 68;
     private const double LeftPad = HeaderWidth + 6;
 
     private Project? _project;
@@ -51,6 +52,7 @@ public sealed class TimelineView : FrameworkElement
     private bool _editStarted;
     private int _insertMarker = -1;           // main-track insertion index while moving/dropping
     private (int Lane, int Frame, int Length)? _audioDropMarker;
+    private (int Lane, int Frame, int Length)? _overlayDropMarker;
 
     public TimelineView()
     {
@@ -75,6 +77,8 @@ public sealed class TimelineView : FrameworkElement
     public event Action<string, int>? MediaDropped;
     /// <summary>Media dropped on an audio lane: (mediaId, lane, timeline frame).</summary>
     public event Action<string, int, int>? AudioDropped;
+    /// <summary>Media dropped on an overlay lane: (mediaId, lane, timeline frame).</summary>
+    public event Action<string, int, int>? OverlayDropped;
     public event Action? ViewChanged;
 
     // ---- Properties ---------------------------------------------------------------------
@@ -123,6 +127,7 @@ public sealed class TimelineView : FrameworkElement
         int count = s.Kind switch
         {
             TimelineItemKind.Segment => tl.Main.Count,
+            TimelineItemKind.Overlay => tl.Overlays.Count,
             TimelineItemKind.Text => tl.Texts.Count,
             TimelineItemKind.Audio => tl.Audio.Count,
             _ => 0,
@@ -142,6 +147,7 @@ public sealed class TimelineView : FrameworkElement
             if (_project == null) return 0;
             var tl = _project.Timeline;
             return new[] { tl.LayoutMain().Length }
+                .Concat(tl.Overlays.Select(o => o.End + 1))
                 .Concat(tl.Texts.Select(t => t.End + 1))
                 .Concat(tl.Audio.Select(a => a.End + 1)).Max();
         }
@@ -211,10 +217,13 @@ public sealed class TimelineView : FrameworkElement
     private Rational Fps => _project?.Settings.Fps is { IsValid: true } f ? f : Rational.Fps30;
 
     /// <summary>Lanes shown per group: used lanes, at least one.</summary>
+    private int OverlayLanes => (_project?.Timeline.Overlays.Select(o => o.Lane).DefaultIfEmpty(0).Max() ?? 0) + 1;
     private int TextLanes => (_project?.Timeline.Texts.Select(t => t.Lane).DefaultIfEmpty(0).Max() ?? 0) + 1;
     private int AudioLanes => (_project?.Timeline.Audio.Select(a => a.Lane).DefaultIfEmpty(0).Max() ?? 0) + 1;
 
-    private static double TextTop(int lane) => TrackTop + TrackHeight + GroupGap + lane * (TextLaneHeight + LaneGap);
+    /// <summary>Overlays sit just below the video track (above it in the picture, below the text).</summary>
+    private static double OverlayTop(int lane) => TrackTop + TrackHeight + GroupGap + lane * (OverlayLaneHeight + LaneGap);
+    private double TextTop(int lane) => OverlayTop(OverlayLanes) + GroupGap + lane * (TextLaneHeight + LaneGap);
     private double AudioTop(int lane) => TextTop(TextLanes) + GroupGap + lane * (AudioLaneHeight + LaneGap);
 
     private void UpdateHeight() => Height = AudioTop(AudioLanes) + 6;
@@ -223,6 +232,8 @@ public sealed class TimelineView : FrameworkElement
     private (TimelineItemKind Group, int Lane) RowAt(double y)
     {
         if (y >= TrackTop && y < TrackTop + TrackHeight) return (TimelineItemKind.Segment, 0);
+        for (int i = 0; i < OverlayLanes; i++)
+            if (y >= OverlayTop(i) && y < OverlayTop(i) + OverlayLaneHeight + LaneGap) return (TimelineItemKind.Overlay, i);
         for (int i = 0; i < TextLanes; i++)
             if (y >= TextTop(i) && y < TextTop(i) + TextLaneHeight + LaneGap) return (TimelineItemKind.Text, i);
         for (int i = 0; i < AudioLanes; i++)
@@ -239,6 +250,11 @@ public sealed class TimelineView : FrameworkElement
             {
                 int start = tl.LayoutMain().Starts[s.Index];
                 return SpanRect(start, tl.Main[s.Index].Length, TrackTop, TrackHeight);
+            }
+            case TimelineItemKind.Overlay:
+            {
+                var o = tl.Overlays[s.Index];
+                return SpanRect(o.Start, o.Length, OverlayTop(o.Lane), OverlayLaneHeight);
             }
             case TimelineItemKind.Text:
             {
@@ -289,6 +305,8 @@ public sealed class TimelineView : FrameworkElement
     private static readonly Brush TextBrush = Frozen(new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xCC)));
     private static readonly Brush DimBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0x88)));
     private static readonly Brush TextItemBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x9A, 0x74, 0x2C)));
+    private static readonly Brush OverlayItemBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x8C, 0x3A, 0x5A)));
+    private static readonly Brush BoxItemBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x5D, 0x45, 0x60)));
     private static readonly Brush AudioItemBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x3A, 0x7D, 0x5A)));
     private static readonly Pen TickPen = Frozen(new Pen(new SolidColorBrush(Color.FromRgb(0x77, 0x77, 0x77)), 1));
     private static readonly Pen PlayheadPen = Frozen(new Pen(Brushes.Red, 1.5));
@@ -307,6 +325,7 @@ public sealed class TimelineView : FrameworkElement
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         dc.DrawRectangle(Bg, null, new Rect(0, 0, w, h));
         dc.DrawRectangle(RulerBg, null, new Rect(0, 0, w, RulerHeight));
+        for (int i = 0; i < OverlayLanes; i++) dc.DrawRectangle(LaneBg, null, new Rect(0, OverlayTop(i), w, OverlayLaneHeight));
         for (int i = 0; i < TextLanes; i++) dc.DrawRectangle(LaneBg, null, new Rect(0, TextTop(i), w, TextLaneHeight));
         for (int i = 0; i < AudioLanes; i++) dc.DrawRectangle(LaneBg, null, new Rect(0, AudioTop(i), w, AudioLaneHeight));
 
@@ -320,6 +339,7 @@ public sealed class TimelineView : FrameworkElement
                 dc.DrawText(ft, new Point(LeftPad + 6, TrackTop + TrackHeight / 2 - ft.Height / 2));
             }
             else DrawMainTrack(dc, w, dpi);
+            DrawOverlays(dc, w, dpi);
             DrawTexts(dc, w, dpi);
             DrawAudio(dc, w, dpi);
 
@@ -337,6 +357,8 @@ public sealed class TimelineView : FrameworkElement
         }
         if (_audioDropMarker is { } dm)
             dc.DrawRectangle(null, DropPen, SpanRect(dm.Frame, dm.Length, AudioTop(dm.Lane), AudioLaneHeight));
+        if (_overlayDropMarker is { } om)
+            dc.DrawRectangle(null, DropPen, SpanRect(om.Frame, om.Length, OverlayTop(om.Lane), OverlayLaneHeight));
 
         DrawHeaders(dc, h, dpi);
 
@@ -367,6 +389,7 @@ public sealed class TimelineView : FrameworkElement
             dc.DrawText(ft, new Point(6, top + (height - ft.Height) / 2));
         }
         Label("Video", TrackTop, TrackHeight);
+        for (int i = 0; i < OverlayLanes; i++) Label($"Overlay {i + 1}", OverlayTop(i), OverlayLaneHeight);
         for (int i = 0; i < TextLanes; i++) Label($"Text {i + 1}", TextTop(i), TextLaneHeight);
         for (int i = 0; i < AudioLanes; i++) Label($"Audio {i + 1}", AudioTop(i), AudioLaneHeight);
     }
@@ -425,6 +448,34 @@ public sealed class TimelineView : FrameworkElement
         var fadeColor = RgbColor(tl.FadeColor);
         if (tl.FadeInFrames > 0) DrawFadeWedge(dc, XOf(0), Math.Max(3, tl.FadeInFrames * _ppf), toRight: true, fadeColor, TrackTop, TrackHeight);
         if (tl.FadeOutFrames > 0) DrawFadeWedge(dc, XOf(length), Math.Max(3, tl.FadeOutFrames * _ppf), toRight: false, fadeColor, TrackTop, TrackHeight);
+    }
+
+    private void DrawOverlays(DrawingContext dc, double w, double dpi)
+    {
+        var overlays = _project!.Timeline.Overlays;
+        for (int i = 0; i < overlays.Count; i++)
+        {
+            var o = overlays[i];
+            var r = SpanRect(o.Start, o.Length, OverlayTop(o.Lane), OverlayLaneHeight);
+            if (r.Right < 0 || r.X > w) continue;
+            dc.DrawRectangle(o.Kind == OverlayKind.Box ? BoxItemBrush : OverlayItemBrush, SegPen, r);
+            DrawItemFades(dc, r, o.FadeIn, o.FadeOut);
+            if (r.Width > 16)
+            {
+                dc.PushClip(new RectangleGeometry(new Rect(r.X + 2, r.Y, r.Width - 4, r.Height)));
+                string name = o.Label is { Length: > 0 } l ? l
+                    : o.Kind == OverlayKind.Box ? $"box {o.Width ?? 0}×{o.Height ?? 0}"
+                    : _project.FindMedia(o.MediaId)?.FileName ?? "(missing media)";
+                dc.DrawText(Text(name, 11, dpi, Brushes.White, bold: true), new Point(r.X + 4, r.Y + 2));
+                var info = new List<string>();
+                if (o.Opacity < 1) info.Add("op " + FormatNum(o.Opacity));
+                if (o.Mask != OverlayMask.None) info.Add(o.Mask.ToString().ToLowerInvariant());
+                if (o.Mode != OverlayMode.Blend) info.Add(o.Mode.ToString().ToLowerInvariant());
+                if (info.Count == 0) info.Add(FormatDuration(o.Length));
+                dc.DrawText(Text(string.Join("  ", info), 10, dpi, TextBrush), new Point(r.X + 4, r.Y + 14));
+                dc.Pop();
+            }
+        }
     }
 
     private void DrawTexts(DrawingContext dc, double w, double dpi)
@@ -580,6 +631,7 @@ public sealed class TimelineView : FrameworkElement
         IEnumerable<int> candidates = group switch
         {
             TimelineItemKind.Segment => Enumerable.Range(0, tl.Main.Count),
+            TimelineItemKind.Overlay => Enumerable.Range(0, tl.Overlays.Count).Where(i => tl.Overlays[i].Lane == lane),
             TimelineItemKind.Text => Enumerable.Range(0, tl.Texts.Count).Where(i => tl.Texts[i].Lane == lane),
             TimelineItemKind.Audio => Enumerable.Range(0, tl.Audio.Count).Where(i => tl.Audio[i].Lane == lane),
             _ => [],
@@ -652,6 +704,12 @@ public sealed class TimelineView : FrameworkElement
         {
             case TimelineItemKind.Segment: (_origIn, _origOut) = (tl.Main[s.Index].In, tl.Main[s.Index].Out); break;
             case TimelineItemKind.Text: (_origStart, _origLength) = (tl.Texts[s.Index].Start, tl.Texts[s.Index].Length); break;
+            case TimelineItemKind.Overlay:
+            {
+                var o = tl.Overlays[s.Index];
+                (_origStart, _origIn, _origLength) = (o.Start, o.In, o.Length);
+                break;
+            }
             case TimelineItemKind.Audio:
                 var a = tl.Audio[s.Index];
                 (_origStart, _origIn, _origOut) = (a.Start, a.In, a.Out);
@@ -720,6 +778,19 @@ public sealed class TimelineView : FrameworkElement
                 (seg.In, seg.Out) = (newIn, newOut);
                 break;
             }
+            case TimelineItemKind.Overlay:
+            {
+                var o = tl.Overlays[_dragItem.Index];
+                int end = _origStart + _origLength - 1;
+                int newStart = startEdge ? Math.Clamp(_origStart + d, 0, end) : o.Start;
+                int newLength = startEdge ? end - newStart + 1 : Math.Max(1, _origLength + d);
+                // Trimming the start edge moves the source in point too, so the picture stays put.
+                int newIn = startEdge ? Math.Max(0, _origIn + (newStart - _origStart)) : o.In;
+                if (newStart == o.Start && newLength == o.Length && newIn == o.In) return;
+                StartEdit("Trim overlay");
+                (o.Start, o.Length, o.In) = (newStart, newLength, newIn);
+                break;
+            }
             case TimelineItemKind.Text:
             {
                 var t = tl.Texts[_dragItem.Index];
@@ -747,37 +818,72 @@ public sealed class TimelineView : FrameworkElement
         InvalidateVisual();
     }
 
-    /// <summary>Live move of a text item / audio clip: start by <paramref name="d"/> frames, lane from the mouse row.</summary>
+    /// <summary>Live move of an overlay / text item / audio clip: start by <paramref name="d"/> frames, lane from the mouse row.</summary>
     private void MoveItem(int d, double y)
     {
         int start = Math.Max(0, _origStart + d);
         var tl = _project!.Timeline;
-        bool text = _dragItem.Kind == TimelineItemKind.Text;
         int curStart, curLane;
-        if (text) (curStart, curLane) = (tl.Texts[_dragItem.Index].Start, tl.Texts[_dragItem.Index].Lane);
-        else (curStart, curLane) = (tl.Audio[_dragItem.Index].Start, tl.Audio[_dragItem.Index].Lane);
+        switch (_dragItem.Kind)
+        {
+            case TimelineItemKind.Overlay:
+                (curStart, curLane) = (tl.Overlays[_dragItem.Index].Start, tl.Overlays[_dragItem.Index].Lane);
+                break;
+            case TimelineItemKind.Text:
+                (curStart, curLane) = (tl.Texts[_dragItem.Index].Start, tl.Texts[_dragItem.Index].Lane);
+                break;
+            default:
+                (curStart, curLane) = (tl.Audio[_dragItem.Index].Start, tl.Audio[_dragItem.Index].Lane);
+                break;
+        }
 
         // Lane from the mouse row within the item's own group; past the last lane = a new lane.
-        int lanes = text ? TextLanes : AudioLanes;
-        double top = text ? TextTop(0) : AudioTop(0), pitch = (text ? TextLaneHeight : AudioLaneHeight) + LaneGap;
+        int lanes = _dragItem.Kind switch
+        {
+            TimelineItemKind.Overlay => OverlayLanes,
+            TimelineItemKind.Text => TextLanes,
+            _ => AudioLanes,
+        };
+        double top = _dragItem.Kind switch
+        {
+            TimelineItemKind.Overlay => OverlayTop(0),
+            TimelineItemKind.Text => TextTop(0),
+            _ => AudioTop(0),
+        };
+        double pitch = (_dragItem.Kind switch
+        {
+            TimelineItemKind.Overlay => OverlayLaneHeight,
+            TimelineItemKind.Text => TextLaneHeight,
+            _ => AudioLaneHeight,
+        }) + LaneGap;
         int lane = Math.Clamp((int)Math.Floor((y - top) / pitch), 0, lanes);
         if (lane == lanes)
         {
             // Don't leave the current lane empty (that would just add empty lanes while dragging).
-            int othersOnLane = text ? tl.Texts.Count(t => t.Lane == curLane) : tl.Audio.Count(a => a.Lane == curLane);
+            int othersOnLane = _dragItem.Kind switch
+            {
+                TimelineItemKind.Overlay => tl.Overlays.Count(o => o.Lane == curLane),
+                TimelineItemKind.Text => tl.Texts.Count(t => t.Lane == curLane),
+                _ => tl.Audio.Count(a => a.Lane == curLane),
+            };
             if (othersOnLane <= 1) lane = lanes - 1;
         }
         if (start == curStart && lane == curLane) return;
 
-        if (_dragItem.Kind == TimelineItemKind.Text)
+        switch (_dragItem.Kind)
         {
-            StartEdit("Move text");
-            (tl.Texts[_dragItem.Index].Start, tl.Texts[_dragItem.Index].Lane) = (start, lane);
-        }
-        else
-        {
-            StartEdit("Move audio clip");
-            (tl.Audio[_dragItem.Index].Start, tl.Audio[_dragItem.Index].Lane) = (start, lane);
+            case TimelineItemKind.Overlay:
+                StartEdit("Move overlay");
+                (tl.Overlays[_dragItem.Index].Start, tl.Overlays[_dragItem.Index].Lane) = (start, lane);
+                break;
+            case TimelineItemKind.Text:
+                StartEdit("Move text");
+                (tl.Texts[_dragItem.Index].Start, tl.Texts[_dragItem.Index].Lane) = (start, lane);
+                break;
+            default:
+                StartEdit("Move audio clip");
+                (tl.Audio[_dragItem.Index].Start, tl.Audio[_dragItem.Index].Lane) = (start, lane);
+                break;
         }
         if (lane != curLane) UpdateHeight();
         Edited?.Invoke();
@@ -864,6 +970,7 @@ public sealed class TimelineView : FrameworkElement
         var (group, lane) = RowAt(p.Y);
         _insertMarker = -1;
         _audioDropMarker = null;
+        _overlayDropMarker = null;
         e.Effects = DragDropEffects.None;
         if (media != null && group == TimelineItemKind.Audio && media.CanProvideAudio)
         {
@@ -871,7 +978,13 @@ public sealed class TimelineView : FrameworkElement
             _audioDropMarker = (lane, Math.Max(0, (int)Math.Round(FrameAt(p.X))), frames);
             e.Effects = DragDropEffects.Copy;
         }
-        else if (media != null && group is TimelineItemKind.Segment or TimelineItemKind.None && media.Kind != MediaKind.Audio && p.Y < TextTop(0))
+        else if (media != null && group == TimelineItemKind.Overlay && media.Kind != MediaKind.Audio)
+        {
+            int frames = media.FramesAt(Fps) ?? 1;
+            _overlayDropMarker = (lane, Math.Max(0, (int)Math.Round(FrameAt(p.X))), frames);
+            e.Effects = DragDropEffects.Copy;
+        }
+        else if (media != null && group is TimelineItemKind.Segment or TimelineItemKind.None && media.Kind != MediaKind.Audio && p.Y < OverlayTop(0))
         {
             _insertMarker = InsertionIndexAt(p.X);
             e.Effects = DragDropEffects.Copy;
@@ -885,6 +998,7 @@ public sealed class TimelineView : FrameworkElement
         base.OnDragLeave(e);
         _insertMarker = -1;
         _audioDropMarker = null;
+        _overlayDropMarker = null;
         InvalidateVisual();
     }
 
@@ -893,11 +1007,14 @@ public sealed class TimelineView : FrameworkElement
         base.OnDrop(e);
         int insert = _insertMarker;
         var audio = _audioDropMarker;
+        var overlay = _overlayDropMarker;
         _insertMarker = -1;
         _audioDropMarker = null;
+        _overlayDropMarker = null;
         InvalidateVisual();
         if (e.Data.GetData(MediaDragFormat) is not string id) return;
         if (audio is { } a) AudioDropped?.Invoke(id, a.Lane, a.Frame);
+        else if (overlay is { } ov) OverlayDropped?.Invoke(id, ov.Lane, ov.Frame);
         else if (insert >= 0) MediaDropped?.Invoke(id, insert);
         e.Handled = true;
     }

@@ -368,6 +368,7 @@ public partial class MainWindow
     /// <summary>Segments, audio clips and audio replacements using a media item.</summary>
     private int Uses(MediaItem m) =>
         _project.Timeline.Main.Count(s => s.MediaId == m.Id) + _project.Timeline.Audio.Count(a => a.MediaId == m.Id)
+        + _project.Timeline.Overlays.Count(o => o.MediaId == m.Id || o.MaskMediaId == m.Id)
         + _project.Media.Count(o => o.AudioReplacementId == m.Id);
 
     private void SelectMedia(string id)
@@ -407,6 +408,7 @@ public partial class MainWindow
     private void OnMediaContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         ReplaceAudioMenu.IsEnabled = SelectedMedia is { Kind: MediaKind.Video };
+        AddAsOverlayMenu.IsEnabled = SelectedMedia is { Kind: MediaKind.Video or MediaKind.Image };
         AddAsAudioMenu.Visibility = SelectedMedia is { Kind: MediaKind.Video, CanProvideAudio: true } ? Visibility.Visible : Visibility.Collapsed;
         // Keep the submenu arrow: it is filled when opened.
         if (ReplaceAudioMenu.Items.Count == 0) ReplaceAudioMenu.Items.Add(new MenuItem { Header = "(none)" });
@@ -461,6 +463,70 @@ public partial class MainWindow
     private void OnAudioDroppedOnTimeline(string mediaId, int lane, int frame)
     {
         if (_project.FindMedia(mediaId) is { } m) AddAudioClip(m, frame, lane);
+    }
+
+    private void OnOverlayDroppedOnTimeline(string mediaId, int lane, int frame)
+    {
+        if (_project.FindMedia(mediaId) is { } m) AddOverlay(m, frame, lane);
+    }
+
+    /// <summary>Puts a media item over the picture (above the video, below the text), centred in the frame.</summary>
+    private void AddOverlay(MediaItem m, int frame, int? lane = null)
+    {
+        if (m.Kind == MediaKind.Audio) { SetStatus($"{m.FileName} is audio-only: it cannot be an overlay."); return; }
+        Checkpoint("Add overlay");
+        var o = Edits.AddOverlay(_project, m, frame, lane: lane);
+        CentreOverlay(o);
+        Timeline.Selection = new TimelineSel(TimelineItemKind.Overlay, _project.Timeline.Overlays.IndexOf(o));
+        ProjectChanged();
+        SetStatus($"Added {m.FileName} as an overlay on overlay lane {o.Lane + 1} at {Timecode.Format(_project.Settings.Fps.SecondsFor(o.Start))}.");
+    }
+
+    /// <summary>Default placement: centred in the frame.</summary>
+    private void CentreOverlay(OverlayItem o)
+    {
+        var s = _project.Settings;
+        int? w = o.Width, h = o.Height;
+        if (o.Kind == OverlayKind.Media)
+        {
+            var info = _project.FindMedia(o.MediaId)?.Info;
+            w ??= info?.Width > 0 ? info.Width : null;
+            h ??= info?.Height > 0 ? info.Height : null;
+        }
+        if (w is > 0 && h is > 0)
+        {
+            o.X = (s.Width - w.Value) / 2;
+            o.Y = (s.Height - h.Value) / 2;
+        }
+    }
+
+    /// <summary>Adds a semi-transparent colour plate at the playhead (a backing bar for text, a dimmed region, …).</summary>
+    private void AddBox()
+    {
+        var s = _project.Settings;
+        int width = Math.Max(16, s.Width / 2), height = Math.Max(16, s.Height / 6);
+        int start = Timeline.Playhead;
+        Checkpoint("Add box");
+        var o = Edits.AddBox(_project, start, Math.Max(1, s.Fps.FramesFor(3)), width, height);
+        o.X = (s.Width - width) / 2;
+        o.Y = (int)(s.Height * 0.72);
+        o.Opacity = 0.7;
+        Timeline.Selection = new TimelineSel(TimelineItemKind.Overlay, _project.Timeline.Overlays.IndexOf(o));
+        ProjectChanged();
+        SetStatus($"Added a {width}×{height} box on overlay lane {o.Lane + 1} at {Timecode.Format(s.Fps.SecondsFor(start))}.");
+    }
+
+    private void OnAddOverlay(object sender, RoutedEventArgs e)
+    {
+        if (SelectedMedia is not { } m) { SetStatus("Select media in the bin first (or drop it on an overlay lane)."); return; }
+        AddOverlay(m, Timeline.Playhead);
+    }
+
+    private void OnAddBox(object sender, RoutedEventArgs e) => AddBox();
+
+    private void OnAddSelectedMediaOverlay(object sender, RoutedEventArgs e)
+    {
+        if (SelectedMedia is { } m) AddOverlay(m, Timeline.Playhead);
     }
 
     /// <summary>Puts a media item's audio on an audio lane (the first free one when <paramref name="lane"/> is null).</summary>
@@ -656,6 +722,11 @@ public partial class MainWindow
                 Checkpoint("Delete segment");
                 tl.Main.RemoveAt(idx);
                 Timeline.SelectedIndex = Math.Min(idx, tl.Main.Count - 1);
+                break;
+            case TimelineItemKind.Overlay:
+                Checkpoint("Delete overlay");
+                tl.Overlays.RemoveAt(idx);
+                Timeline.Selection = TimelineSel.None;
                 break;
             case TimelineItemKind.Text:
                 Checkpoint("Delete text");

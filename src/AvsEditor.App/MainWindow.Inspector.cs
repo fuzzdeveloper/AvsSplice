@@ -15,6 +15,10 @@ public partial class MainWindow
         Timeline.SelectedIndex >= 0 && Timeline.SelectedIndex < _project.Timeline.Main.Count
             ? _project.Timeline.Main[Timeline.SelectedIndex] : null;
 
+    private OverlayItem? SelectedOverlay =>
+        Timeline.Selection is { Kind: TimelineItemKind.Overlay, Index: var i } && i < _project.Timeline.Overlays.Count
+            ? _project.Timeline.Overlays[i] : null;
+
     private TextItem? SelectedText =>
         Timeline.Selection is { Kind: TimelineItemKind.Text, Index: var i } && i < _project.Timeline.Texts.Count
             ? _project.Timeline.Texts[i] : null;
@@ -30,6 +34,8 @@ public partial class MainWindow
         TextBox[] boxes =
         [
             SegIn, SegOut, SegLabel, SegVolume, TransFrames, TransColor, FadeInBox, FadeOutBox, FadeColorBox,
+            OverlayStart, OverlayLength, OverlayLane, OverlayOpacity, OverlayX, OverlayY, OverlayWidth, OverlayHeight,
+            OverlayColor, OverlayLabel, OverlayKeyColor, OverlayKeyTolerance, OverlayFadeIn, OverlayFadeOut,
             TextBody, TextStart, TextLength, TextFont, TextSize, TextColor, TextHalo, TextX, TextY, TextFadeIn, TextFadeOut,
             AudioStart, AudioIn, AudioOut, AudioVolume, AudioMainVolume, AudioFadeIn, AudioFadeOut, AudioLabel,
         ];
@@ -55,6 +61,9 @@ public partial class MainWindow
             var seg = SelectedSegment;
             SegmentGroup.Visibility = seg != null ? Visibility.Visible : Visibility.Collapsed;
             if (seg != null) RefreshSegmentPanel(seg);
+            var overlay = SelectedOverlay;
+            OverlayGroup.Visibility = overlay != null ? Visibility.Visible : Visibility.Collapsed;
+            if (overlay != null) RefreshOverlayPanel(overlay);
             var text = SelectedText;
             TextGroup.Visibility = text != null ? Visibility.Visible : Visibility.Collapsed;
             if (text != null) RefreshTextPanel(text);
@@ -101,6 +110,49 @@ public partial class MainWindow
         SetBox(TransFrames, Int(t?.Frames ?? 15));
         SetBox(TransColor, Hex(t?.Color ?? 0));
         TransKind.ToolTip = last ? "This is the last segment." : null;
+    }
+
+    private void RefreshOverlayPanel(OverlayItem o)
+    {
+        var media = o.Kind == OverlayKind.Media ? _project.FindMedia(o.MediaId) : null;
+        OverlayGroup.Header = $"Overlay (lane {o.Lane + 1}, frames {o.Start}–{o.End}, {Duration(o.Length)})";
+        OverlayKindText.Text = o.Kind == OverlayKind.Box
+            ? "Box – a solid colour plate drawn over the video."
+            : "Picture – media drawn over the video (above the video, below the text).";
+        OverlayMedia.Text = o.Kind == OverlayKind.Box ? "(colour box)" : media?.FileName ?? "(missing media)";
+        OverlayMedia.ToolTip = media?.Path;
+        SetBox(OverlayStart, Int(o.Start));
+        SetBox(OverlayLength, Int(o.Length));
+        SetBox(OverlayLane, Int(o.Lane));
+        SetBox(OverlayOpacity, Num(o.Opacity));
+        SetBox(OverlayX, Int(o.X));
+        SetBox(OverlayY, Int(o.Y));
+        SetBox(OverlayWidth, o.Width is int w ? Int(w) : "");
+        SetBox(OverlayHeight, o.Height is int h ? Int(h) : "");
+        SetBox(OverlayColor, Hex(o.BoxColor));
+        SetBox(OverlayLabel, o.Label ?? "");
+        SetBox(OverlayKeyColor, Hex(o.KeyColor));
+        SetBox(OverlayKeyTolerance, Int(o.KeyTolerance));
+        SetBox(OverlayFadeIn, Int(o.FadeIn));
+        SetBox(OverlayFadeOut, Int(o.FadeOut));
+        SelectTag(OverlayModeBox, o.Mode.ToString());
+        SelectTag(OverlayMaskBox, o.Mask.ToString());
+
+        bool box = o.Kind == OverlayKind.Box;
+        OverlayColor.IsEnabled = box;
+        OverlayWidth.ToolTip = box ? "Box width in pixels (required)" : "Pixels; empty = native width (a size stretches the overlay)";
+        OverlayHeight.ToolTip = box ? "Box height in pixels (required)" : "Pixels; empty = native height";
+        bool key = o.Mask == OverlayMask.ColorKey;
+        OverlayKeyColor.IsEnabled = key;
+        OverlayKeyTolerance.IsEnabled = key;
+        OverlayMaskMediaBox.IsEnabled = o.Mask == OverlayMask.MaskClip;
+
+        // Rebuilt every refresh: the list of media that can supply a mask.
+        OverlayMaskMediaBox.Items.Clear();
+        OverlayMaskMediaBox.Items.Add(new ComboBoxItem { Content = "(none)", Tag = "" });
+        foreach (var m in _project.Media.Where(m => m.Kind != MediaKind.Audio))
+            OverlayMaskMediaBox.Items.Add(new ComboBoxItem { Content = m.FileName, Tag = m.Id });
+        SelectTag(OverlayMaskMediaBox, o.MaskMediaId ?? "");
     }
 
     private void RefreshTextPanel(TextItem t)
@@ -160,7 +212,8 @@ public partial class MainWindow
     {
         var m = SelectedMedia
                 ?? (SelectedSegment is { } seg ? _project.FindMedia(seg.MediaId) : null)
-                ?? (SelectedAudio is { } clip ? _project.FindMedia(clip.MediaId) : null);
+                ?? (SelectedAudio is { } clip ? _project.FindMedia(clip.MediaId) : null)
+                ?? (SelectedOverlay is { Kind: OverlayKind.Media } ov ? _project.FindMedia(ov.MediaId) : null);
         MediaGroup.Visibility = m != null ? Visibility.Visible : Visibility.Collapsed;
         if (m == null) return;
         var i = m.Info;
@@ -184,6 +237,7 @@ public partial class MainWindow
             lines.Add($"{n} frames at {Dialogs.ProjectSettingsDialog.FormatFps(_project.Settings.Fps)} fps{(m.IsMeasured(_project.Settings.Fps) ? "" : " (estimated)")}");
         MediaInfoText.Text = string.Join("\n", lines);
         MediaGroup.Header = SelectedMedia != null ? "Media info"
+            : SelectedOverlay != null ? "Media info (selected overlay)"
             : SelectedAudio != null ? "Media info (selected audio clip)" : "Media info (selected segment)";
     }
 
@@ -192,11 +246,23 @@ public partial class MainWindow
         if (_refreshingInspector) return;
         string text = box.Text.Trim();
         var seg = SelectedSegment;
+        var ovl = SelectedOverlay;
         var txt = SelectedText;
         var clip = SelectedAudio;
         var tl = _project.Timeline;
 
         bool Int(out int v) => int.TryParse(text, NumberStyles.Integer, Inv, out v) && v >= 0;
+        // X/Y may be negative (an overlay can sit partly off screen).
+        bool SignedInt(out int v) => int.TryParse(text, NumberStyles.Integer, Inv, out v);
+        bool OptInt(out int? v)
+        {
+            v = null;
+            if (text.Length == 0) return true;
+            if (!int.TryParse(text, NumberStyles.Integer, Inv, out int i) || i <= 0) return false;
+            v = i;
+            return true;
+        }
+        bool Unit(out double v) => double.TryParse(text, NumberStyles.Float, Inv, out v) && v is >= 0 and <= 1;
         bool Number(out double v) => double.TryParse(text, NumberStyles.Float, Inv, out v) && v >= 0 && double.IsFinite(v);
         bool Color(out int v) => int.TryParse(text.TrimStart('#', '$'), NumberStyles.HexNumber, Inv, out v) && v is >= 0 and <= 0xFFFFFF;
         // Empty = null (e.g. "no outline", "default position").
@@ -239,6 +305,50 @@ public partial class MainWindow
                 break;
             case nameof(TransColor) when seg?.TransitionOut != null && Color(out int c) && c != seg.TransitionOut.Color:
                 Apply("Change transition colour", () => seg.TransitionOut!.Color = c);
+                break;
+
+            // Overlay
+            case nameof(OverlayStart) when ovl != null && Int(out int v) && v != ovl.Start:
+                Apply("Move overlay", () => ovl.Start = v);
+                break;
+            case nameof(OverlayLength) when ovl != null && Int(out int v) && v > 0 && v != ovl.Length:
+                Apply("Change overlay length", () => ovl.Length = v);
+                break;
+            case nameof(OverlayLane) when ovl != null && Int(out int v) && v != ovl.Lane:
+                Apply("Change overlay lane", () => ovl.Lane = v);
+                break;
+            case nameof(OverlayOpacity) when ovl != null && Unit(out double v) && Math.Abs(v - ovl.Opacity) > 1e-9:
+                Apply("Change overlay opacity", () => ovl.Opacity = v);
+                break;
+            case nameof(OverlayX) when ovl != null && SignedInt(out int v) && v != ovl.X:
+                Apply("Move overlay", () => ovl.X = v);
+                break;
+            case nameof(OverlayY) when ovl != null && SignedInt(out int v) && v != ovl.Y:
+                Apply("Move overlay", () => ovl.Y = v);
+                break;
+            case nameof(OverlayWidth) when ovl != null && OptInt(out int? v) && v != ovl.Width:
+                Apply("Resize overlay", () => ovl.Width = v);
+                break;
+            case nameof(OverlayHeight) when ovl != null && OptInt(out int? v) && v != ovl.Height:
+                Apply("Resize overlay", () => ovl.Height = v);
+                break;
+            case nameof(OverlayColor) when ovl != null && ovl.Kind == OverlayKind.Box && Color(out int c) && c != ovl.BoxColor:
+                Apply("Change box colour", () => ovl.BoxColor = c);
+                break;
+            case nameof(OverlayLabel) when ovl != null && text != (ovl.Label ?? ""):
+                Apply("Change label", () => ovl.Label = text.Length == 0 ? null : text);
+                break;
+            case nameof(OverlayKeyColor) when ovl != null && Color(out int c) && c != ovl.KeyColor:
+                Apply("Change colour key", () => ovl.KeyColor = c);
+                break;
+            case nameof(OverlayKeyTolerance) when ovl != null && Int(out int v) && Math.Clamp(v, 0, 255) != ovl.KeyTolerance:
+                Apply("Change colour key tolerance", () => ovl.KeyTolerance = Math.Clamp(v, 0, 255));
+                break;
+            case nameof(OverlayFadeIn) when ovl != null && Int(out int v) && v != ovl.FadeIn:
+                Apply("Change overlay fade", () => ovl.FadeIn = v);
+                break;
+            case nameof(OverlayFadeOut) when ovl != null && Int(out int v) && v != ovl.FadeOut:
+                Apply("Change overlay fade", () => ovl.FadeOut = v);
                 break;
 
             // Text
@@ -349,6 +459,40 @@ public partial class MainWindow
             seg.TransitionOut ??= new Transition { Frames = Math.Max(1, _project.Settings.Fps.FramesFor(0.5)) };
             seg.TransitionOut.Kind = kind;
         }
+        ProjectChanged();
+    }
+
+    private void OnOverlayModeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshingInspector || SelectedOverlay is not { } o || OverlayModeBox.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
+        var mode = Enum.Parse<OverlayMode>(tag);
+        if (mode == o.Mode) return;
+        Checkpoint("Change blend mode");
+        o.Mode = mode;
+        ProjectChanged();
+    }
+
+    private void OnOverlayMaskChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshingInspector || SelectedOverlay is not { } o || OverlayMaskBox.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
+        var mask = Enum.Parse<OverlayMask>(tag);
+        if (mask == o.Mask) return;
+        Checkpoint("Change overlay mask");
+        o.Mask = mask;
+        // A mask clip needs a source: start from the overlay's own media, else the first picture.
+        if (mask == OverlayMask.MaskClip && _project.FindMedia(o.MaskMediaId ?? "") == null)
+            o.MaskMediaId = _project.FindMedia(o.MediaId)?.Id
+                            ?? _project.Media.FirstOrDefault(m => m.Kind != MediaKind.Audio)?.Id;
+        ProjectChanged();
+    }
+
+    private void OnOverlayMaskMediaChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshingInspector || SelectedOverlay is not { } o || OverlayMaskMediaBox.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
+        string? id = tag.Length == 0 ? null : tag;
+        if (id == o.MaskMediaId) return;
+        Checkpoint("Change mask media");
+        o.MaskMediaId = id;
         ProjectChanged();
     }
 
