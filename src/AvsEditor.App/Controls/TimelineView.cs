@@ -7,7 +7,19 @@ using AvsEditor.Core.Model;
 
 namespace AvsEditor.App.Controls;
 
-/// <summary>Custom-drawn main-track timeline: ruler, segments, transitions, playhead; trim/move/drop editing.</summary>
+public enum TimelineItemKind { None, Segment, Text, Audio }
+
+/// <summary>What is selected on the timeline: a main-track segment, text item or audio clip (index into its list).</summary>
+public readonly record struct TimelineSel(TimelineItemKind Kind, int Index)
+{
+    public static readonly TimelineSel None = new(TimelineItemKind.None, -1);
+}
+
+/// <summary>
+/// Custom-drawn timeline: ruler, main track, text lanes and audio lanes, playhead.
+/// Segments trim/reorder; text and audio items move (also between lanes) and trim; media drops.
+/// Each lane group always shows one spare empty lane so items can be moved/dropped onto a new lane.
+/// </summary>
 public sealed class TimelineView : FrameworkElement
 {
     public const string MediaDragFormat = "AvsEditor.MediaId";
@@ -15,45 +27,53 @@ public sealed class TimelineView : FrameworkElement
     private const double RulerHeight = 22;
     private const double TrackTop = 30;
     private const double TrackHeight = 58;
+    private const double TextLaneHeight = 24;
+    private const double AudioLaneHeight = 32;
+    private const double LaneGap = 2;
+    private const double GroupGap = 6;
     private const double EdgeGrab = 6;
-    private const double LeftPad = 8;
+    private const double HeaderWidth = 58;
+    private const double LeftPad = HeaderWidth + 6;
 
     private Project? _project;
     private int _playhead;
-    private int _selected = -1;
+    private TimelineSel _sel = TimelineSel.None;
     private double _ppf = 1;        // pixels per frame
     private double _scroll;         // first visible frame
     private bool _autoFit = true;
 
     private enum DragKind { None, Scrub, TrimIn, TrimOut, MovePending, Move }
     private DragKind _drag;
-    private int _dragIndex;
+    private TimelineSel _dragItem;
     private Point _downPos;
-    private int _origIn, _origOut;
+    private int _origStart, _origIn, _origOut, _origLength;
     private bool _editStarted;
-    private int _insertMarker = -1;  // insertion index while moving/dropping
+    private int _insertMarker = -1;           // main-track insertion index while moving/dropping
+    private (int Lane, int Frame, int Length)? _audioDropMarker;
 
     public TimelineView()
     {
         Focusable = true;
         AllowDrop = true;
         ClipToBounds = true;
-        Height = TrackTop + TrackHeight + 10;
+        UpdateHeight();
     }
 
     // ---- Events -----------------------------------------------------------------------
 
     public event Action<int>? SeekRequested;
-    public event Action<int>? SelectionChanged;
+    public event Action? SelectionChanged;
     /// <summary>About to modify the project (take an undo checkpoint). Arg = label.</summary>
     public event Action<string>? EditStarting;
     /// <summary>The project was modified live (during a drag).</summary>
     public event Action? Edited;
     /// <summary>A drag edit finished (regenerate preview).</summary>
     public event Action? EditCompleted;
-    public event Action<int>? SegmentDoubleClicked;
-    /// <summary>Media dropped from the bin: (mediaId, insertion index).</summary>
+    public event Action<TimelineSel>? ItemDoubleClicked;
+    /// <summary>Media dropped on the main track: (mediaId, insertion index).</summary>
     public event Action<string, int>? MediaDropped;
+    /// <summary>Media dropped on an audio lane: (mediaId, lane, timeline frame).</summary>
+    public event Action<string, int, int>? AudioDropped;
     public event Action? ViewChanged;
 
     // ---- Properties ---------------------------------------------------------------------
@@ -76,27 +96,65 @@ public sealed class TimelineView : FrameworkElement
         }
     }
 
-    public int SelectedIndex
+    public TimelineSel Selection
     {
-        get => _selected;
+        get => _sel;
         set
         {
-            int v = _project == null ? -1 : Math.Clamp(value, -1, _project.Timeline.Main.Count - 1);
-            if (_selected == v) return;
-            _selected = v;
+            var v = Validate(value);
+            if (_sel == v) return;
+            _sel = v;
             InvalidateVisual();
         }
     }
 
-    public int Length => _project?.Timeline.LayoutMain().Length ?? 0;
+    /// <summary>Selected main-track segment index, or -1. Setting it selects a segment.</summary>
+    public int SelectedIndex
+    {
+        get => _sel.Kind == TimelineItemKind.Segment ? _sel.Index : -1;
+        set => Selection = new TimelineSel(TimelineItemKind.Segment, value);
+    }
+
+    private TimelineSel Validate(TimelineSel s)
+    {
+        if (_project == null || s.Index < 0) return TimelineSel.None;
+        var tl = _project.Timeline;
+        int count = s.Kind switch
+        {
+            TimelineItemKind.Segment => tl.Main.Count,
+            TimelineItemKind.Text => tl.Texts.Count,
+            TimelineItemKind.Audio => tl.Audio.Count,
+            _ => 0,
+        };
+        return s.Index < count ? s : TimelineSel.None;
+    }
+
+    /// <summary>Length of the output: the main track, or the text/audio extent when the main track is empty.</summary>
+    public int Length => _project == null ? 0
+        : _project.Timeline.Main.Count > 0 ? _project.Timeline.LayoutMain().Length : ContentEnd;
+
+    /// <summary>Last frame (exclusive) used by anything on the timeline.</summary>
+    private int ContentEnd
+    {
+        get
+        {
+            if (_project == null) return 0;
+            var tl = _project.Timeline;
+            return new[] { tl.LayoutMain().Length }
+                .Concat(tl.Texts.Select(t => t.End + 1))
+                .Concat(tl.Audio.Select(a => a.End + 1)).Max();
+        }
+    }
+
     /// <summary>Total scrollable extent in frames (timeline + some slack).</summary>
-    public double ExtentFrames => Math.Max(Length * 1.05 + 30, VisibleFrames);
+    public double ExtentFrames => Math.Max(ContentEnd * 1.05 + 30, VisibleFrames);
     public double VisibleFrames => Math.Max(1, (ActualWidth - LeftPad) / _ppf);
     public double ScrollFrames
     {
         get => _scroll;
         set
         {
+            _autoFit = false;
             _scroll = Math.Clamp(value, 0, Math.Max(0, ExtentFrames - VisibleFrames));
             InvalidateVisual();
             ViewChanged?.Invoke();
@@ -106,7 +164,8 @@ public sealed class TimelineView : FrameworkElement
     /// <summary>Call after the project changed.</summary>
     public void Refresh()
     {
-        if (_project == null || _selected >= _project.Timeline.Main.Count) _selected = -1;
+        _sel = Validate(_sel);
+        UpdateHeight();
         if (_autoFit) FitAll(raise: false);
         InvalidateVisual();
         ViewChanged?.Invoke();
@@ -115,7 +174,7 @@ public sealed class TimelineView : FrameworkElement
     public void FitAll(bool raise = true)
     {
         _autoFit = true;
-        double frames = Math.Max(Length, 30 * 10);
+        double frames = Math.Max(ContentEnd, 30 * 10);
         _ppf = Math.Max(0.0005, (Math.Max(100, ActualWidth) - LeftPad - 20) / frames);
         _scroll = 0;
         InvalidateVisual();
@@ -125,19 +184,15 @@ public sealed class TimelineView : FrameworkElement
     public void Zoom(double factor, double aroundX)
     {
         double f = FrameAt(aroundX);
-        _autoFit = false;
         _ppf = Math.Clamp(_ppf * factor, 0.0005, 40);
-        _scroll = f - (aroundX - LeftPad) / _ppf;
-        ScrollFrames = _scroll; // clamps + raises
+        ScrollFrames = f - (aroundX - LeftPad) / _ppf; // clamps, stops auto-fit, raises
     }
 
     private void EnsureVisible(int frame)
     {
-        if (ActualWidth <= 0) return;
+        if (ActualWidth <= 0 || _autoFit) return;
         if (frame < _scroll || frame > _scroll + VisibleFrames * 0.98)
-        {
             ScrollFrames = Math.Max(0, frame - VisibleFrames * 0.1);
-        }
     }
 
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
@@ -153,6 +208,56 @@ public sealed class TimelineView : FrameworkElement
     private int FrameAtClamped(double x) => Math.Clamp((int)Math.Floor(FrameAt(x)), 0, Math.Max(0, Length - 1));
 
     private Rational Fps => _project?.Settings.Fps is { IsValid: true } f ? f : Rational.Fps30;
+
+    /// <summary>Lanes shown per group: used lanes plus one spare.</summary>
+    private int TextLanes => (_project?.Timeline.Texts.Select(t => t.Lane).DefaultIfEmpty(-1).Max() ?? -1) + 2;
+    private int AudioLanes => (_project?.Timeline.Audio.Select(a => a.Lane).DefaultIfEmpty(-1).Max() ?? -1) + 2;
+
+    private static double TextTop(int lane) => TrackTop + TrackHeight + GroupGap + lane * (TextLaneHeight + LaneGap);
+    private double AudioTop(int lane) => TextTop(TextLanes) + GroupGap + lane * (AudioLaneHeight + LaneGap);
+
+    private void UpdateHeight() => Height = AudioTop(AudioLanes) + 6;
+
+    /// <summary>Which row is at y: the main track, a text lane or an audio lane.</summary>
+    private (TimelineItemKind Group, int Lane) RowAt(double y)
+    {
+        if (y >= TrackTop && y < TrackTop + TrackHeight) return (TimelineItemKind.Segment, 0);
+        for (int i = 0; i < TextLanes; i++)
+            if (y >= TextTop(i) && y < TextTop(i) + TextLaneHeight + LaneGap) return (TimelineItemKind.Text, i);
+        for (int i = 0; i < AudioLanes; i++)
+            if (y >= AudioTop(i) && y < AudioTop(i) + AudioLaneHeight + LaneGap) return (TimelineItemKind.Audio, i);
+        return (TimelineItemKind.None, -1);
+    }
+
+    private Rect ItemRect(TimelineSel s)
+    {
+        var tl = _project!.Timeline;
+        switch (s.Kind)
+        {
+            case TimelineItemKind.Segment:
+            {
+                int start = tl.LayoutMain().Starts[s.Index];
+                return SpanRect(start, tl.Main[s.Index].Length, TrackTop, TrackHeight);
+            }
+            case TimelineItemKind.Text:
+            {
+                var t = tl.Texts[s.Index];
+                return SpanRect(t.Start, t.Length, TextTop(t.Lane), TextLaneHeight);
+            }
+            case TimelineItemKind.Audio:
+            {
+                var a = tl.Audio[s.Index];
+                return SpanRect(a.Start, a.Length, AudioTop(a.Lane), AudioLaneHeight);
+            }
+            default: return Rect.Empty;
+        }
+    }
+
+    private Rect SpanRect(int start, int length, double top, double height)
+    {
+        double x0 = XOf(start), x1 = XOf(start + length);
+        return new Rect(x0, top, Math.Max(1, x1 - x0), height);
+    }
 
     /// <summary>Insertion index (0..Count) for a drop at x, based on segment midpoints.</summary>
     private int InsertionIndexAt(double x)
@@ -177,13 +282,19 @@ public sealed class TimelineView : FrameworkElement
 
     private static readonly Typeface Face = new("Segoe UI");
     private static readonly Brush Bg = Frozen(new SolidColorBrush(Color.FromRgb(0x1B, 0x1B, 0x1C)));
-    private static readonly Brush RulerBg = Frozen(new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x2D)));
+    private static readonly Brush LaneBg = Frozen(new SolidColorBrush(Color.FromRgb(0x23, 0x23, 0x25)));
+    private static readonly Brush HeaderBg = Frozen(new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x2D)));
+    private static readonly Brush RulerBg = HeaderBg;
     private static readonly Brush TextBrush = Frozen(new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xCC)));
+    private static readonly Brush DimBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0x88)));
+    private static readonly Brush TextItemBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x9A, 0x74, 0x2C)));
+    private static readonly Brush AudioItemBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x3A, 0x7D, 0x5A)));
     private static readonly Pen TickPen = Frozen(new Pen(new SolidColorBrush(Color.FromRgb(0x77, 0x77, 0x77)), 1));
     private static readonly Pen PlayheadPen = Frozen(new Pen(Brushes.Red, 1.5));
     private static readonly Pen SelectPen = Frozen(new Pen(Brushes.White, 2));
     private static readonly Pen SegPen = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0x90, 0, 0, 0)), 1));
     private static readonly Pen InsertPen = Frozen(new Pen(Brushes.Gold, 3));
+    private static readonly Pen DropPen = Frozen(new Pen(Brushes.Gold, 2));
     private static readonly Brush DissolveBrush = Frozen(new LinearGradientBrush(
         Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF), 0));
 
@@ -192,40 +303,96 @@ public sealed class TimelineView : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         dc.DrawRectangle(Bg, null, new Rect(0, 0, w, h));
         dc.DrawRectangle(RulerBg, null, new Rect(0, 0, w, RulerHeight));
-        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        for (int i = 0; i < TextLanes; i++) dc.DrawRectangle(LaneBg, null, new Rect(0, TextTop(i), w, TextLaneHeight));
+        for (int i = 0; i < AudioLanes; i++) dc.DrawRectangle(LaneBg, null, new Rect(0, AudioTop(i), w, AudioLaneHeight));
 
-        DrawRuler(dc, w, dpi);
+        DrawRuler(dc, dpi);
 
-        if (_project == null || _project.Timeline.Main.Count == 0)
+        if (_project != null)
         {
-            var ft = Text("Drag media here from the bin, or select media and press “Add to timeline”.", 12, dpi, TextBrush);
-            dc.DrawText(ft, new Point(LeftPad + 6, TrackTop + TrackHeight / 2 - ft.Height / 2));
-            DrawInsertMarker(dc);
-            return;
+            if (_project.Timeline.Main.Count == 0)
+            {
+                var ft = Text("Drag media here from the bin, or select media and press “Add to timeline”.", 12, dpi, TextBrush);
+                dc.DrawText(ft, new Point(LeftPad + 6, TrackTop + TrackHeight / 2 - ft.Height / 2));
+            }
+            else DrawMainTrack(dc, w, dpi);
+            DrawTexts(dc, w, dpi);
+            DrawAudio(dc, w, dpi);
+
+            if (_sel.Kind != TimelineItemKind.None)
+            {
+                var r = ItemRect(_sel);
+                dc.DrawRectangle(null, SelectPen, new Rect(r.X + 1, r.Y + 1, Math.Max(1, r.Width - 2), r.Height - 2));
+            }
         }
 
-        var main = _project.Timeline.Main;
+        if (_insertMarker >= 0)
+        {
+            double x = InsertionX(_insertMarker);
+            dc.DrawLine(InsertPen, new Point(x, TrackTop - 4), new Point(x, TrackTop + TrackHeight + 4));
+        }
+        if (_audioDropMarker is { } dm)
+            dc.DrawRectangle(null, DropPen, SpanRect(dm.Frame, dm.Length, AudioTop(dm.Lane), AudioLaneHeight));
+
+        DrawHeaders(dc, h, dpi);
+
+        // Playhead.
+        double px = XOf(_playhead);
+        if (px >= LeftPad - 1 && px <= w)
+        {
+            dc.DrawLine(PlayheadPen, new Point(px, 0), new Point(px, h));
+            var tri = new StreamGeometry();
+            using (var g = tri.Open())
+            {
+                g.BeginFigure(new Point(px - 6, 0), true, true);
+                g.LineTo(new Point(px + 6, 0), false, false);
+                g.LineTo(new Point(px, 9), false, false);
+            }
+            dc.DrawGeometry(Brushes.Red, null, tri);
+        }
+    }
+
+    /// <summary>Row names in a gutter left of frame 0 (drawn over anything scrolled under it).</summary>
+    private void DrawHeaders(DrawingContext dc, double h, double dpi)
+    {
+        dc.DrawRectangle(HeaderBg, null, new Rect(0, RulerHeight, HeaderWidth, h - RulerHeight));
+        dc.DrawRectangle(RulerBg, null, new Rect(0, 0, LeftPad, RulerHeight));
+        void Label(string s, double top, double height)
+        {
+            var ft = Text(s, 11, dpi, TextBrush);
+            dc.DrawText(ft, new Point(6, top + (height - ft.Height) / 2));
+        }
+        Label("Video", TrackTop, TrackHeight);
+        for (int i = 0; i < TextLanes; i++) Label($"Text {i + 1}", TextTop(i), TextLaneHeight);
+        for (int i = 0; i < AudioLanes; i++) Label($"Audio {i + 1}", AudioTop(i), AudioLaneHeight);
+    }
+
+    private void DrawMainTrack(DrawingContext dc, double w, double dpi)
+    {
+        var main = _project!.Timeline.Main;
         var (starts, length) = _project.Timeline.LayoutMain();
 
         for (int i = 0; i < main.Count; i++)
         {
             var seg = main[i];
-            double x0 = XOf(starts[i]), x1 = XOf(starts[i] + seg.Length);
-            if (x1 < 0 || x0 > w) continue;
+            var rect = SpanRect(starts[i], seg.Length, TrackTop, TrackHeight);
+            if (rect.Right < 0 || rect.X > w) continue;
             var media = _project.FindMedia(seg.MediaId);
-            var rect = new Rect(x0, TrackTop, Math.Max(1, x1 - x0), TrackHeight);
             dc.DrawRectangle(SegmentBrush(seg.MediaId, media?.Kind), SegPen, rect);
 
-            // Label: name + length, clipped to the segment.
             if (rect.Width > 24)
             {
                 dc.PushClip(new RectangleGeometry(new Rect(rect.X + 3, rect.Y, rect.Width - 6, rect.Height)));
                 string name = seg.Label is { Length: > 0 } l ? l : media?.FileName ?? "(missing media)";
                 dc.DrawText(Text(name, 12, dpi, Brushes.White, bold: true), new Point(rect.X + 5, rect.Y + 4));
                 dc.DrawText(Text($"{seg.In}–{seg.Out}  ({FormatDuration(seg.Length)})", 11, dpi, TextBrush), new Point(rect.X + 5, rect.Y + 22));
-                if (seg.Fit is { } fit) dc.DrawText(Text(fit.ToString().ToLowerInvariant(), 10, dpi, TextBrush), new Point(rect.X + 5, rect.Y + 39));
+                var extra = new List<string>();
+                if (seg.Fit is { } fit) extra.Add(fit.ToString().ToLowerInvariant());
+                if (Math.Abs(seg.Volume - 1) > 1e-9) extra.Add("vol " + FormatNum(seg.Volume));
+                if (extra.Count > 0) dc.DrawText(Text(string.Join("  ", extra), 10, dpi, TextBrush), new Point(rect.X + 5, rect.Y + 39));
                 dc.Pop();
             }
         }
@@ -246,59 +413,80 @@ public sealed class TimelineView : FrameworkElement
             else
             {
                 double fw = Math.Max(3, t.Frames * _ppf);
-                var c = Color.FromRgb((byte)(t.Color >> 16), (byte)(t.Color >> 8), (byte)t.Color);
-                DrawFadeWedge(dc, end, fw, toRight: false, c);
-                DrawFadeWedge(dc, end, fw, toRight: true, c);
+                var c = RgbColor(t.Color);
+                DrawFadeWedge(dc, end, fw, toRight: false, c, TrackTop, TrackHeight);
+                DrawFadeWedge(dc, end, fw, toRight: true, c, TrackTop, TrackHeight);
             }
         }
 
         // Global fades.
         var tl = _project.Timeline;
-        var fadeColor = Color.FromRgb((byte)(tl.FadeColor >> 16), (byte)(tl.FadeColor >> 8), (byte)tl.FadeColor);
-        if (tl.FadeInFrames > 0) DrawFadeWedge(dc, XOf(0), Math.Max(3, tl.FadeInFrames * _ppf), toRight: true, fadeColor);
-        if (tl.FadeOutFrames > 0) DrawFadeWedge(dc, XOf(length), Math.Max(3, tl.FadeOutFrames * _ppf), toRight: false, fadeColor);
+        var fadeColor = RgbColor(tl.FadeColor);
+        if (tl.FadeInFrames > 0) DrawFadeWedge(dc, XOf(0), Math.Max(3, tl.FadeInFrames * _ppf), toRight: true, fadeColor, TrackTop, TrackHeight);
+        if (tl.FadeOutFrames > 0) DrawFadeWedge(dc, XOf(length), Math.Max(3, tl.FadeOutFrames * _ppf), toRight: false, fadeColor, TrackTop, TrackHeight);
+    }
 
-        if (_selected >= 0 && _selected < main.Count)
+    private void DrawTexts(DrawingContext dc, double w, double dpi)
+    {
+        var texts = _project!.Timeline.Texts;
+        for (int i = 0; i < texts.Count; i++)
         {
-            double x0 = XOf(starts[_selected]), x1 = XOf(starts[_selected] + main[_selected].Length);
-            dc.DrawRectangle(null, SelectPen, new Rect(x0 + 1, TrackTop + 1, Math.Max(1, x1 - x0 - 2), TrackHeight - 2));
-        }
-
-        DrawInsertMarker(dc);
-
-        // Playhead.
-        double px = XOf(_playhead);
-        if (px >= 0 && px <= w)
-        {
-            dc.DrawLine(PlayheadPen, new Point(px, 0), new Point(px, h));
-            var tri = new StreamGeometry();
-            using (var g = tri.Open())
+            var t = texts[i];
+            var r = SpanRect(t.Start, t.Length, TextTop(t.Lane), TextLaneHeight);
+            if (r.Right < 0 || r.X > w) continue;
+            dc.DrawRectangle(TextItemBrush, SegPen, r);
+            DrawItemFades(dc, r, t.FadeIn, t.FadeOut);
+            if (r.Width > 16)
             {
-                g.BeginFigure(new Point(px - 6, 0), true, true);
-                g.LineTo(new Point(px + 6, 0), false, false);
-                g.LineTo(new Point(px, 9), false, false);
+                dc.PushClip(new RectangleGeometry(new Rect(r.X + 2, r.Y, r.Width - 4, r.Height)));
+                string first = t.Text.Replace("\r", "").Split('\n')[0];
+                dc.DrawText(Text(first.Length > 0 ? first : "(empty)", 11, dpi, Brushes.White), new Point(r.X + 4, r.Y + 4));
+                dc.Pop();
             }
-            dc.DrawGeometry(Brushes.Red, null, tri);
         }
     }
 
-    private void DrawInsertMarker(DrawingContext dc)
+    private void DrawAudio(DrawingContext dc, double w, double dpi)
     {
-        if (_insertMarker < 0) return;
-        double x = InsertionX(_insertMarker);
-        dc.DrawLine(InsertPen, new Point(x, TrackTop - 4), new Point(x, TrackTop + TrackHeight + 4));
+        var clips = _project!.Timeline.Audio;
+        for (int i = 0; i < clips.Count; i++)
+        {
+            var a = clips[i];
+            var r = SpanRect(a.Start, a.Length, AudioTop(a.Lane), AudioLaneHeight);
+            if (r.Right < 0 || r.X > w) continue;
+            dc.DrawRectangle(AudioItemBrush, SegPen, r);
+            DrawItemFades(dc, r, a.FadeIn, a.FadeOut);
+            if (r.Width > 16)
+            {
+                dc.PushClip(new RectangleGeometry(new Rect(r.X + 2, r.Y, r.Width - 4, r.Height)));
+                string name = a.Label is { Length: > 0 } l ? l : _project.FindMedia(a.MediaId)?.FileName ?? "(missing media)";
+                dc.DrawText(Text(name, 11, dpi, Brushes.White, bold: true), new Point(r.X + 4, r.Y + 1));
+                var info = new List<string>();
+                if (Math.Abs(a.Volume - 1) > 1e-9) info.Add("vol " + FormatNum(a.Volume));
+                if (Math.Abs(a.MainVolume - 1) > 1e-9) info.Add(a.MainVolume <= 0 ? "replaces main" : "main " + FormatNum(a.MainVolume));
+                dc.DrawText(Text(info.Count > 0 ? string.Join("  ", info) : FormatDuration(a.Length), 10, dpi, TextBrush), new Point(r.X + 4, r.Y + 16));
+                dc.Pop();
+            }
+        }
+    }
+
+    private void DrawItemFades(DrawingContext dc, Rect r, int fadeIn, int fadeOut)
+    {
+        var c = Color.FromRgb(0, 0, 0);
+        if (fadeIn > 0) DrawFadeWedge(dc, r.X, Math.Min(r.Width, Math.Max(3, fadeIn * _ppf)), true, c, r.Y, r.Height);
+        if (fadeOut > 0) DrawFadeWedge(dc, r.Right, Math.Min(r.Width, Math.Max(3, fadeOut * _ppf)), false, c, r.Y, r.Height);
     }
 
     /// <summary>Triangle showing a fade: opaque colour at <paramref name="x"/>, transparent <paramref name="width"/> px away.</summary>
-    private static void DrawFadeWedge(DrawingContext dc, double x, double width, bool toRight, Color c)
+    private static void DrawFadeWedge(DrawingContext dc, double x, double width, bool toRight, Color c, double top, double height)
     {
         var geo = new StreamGeometry();
         using (var g = geo.Open())
         {
             double x2 = toRight ? x + width : x - width;
-            g.BeginFigure(new Point(x, TrackTop), true, true);
-            g.LineTo(new Point(x2, TrackTop), false, false);
-            g.LineTo(new Point(x, TrackTop + TrackHeight), false, false);
+            g.BeginFigure(new Point(x, top), true, true);
+            g.LineTo(new Point(x2, top), false, false);
+            g.LineTo(new Point(x, top + height), false, false);
         }
         var brush = new LinearGradientBrush(Color.FromArgb(0xD0, c.R, c.G, c.B), Color.FromArgb(0x20, c.R, c.G, c.B),
             toRight ? 0 : 180);
@@ -306,7 +494,7 @@ public sealed class TimelineView : FrameworkElement
         dc.DrawGeometry(brush, outline, geo);
     }
 
-    private void DrawRuler(DrawingContext dc, double w, double dpi)
+    private void DrawRuler(DrawingContext dc, double dpi)
     {
         var fps = Fps;
         double secPx = _ppf * fps.Value;
@@ -321,7 +509,7 @@ public sealed class TimelineView : FrameworkElement
         for (double t = t0; t <= tEnd + minor; t += minor)
         {
             double x = XOf(t * fps.Value);
-            if (x < 0) continue;
+            if (x < LeftPad - 1) continue;
             bool major = Math.Abs(t / step - Math.Round(t / step)) < 1e-6;
             dc.DrawLine(TickPen, new Point(x, major ? 8 : 15), new Point(x, RulerHeight));
             if (major)
@@ -332,11 +520,15 @@ public sealed class TimelineView : FrameworkElement
         }
     }
 
+    private static Color RgbColor(int rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+
     private static string FormatClock(double s)
     {
         var t = TimeSpan.FromSeconds(Math.Round(s));
         return t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
     }
+
+    private static string FormatNum(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
 
     private string FormatDuration(int frames) => Fps.SecondsFor(frames).ToString("0.0", CultureInfo.InvariantCulture) + "s";
 
@@ -373,24 +565,43 @@ public sealed class TimelineView : FrameworkElement
 
     // ---- Mouse ------------------------------------------------------------------------------------
 
-    /// <summary>(segment index, edge) under the point. Edge: -1 = in-edge, +1 = out-edge, 0 = body.</summary>
-    private (int Index, int Edge) HitSegment(Point p)
+    /// <summary>Item under the point and the edge grabbed: -1 = start edge, +1 = end edge, 0 = body.</summary>
+    private (TimelineSel Item, int Edge) HitItem(Point p)
     {
-        if (_project == null || p.Y < TrackTop || p.Y > TrackTop + TrackHeight) return (-1, 0);
-        var main = _project.Timeline.Main;
-        var (starts, _) = _project.Timeline.LayoutMain();
-        int best = -1, bestEdge = 0;
-        double bestDist = EdgeGrab;
-        for (int i = 0; i < main.Count; i++)
+        if (_project == null || p.X < HeaderWidth) return (TimelineSel.None, 0);
+        var (group, lane) = RowAt(p.Y);
+        var tl = _project.Timeline;
+        IEnumerable<int> candidates = group switch
         {
-            double x0 = XOf(starts[i]), x1 = XOf(starts[i] + main[i].Length);
-            if (x1 - x0 < EdgeGrab * 3) continue; // too small to grab edges
-            double d0 = Math.Abs(p.X - x0), d1 = Math.Abs(p.X - x1);
-            if (d0 < bestDist) { best = i; bestEdge = -1; bestDist = d0; }
-            if (d1 < bestDist) { best = i; bestEdge = 1; bestDist = d1; }
+            TimelineItemKind.Segment => Enumerable.Range(0, tl.Main.Count),
+            TimelineItemKind.Text => Enumerable.Range(0, tl.Texts.Count).Where(i => tl.Texts[i].Lane == lane),
+            TimelineItemKind.Audio => Enumerable.Range(0, tl.Audio.Count).Where(i => tl.Audio[i].Lane == lane),
+            _ => [],
+        };
+        var items = candidates.Select(i => new TimelineSel(group, i)).ToList();
+
+        TimelineSel best = TimelineSel.None;
+        int bestEdge = 0;
+        double bestDist = EdgeGrab;
+        foreach (var it in items)
+        {
+            var r = ItemRect(it);
+            if (r.Width < EdgeGrab * 3) continue; // too small to grab edges
+            double d0 = Math.Abs(p.X - r.Left), d1 = Math.Abs(p.X - r.Right);
+            if (d0 < bestDist) { best = it; bestEdge = -1; bestDist = d0; }
+            if (d1 < bestDist) { best = it; bestEdge = 1; bestDist = d1; }
         }
-        if (best >= 0) return (best, bestEdge);
-        return (Edits.HitTest(_project, (int)Math.Floor(FrameAt(p.X))), 0);
+        if (best.Kind != TimelineItemKind.None) return (best, bestEdge);
+
+        if (group == TimelineItemKind.Segment)
+        {
+            int idx = Edits.HitTest(_project, (int)Math.Floor(FrameAt(p.X)));
+            return (idx >= 0 ? new TimelineSel(group, idx) : TimelineSel.None, 0);
+        }
+        // Later items draw on top: hit them first.
+        for (int k = items.Count - 1; k >= 0; k--)
+            if (ItemRect(items[k]).Contains(p)) return (items[k], 0);
+        return (TimelineSel.None, 0);
     }
 
     protected override void OnMouseDown(MouseButtonEventArgs e)
@@ -402,40 +613,44 @@ public sealed class TimelineView : FrameworkElement
 
         if (e.ClickCount == 2)
         {
-            var (idx, _) = HitSegment(p);
-            if (idx >= 0) SegmentDoubleClicked?.Invoke(idx);
+            var (item, _) = HitItem(p);
+            if (item.Kind != TimelineItemKind.None) ItemDoubleClicked?.Invoke(item);
             e.Handled = true;
             return;
         }
 
         _downPos = p;
         _editStarted = false;
-        if (p.Y < TrackTop)
+        var (hit, edge) = p.Y < TrackTop ? (TimelineSel.None, 0) : HitItem(p);
+        if (hit.Kind == TimelineItemKind.None)
         {
             _drag = DragKind.Scrub;
+            if (p.Y >= TrackTop) SetSelected(TimelineSel.None);
             SeekRequested?.Invoke(FrameAtClamped(p.X));
         }
         else
         {
-            var (idx, edge) = HitSegment(p);
-            if (idx < 0)
-            {
-                _drag = DragKind.Scrub;
-                SetSelected(-1);
-                SeekRequested?.Invoke(FrameAtClamped(p.X));
-            }
-            else
-            {
-                SetSelected(idx);
-                _dragIndex = idx;
-                var seg = _project.Timeline.Main[idx];
-                _origIn = seg.In;
-                _origOut = seg.Out;
-                _drag = edge < 0 ? DragKind.TrimIn : edge > 0 ? DragKind.TrimOut : DragKind.MovePending;
-            }
+            SetSelected(hit);
+            _dragItem = hit;
+            RememberOriginal(hit);
+            _drag = edge < 0 ? DragKind.TrimIn : edge > 0 ? DragKind.TrimOut : DragKind.MovePending;
         }
         CaptureMouse();
         e.Handled = true;
+    }
+
+    private void RememberOriginal(TimelineSel s)
+    {
+        var tl = _project!.Timeline;
+        switch (s.Kind)
+        {
+            case TimelineItemKind.Segment: (_origIn, _origOut) = (tl.Main[s.Index].In, tl.Main[s.Index].Out); break;
+            case TimelineItemKind.Text: (_origStart, _origLength) = (tl.Texts[s.Index].Start, tl.Texts[s.Index].Length); break;
+            case TimelineItemKind.Audio:
+                var a = tl.Audio[s.Index];
+                (_origStart, _origIn, _origOut) = (a.Start, a.In, a.Out);
+                break;
+        }
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -444,10 +659,11 @@ public sealed class TimelineView : FrameworkElement
         var p = e.GetPosition(this);
         if (_drag == DragKind.None || _project == null)
         {
-            Cursor = HitSegment(p).Edge != 0 ? Cursors.SizeWE : p.Y < TrackTop ? Cursors.Hand : null;
+            Cursor = HitItem(p).Edge != 0 ? Cursors.SizeWE : p.Y < TrackTop ? Cursors.Hand : null;
             return;
         }
 
+        int d = (int)Math.Round((p.X - _downPos.X) / _ppf);
         switch (_drag)
         {
             case DragKind.Scrub:
@@ -456,39 +672,100 @@ public sealed class TimelineView : FrameworkElement
 
             case DragKind.TrimIn:
             case DragKind.TrimOut:
-            {
-                var seg = _project.Timeline.Main[_dragIndex];
-                var media = _project.FindMedia(seg.MediaId);
-                int max = media?.FramesAt(Fps) is int total ? total - 1 : int.MaxValue;
-                int d = (int)Math.Round((p.X - _downPos.X) / _ppf);
-                int newIn = seg.In, newOut = seg.Out;
-                if (_drag == DragKind.TrimIn) newIn = Math.Clamp(_origIn + d, 0, _origOut);
-                else newOut = Math.Clamp(_origOut + d, _origIn, max);
-                if (newIn != seg.In || newOut != seg.Out)
-                {
-                    StartEdit("Trim segment");
-                    seg.In = newIn;
-                    seg.Out = newOut;
-                    Edited?.Invoke();
-                    InvalidateVisual();
-                }
+                Trim(_drag == DragKind.TrimIn, d);
                 break;
-            }
 
             case DragKind.MovePending:
-                if (Math.Abs(p.X - _downPos.X) > 5) _drag = DragKind.Move;
+                if (Math.Abs(p.X - _downPos.X) > 5 || (_dragItem.Kind != TimelineItemKind.Segment && Math.Abs(p.Y - _downPos.Y) > 5))
+                    _drag = DragKind.Move;
                 break;
 
-            case DragKind.Move:
+            case DragKind.Move when _dragItem.Kind == TimelineItemKind.Segment:
             {
                 int ins = InsertionIndexAt(p.X);
                 // Inserting right before/after itself is a no-op: hide the marker.
-                _insertMarker = ins == _dragIndex || ins == _dragIndex + 1 ? -1 : ins;
+                _insertMarker = ins == _dragItem.Index || ins == _dragItem.Index + 1 ? -1 : ins;
                 Cursor = Cursors.SizeAll;
                 InvalidateVisual();
                 break;
             }
+
+            case DragKind.Move:
+                MoveItem(d, p.Y);
+                Cursor = Cursors.SizeAll;
+                break;
         }
+    }
+
+    /// <summary>Live trim of the dragged item by <paramref name="d"/> frames from where the drag started.</summary>
+    private void Trim(bool startEdge, int d)
+    {
+        var tl = _project!.Timeline;
+        switch (_dragItem.Kind)
+        {
+            case TimelineItemKind.Segment:
+            {
+                var seg = tl.Main[_dragItem.Index];
+                int max = _project.FindMedia(seg.MediaId)?.FramesAt(Fps) is int total ? total - 1 : int.MaxValue;
+                int newIn = startEdge ? Math.Clamp(_origIn + d, 0, _origOut) : seg.In;
+                int newOut = startEdge ? seg.Out : Math.Clamp(_origOut + d, _origIn, max);
+                if (newIn == seg.In && newOut == seg.Out) return;
+                StartEdit("Trim segment");
+                (seg.In, seg.Out) = (newIn, newOut);
+                break;
+            }
+            case TimelineItemKind.Text:
+            {
+                var t = tl.Texts[_dragItem.Index];
+                int end = _origStart + _origLength - 1;
+                int newStart = startEdge ? Math.Clamp(_origStart + d, 0, end) : t.Start;
+                int newLength = startEdge ? end - newStart + 1 : Math.Max(1, _origLength + d);
+                if (newStart == t.Start && newLength == t.Length) return;
+                StartEdit("Trim text");
+                (t.Start, t.Length) = (newStart, newLength);
+                break;
+            }
+            case TimelineItemKind.Audio:
+            {
+                var a = tl.Audio[_dragItem.Index];
+                int max = _project.FindMedia(a.MediaId)?.FramesAt(Fps) is int total ? total - 1 : int.MaxValue;
+                int newIn = startEdge ? Math.Clamp(_origIn + d, Math.Max(0, _origIn - _origStart), _origOut) : a.In;
+                int newOut = startEdge ? a.Out : Math.Clamp(_origOut + d, _origIn, Math.Max(_origOut, max));
+                if (newIn == a.In && newOut == a.Out) return;
+                StartEdit("Trim audio clip");
+                (a.In, a.Out, a.Start) = (newIn, newOut, _origStart + (newIn - _origIn));
+                break;
+            }
+        }
+        Edited?.Invoke();
+        InvalidateVisual();
+    }
+
+    /// <summary>Live move of a text item / audio clip: start by <paramref name="d"/> frames, lane from the mouse row.</summary>
+    private void MoveItem(int d, double y)
+    {
+        var (group, lane) = RowAt(y);
+        int start = Math.Max(0, _origStart + d);
+        var tl = _project!.Timeline;
+        int curStart, curLane;
+        if (_dragItem.Kind == TimelineItemKind.Text) (curStart, curLane) = (tl.Texts[_dragItem.Index].Start, tl.Texts[_dragItem.Index].Lane);
+        else (curStart, curLane) = (tl.Audio[_dragItem.Index].Start, tl.Audio[_dragItem.Index].Lane);
+        if (group != _dragItem.Kind) lane = curLane;
+        if (start == curStart && lane == curLane) return;
+
+        if (_dragItem.Kind == TimelineItemKind.Text)
+        {
+            StartEdit("Move text");
+            (tl.Texts[_dragItem.Index].Start, tl.Texts[_dragItem.Index].Lane) = (start, lane);
+        }
+        else
+        {
+            StartEdit("Move audio clip");
+            (tl.Audio[_dragItem.Index].Start, tl.Audio[_dragItem.Index].Lane) = (start, lane);
+        }
+        if (lane != curLane) UpdateHeight();
+        Edited?.Invoke();
+        InvalidateVisual();
     }
 
     protected override void OnMouseUp(MouseButtonEventArgs e)
@@ -506,32 +783,33 @@ public sealed class TimelineView : FrameworkElement
         {
             SeekRequested?.Invoke(FrameAtClamped(p.X));
         }
-        else if (drag == DragKind.Move && _insertMarker >= 0)
+        else if (drag == DragKind.Move && _dragItem.Kind == TimelineItemKind.Segment && _insertMarker >= 0)
         {
-            int to = _insertMarker > _dragIndex ? _insertMarker - 1 : _insertMarker;
-            _insertMarker = -1;
+            int from = _dragItem.Index;
+            int to = _insertMarker > from ? _insertMarker - 1 : _insertMarker;
             StartEdit("Move segment");
-            Edits.Move(_project, _dragIndex, to);
-            SetSelected(to);
+            Edits.Move(_project, from, to);
+            SetSelected(new TimelineSel(TimelineItemKind.Segment, to));
             Edited?.Invoke();
         }
-        _insertMarker = -1;
-        InvalidateVisual();
-        if (_editStarted) EditCompleted?.Invoke();
-        _editStarted = false;
+        EndDrag();
     }
 
     protected override void OnLostMouseCapture(MouseEventArgs e)
     {
         base.OnLostMouseCapture(e);
-        if (_drag != DragKind.None)
-        {
-            _drag = DragKind.None;
-            _insertMarker = -1;
-            InvalidateVisual();
-            if (_editStarted) EditCompleted?.Invoke();
-            _editStarted = false;
-        }
+        if (_drag == DragKind.None) return;
+        _drag = DragKind.None;
+        EndDrag();
+    }
+
+    private void EndDrag()
+    {
+        _insertMarker = -1;
+        UpdateHeight();
+        InvalidateVisual();
+        if (_editStarted) EditCompleted?.Invoke();
+        _editStarted = false;
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)
@@ -551,12 +829,12 @@ public sealed class TimelineView : FrameworkElement
         EditStarting?.Invoke(label);
     }
 
-    private void SetSelected(int idx)
+    private void SetSelected(TimelineSel s)
     {
-        if (_selected == idx) return;
-        _selected = idx;
+        if (_sel == s) return;
+        _sel = s;
         InvalidateVisual();
-        SelectionChanged?.Invoke(idx);
+        SelectionChanged?.Invoke();
     }
 
     // ---- Drop from media bin ----------------------------------------------------------------------
@@ -564,31 +842,47 @@ public sealed class TimelineView : FrameworkElement
     protected override void OnDragOver(DragEventArgs e)
     {
         base.OnDragOver(e);
-        if (e.Data.GetDataPresent(MediaDragFormat))
+        if (!e.Data.GetDataPresent(MediaDragFormat)) return;
+        var media = e.Data.GetData(MediaDragFormat) is string id ? _project?.FindMedia(id) : null;
+        var p = e.GetPosition(this);
+        var (group, lane) = RowAt(p.Y);
+        _insertMarker = -1;
+        _audioDropMarker = null;
+        e.Effects = DragDropEffects.None;
+        if (media != null && group == TimelineItemKind.Audio && media.CanProvideAudio)
         {
+            int frames = media.FramesAt(Fps) ?? 1;
+            _audioDropMarker = (lane, Math.Max(0, (int)Math.Round(FrameAt(p.X))), frames);
             e.Effects = DragDropEffects.Copy;
-            _insertMarker = InsertionIndexAt(e.GetPosition(this).X);
-            InvalidateVisual();
-            e.Handled = true;
         }
+        else if (media != null && group is TimelineItemKind.Segment or TimelineItemKind.None && media.Kind != MediaKind.Audio && p.Y < TextTop(0))
+        {
+            _insertMarker = InsertionIndexAt(p.X);
+            e.Effects = DragDropEffects.Copy;
+        }
+        InvalidateVisual();
+        e.Handled = true;
     }
 
     protected override void OnDragLeave(DragEventArgs e)
     {
         base.OnDragLeave(e);
         _insertMarker = -1;
+        _audioDropMarker = null;
         InvalidateVisual();
     }
 
     protected override void OnDrop(DragEventArgs e)
     {
         base.OnDrop(e);
+        int insert = _insertMarker;
+        var audio = _audioDropMarker;
         _insertMarker = -1;
+        _audioDropMarker = null;
         InvalidateVisual();
-        if (e.Data.GetData(MediaDragFormat) is string id)
-        {
-            MediaDropped?.Invoke(id, InsertionIndexAt(e.GetPosition(this).X));
-            e.Handled = true;
-        }
+        if (e.Data.GetData(MediaDragFormat) is not string id) return;
+        if (audio is { } a) AudioDropped?.Invoke(id, a.Lane, a.Frame);
+        else if (insert >= 0) MediaDropped?.Invoke(id, insert);
+        e.Handled = true;
     }
 }

@@ -87,13 +87,16 @@ public static class Edits
         return t;
     }
 
-    /// <summary>Adds a media item's audio at a timeline frame (whole file, or <paramref name="length"/> frames).</summary>
-    public static AudioClip AddAudio(Project p, MediaItem m, int start, int? length = null)
+    /// <summary>
+    /// Adds a media item's audio at a timeline frame (whole file, or <paramref name="length"/> frames)
+    /// on <paramref name="lane"/>, or the first free lane when null.
+    /// </summary>
+    public static AudioClip AddAudio(Project p, MediaItem m, int start, int? length = null, int? lane = null)
     {
         int total = m.FramesAt(p.Settings.Fps) ?? p.Settings.DefaultImageFrames;
         int n = Math.Clamp(length ?? total, 1, Math.Max(1, total));
         var a = new AudioClip { Id = p.NewId("a"), MediaId = m.Id, Start = Math.Max(0, start), In = 0, Out = n - 1 };
-        a.Lane = FreeLane(p.Timeline.Audio.Select(x => (x.Lane, x.Start, x.End)), a.Start, a.End);
+        a.Lane = lane is int l ? Math.Max(0, l) : FreeLane(p.Timeline.Audio.Select(x => (x.Lane, x.Start, x.End)), a.Start, a.End);
         p.Timeline.Audio.Add(a);
         return a;
     }

@@ -52,12 +52,13 @@ public partial class MainWindow : Window
         RebuildRecentMenu();
 
         Timeline.SeekRequested += OnTimelineSeek;
-        Timeline.SelectionChanged += _ => { RefreshInspector(); };
+        Timeline.SelectionChanged += RefreshInspector;
         Timeline.EditStarting += label => Checkpoint(label);
         Timeline.Edited += () => ProjectChanged(regenerate: false);
         Timeline.EditCompleted += ScheduleRegenerate;
-        Timeline.SegmentDoubleClicked += idx => EditSegmentInSource(idx);
+        Timeline.ItemDoubleClicked += OnTimelineItemDoubleClicked;
         Timeline.MediaDropped += OnMediaDroppedOnTimeline;
+        Timeline.AudioDropped += OnAudioDroppedOnTimeline;
         Timeline.ViewChanged += SyncTimelineScroll;
 
         HookInspector();
@@ -109,7 +110,7 @@ public partial class MainWindow : Window
         if (_mode != PreviewMode.Timeline) return;
 
         Preview.Badge = "Timeline";
-        if (_project.Timeline.Main.Count == 0)
+        if (g.FrameCount == 0)
         {
             _openTimelineScript = null;
             Preview.ShowPlaceholder(_project.Media.Count == 0
@@ -254,6 +255,7 @@ public partial class MainWindow : Window
                 case Key.I when _mode == PreviewMode.Source: SetMarkIn(); e.Handled = true; return;
                 case Key.O when _mode == PreviewMode.Source: SetMarkOut(); e.Handled = true; return;
                 case Key.S when _mode == PreviewMode.Timeline: Split(); e.Handled = true; return;
+                case Key.T: AddText(); e.Handled = true; return;
                 case Key.Delete when Keyboard.FocusedElement is not ListBoxItem && Keyboard.FocusedElement != MediaList:
                     DeleteSelectedSegment(); e.Handled = true; return;
                 case Key.Delete:
@@ -368,12 +370,15 @@ public partial class MainWindow : Window
         "F5\tReload preview\n" +
         "I / O\tSet in / out (source preview)\n" +
         "S\tSplit segment at playhead\n" +
-        "Del\tDelete selected segment\n" +
+        "T\tAdd text at the playhead\n" +
+        "Del\tDelete selected segment / text / audio clip\n" +
         "Ctrl+Z / Ctrl+Y\tUndo / redo\n\n" +
         "Ctrl+N / O / S\tNew / open / save project\n" +
         "Ctrl+I\tImport media\n\n" +
-        "Timeline: drag segment edges to trim, drag segments to reorder,\n" +
-        "double-click to edit in the source viewer, Ctrl+wheel to zoom.",
+        "Timeline: drag edges to trim, drag segments to reorder, drag text/audio\n" +
+        "items to move them (also to another lane), drop media on an audio lane\n" +
+        "to add its audio, double-click a segment to edit it in the source viewer,\n" +
+        "Ctrl+wheel to zoom.",
         "Keyboard shortcuts");
 
     private void OnDragOver(object sender, DragEventArgs e)

@@ -80,7 +80,7 @@ AvsEditor.slnx
   `GuessKind`; detects VFR, full range (`pc`/`yuvj*`), alpha, bit depth; skips attached pictures.
 - `Edits`: model operations used by the UI and tests: `HitTest`, `AddSegment`,
   `CanSplitAt`/`SplitAt`, `Move`, `RemoveMedia` (also audio clips + replacement refs),
-  `AddText`/`AddAudio` (first free lane), `ApplySettings` (rescales **all** frame values
+  `AddText`/`AddAudio` (first free lane, or the given lane for audio drops), `ApplySettings` (rescales **all** frame values
   when fps changes), `MatchMedia`. `UndoHistory`: whole-project JSON snapshots, 200 deep,
   checkpoints with the same coalesce key within 1.5 s merge.
 - `Generation/AvsSyntax`: `Quote` (triple quotes if text has `"`), `QuoteAny`
@@ -125,16 +125,22 @@ AvsEditor.slnx
   - `MainWindow.Project.cs`: New/Open/Save (also writes `<name>.avs` next to the
     `.avsproj`), import (ffprobe, then `MediaMeasurer` for the exact count),
     media bin, source viewer (in/out marks, add / update segment), split/delete, undo/redo.
-  - `MainWindow.Inspector.cs`: segment + project fades + media info panels; commits
-    on Enter / lost focus with coalesced undo checkpoints.
+  - `MainWindow.Inspector.cs`: segment, text, audio clip, project fades and media info
+    panels; commits on Enter (Ctrl+Enter for the multiline text) / lost focus with
+    coalesced undo checkpoints. Empty X/Y/outline boxes mean null.
+  - `MainWindow.Project.cs` also has: audio-only import, "Replace audio with" bin
+    submenu, `AddAudioClip`, `AddText`, delete of any selected timeline item.
   - `MainWindow.Export.cs`: builds the timeline or opened-script `ExportSource`
     and shows `ExportDialog`.
 - `Controls/PreviewPanel`: wraps `PreviewEngine` + transport (play, step, frame box,
   scrubber with in/out marks, volume, zoom). Also `Timecode.Format`.
-- `Controls/TimelineView`: custom-drawn `FrameworkElement` (ruler, segments, dissolve and fade
-  wedges, global fades, playhead, selection, insert marker); scrub, edge trim, drag
-  reorder, drop from media bin (`"AvsEditor.MediaId"`), Ctrl+wheel zoom. Currently
-  shows the **main track only** (text/audio lanes are M2b).
+- `Controls/TimelineView`: custom-drawn `FrameworkElement`: header gutter, ruler, main
+  track (segments, dissolve/fade wedges, global fades), text lanes, audio lanes (each
+  group = used lanes + 1 spare; height follows), playhead. Selection `TimelineSel(Kind,
+  Index)`; `HitItem` → item + edge; drags: scrub, trim in/out, segment reorder
+  (insert marker), text/audio move (frame + lane). Drop from media bin
+  (`"AvsEditor.MediaId"`): main track → `MediaDropped(id, index)`, audio lane →
+  `AudioDropped(id, lane, frame)`. Ctrl+wheel zoom; manual scroll/zoom disables auto-fit.
 - `Preview/PreviewEngine`: open on a background thread (kills a stuck host), scrubbing =
   latest request wins, playback = decode-ahead queue (6 frames) presented against
   the audio clock (`AudioOutput`, WASAPI shared mode via NAudio) or a stopwatch when
@@ -146,7 +152,7 @@ AvsEditor.slnx
   `ExportDialog` (output, CRF slider, preset/tune, qaac or ffmpeg AAC, progress/ETA,
   log, Play / Show in folder).
 
-## Tests (`tests/AvsEditor.Tests`, 50 tests)
+## Tests (`tests/AvsEditor.Tests`, 51 tests)
 
 - `CoreTests.cs`: rationals, JSON round trip, prober parsing, generator snapshots,
   `EditsTests` (add/split/move/rescale/lanes/undo).

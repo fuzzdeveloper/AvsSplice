@@ -45,7 +45,7 @@ public partial class MainWindow
         _sourceSegment = null;
         MediaList.ItemsSource = _mediaRows;
         Timeline.Project = project;
-        Timeline.SelectedIndex = -1;
+        Timeline.Selection = TimelineSel.None;
         Timeline.Playhead = 0;
         _modeFrames[PreviewMode.Timeline] = 0;
         _modeFrames[PreviewMode.Source] = 0;
@@ -97,10 +97,10 @@ public partial class MainWindow
 
     private void ReplaceProject(Project p)
     {
-        int sel = Timeline.SelectedIndex;
+        var sel = Timeline.Selection;
         _project = p;
         Timeline.Project = p;
-        Timeline.SelectedIndex = sel;
+        Timeline.Selection = sel;
         if (_sourceMedia != null) _sourceMedia = p.FindMedia(_sourceMedia.Id);
         _sourceSegment = null;
         ProjectChanged();
@@ -244,7 +244,7 @@ public partial class MainWindow
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
             Multiselect = true,
-            Filter = "Video and images|*.mp4;*.mkv;*.avi;*.mov;*.webm;*.m4v;*.ts;*.mts;*.m2ts;*.wmv;*.flv;*.mpg;*.mpeg;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff|All files (*.*)|*.*",
+            Filter = "Video, audio and images|*.mp4;*.mkv;*.avi;*.mov;*.webm;*.m4v;*.ts;*.mts;*.m2ts;*.wmv;*.flv;*.mpg;*.mpeg;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.wav;*.mp3;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.wma;*.ac3|All files (*.*)|*.*",
         };
         if (dlg.ShowDialog(this) == true) ImportMedia(dlg.FileNames);
     }
@@ -278,14 +278,9 @@ public partial class MainWindow
                 continue;
             }
             var kind = MediaProber.GuessKind(path, info);
-            if (kind == MediaKind.Audio)
+            if (kind != MediaKind.Audio && !info.HasVideo || kind == MediaKind.Audio && !info.HasAudio)
             {
-                SetStatus($"{Path.GetFileName(path)} is audio-only – audio tracks arrive in a later version.");
-                continue;
-            }
-            if (!info.HasVideo)
-            {
-                SetStatus($"{Path.GetFileName(path)} has no video stream.");
+                SetStatus($"{Path.GetFileName(path)} has no usable video or audio stream.");
                 continue;
             }
 
@@ -315,7 +310,8 @@ public partial class MainWindow
     /// <summary>Gets the exact frame count by opening the normalized source (FFMS2 indexes here).</summary>
     private async Task MeasureAsync(MediaItem item)
     {
-        if (item.Kind == MediaKind.Image) return;
+        // Images have no length; audio-only files have no picture to open (ffprobe's duration is used).
+        if (item.Kind is MediaKind.Image or MediaKind.Audio) return;
         var fps = _project.Settings.Fps;
         _mediaStatus[item.Id] = ("Indexing…", false);
         RefreshBin();
@@ -360,12 +356,19 @@ public partial class MainWindow
             if (m.Info?.IsVariableFrameRate == true) details += " (variable frame rate)";
             if (m.FramesAt(_project.Settings.Fps) is int n) details += $"\n{(m.IsMeasured(_project.Settings.Fps) ? "" : "~")}{n} frames";
             var (status, error) = _mediaStatus.TryGetValue(m.Id, out var st) ? st : ("", false);
-            int uses = _project.Timeline.Main.Count(s => s.MediaId == m.Id);
+            int uses = Uses(m);
             if (status == "" && uses > 0) status = $"used {uses}×";
+            if (m.AudioReplacementId != null && _project.FindMedia(m.AudioReplacementId) is { } rep)
+                status = (status.Length > 0 ? status + ", " : "") + $"audio from {rep.FileName}";
             _mediaRows.Add(new MediaRow(m.Id, m.FileName, details, status, error ? Brushes.Firebrick : Brushes.SteelBlue, m.Path));
         }
         if (selected != null) SelectMedia(selected);
     }
+
+    /// <summary>Segments, audio clips and audio replacements using a media item.</summary>
+    private int Uses(MediaItem m) =>
+        _project.Timeline.Main.Count(s => s.MediaId == m.Id) + _project.Timeline.Audio.Count(a => a.MediaId == m.Id)
+        + _project.Media.Count(o => o.AudioReplacementId == m.Id);
 
     private void SelectMedia(string id)
     {
@@ -380,6 +383,41 @@ public partial class MainWindow
     private void OnMediaDoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (SelectedMedia is { } m) ShowSource(m, null);
+    }
+
+    // ---- Audio replacement (media bin context menu) ----
+
+    private void OnReplaceAudioMenuOpened(object sender, RoutedEventArgs e)
+    {
+        ReplaceAudioMenu.Items.Clear();
+        var m = SelectedMedia;
+        if (m == null || m.Kind != MediaKind.Video) return;
+        void Add(string header, string? id, bool enabled = true)
+        {
+            var item = new MenuItem { Header = header.Replace("_", "__"), IsCheckable = true, IsChecked = m.AudioReplacementId == id, IsEnabled = enabled };
+            item.Click += (_, _) => SetAudioReplacement(m, id);
+            ReplaceAudioMenu.Items.Add(item);
+        }
+        Add(m.Info?.HasAudio == false ? "(none – silence)" : "(the file's own audio)", null);
+        var others = _project.Media.Where(o => o != m && o.CanProvideAudio).ToList();
+        if (others.Count > 0) ReplaceAudioMenu.Items.Add(new Separator());
+        foreach (var o in others) Add(o.FileName, o.Id);
+    }
+
+    private void OnMediaContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        ReplaceAudioMenu.IsEnabled = SelectedMedia is { Kind: MediaKind.Video };
+        // Keep the submenu arrow: it is filled when opened.
+        if (ReplaceAudioMenu.Items.Count == 0) ReplaceAudioMenu.Items.Add(new MenuItem { Header = "(none)" });
+    }
+
+    private void SetAudioReplacement(MediaItem m, string? id)
+    {
+        if (m.AudioReplacementId == id) return;
+        Checkpoint("Replace audio");
+        m.AudioReplacementId = id;
+        ProjectChanged();
+        SetStatus(id == null ? $"{m.FileName} uses its own audio." : $"{m.FileName} now uses the audio of {_project.FindMedia(id)?.FileName}.");
     }
 
     private void OnMediaShowSource(object sender, RoutedEventArgs e) => ShowSelectedSource();
@@ -405,12 +443,29 @@ public partial class MainWindow
     private void OnAddSelectedMedia(object sender, RoutedEventArgs e)
     {
         if (SelectedMedia is not { } m) { SetStatus("Select media in the bin first."); return; }
-        AddToTimeline(m, 0, null);
+        if (m.Kind == MediaKind.Audio) AddAudioClip(m, Timeline.Playhead, lane: null);
+        else AddToTimeline(m, 0, null);
     }
 
     private void OnMediaDroppedOnTimeline(string mediaId, int index)
     {
         if (_project.FindMedia(mediaId) is { } m) AddToTimeline(m, 0, null, index);
+    }
+
+    private void OnAudioDroppedOnTimeline(string mediaId, int lane, int frame)
+    {
+        if (_project.FindMedia(mediaId) is { } m) AddAudioClip(m, frame, lane);
+    }
+
+    /// <summary>Puts a media item's audio on an audio lane (the first free one when <paramref name="lane"/> is null).</summary>
+    private void AddAudioClip(MediaItem m, int frame, int? lane)
+    {
+        if (!m.CanProvideAudio) { SetStatus($"{m.FileName} has no audio."); return; }
+        Checkpoint("Add audio clip");
+        var clip = Edits.AddAudio(_project, m, frame, lane: lane);
+        Timeline.Selection = new TimelineSel(TimelineItemKind.Audio, _project.Timeline.Audio.IndexOf(clip));
+        ProjectChanged();
+        SetStatus($"Added the audio of {m.FileName} on audio lane {clip.Lane + 1} at {Timecode.Format(_project.Settings.Fps.SecondsFor(clip.Start))}.");
     }
 
     /// <summary>Adds a range of media after the selected segment (or at <paramref name="index"/>, or the end).</summary>
@@ -437,8 +492,8 @@ public partial class MainWindow
     private void RemoveSelectedMedia()
     {
         if (SelectedMedia is not { } m) return;
-        int uses = _project.Timeline.Main.Count(s => s.MediaId == m.Id);
-        if (uses > 0 && MessageBox.Show(this, $"{m.FileName} is used by {uses} segment(s). Remove it and those segments?", "Remove media",
+        int uses = Uses(m);
+        if (uses > 0 && MessageBox.Show(this, $"{m.FileName} is used {uses} time(s) (segments, audio clips or audio replacement). Remove it and those uses?", "Remove media",
                 MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         Checkpoint("Remove media");
         Edits.RemoveMedia(_project, m);
@@ -455,9 +510,10 @@ public partial class MainWindow
     private void ShowSelectedSource()
     {
         var m = SelectedMedia ?? _sourceMedia;
-        if (m == null)
+        if (m == null || m.Kind == MediaKind.Audio)
         {
-            SetStatus("Select media in the bin to view it.");
+            SetStatus(m == null ? "Select media in the bin to view it."
+                : $"{m.FileName} is audio-only: drag it onto an audio lane, or use “Add to timeline” to place it at the playhead.");
             SetMode(_mode);
             return;
         }
@@ -583,14 +639,53 @@ public partial class MainWindow
 
     private void OnSplit(object sender, RoutedEventArgs e) => Split();
 
+    /// <summary>Deletes the selected segment, text item or audio clip.</summary>
     private void DeleteSelectedSegment()
     {
-        int idx = Timeline.SelectedIndex;
-        if (idx < 0) return;
-        Checkpoint("Delete segment");
-        _project.Timeline.Main.RemoveAt(idx);
-        Timeline.SelectedIndex = Math.Min(idx, _project.Timeline.Main.Count - 1);
+        var (kind, idx) = Timeline.Selection;
+        var tl = _project.Timeline;
+        switch (kind)
+        {
+            case TimelineItemKind.Segment:
+                Checkpoint("Delete segment");
+                tl.Main.RemoveAt(idx);
+                Timeline.SelectedIndex = Math.Min(idx, tl.Main.Count - 1);
+                break;
+            case TimelineItemKind.Text:
+                Checkpoint("Delete text");
+                tl.Texts.RemoveAt(idx);
+                Timeline.Selection = TimelineSel.None;
+                break;
+            case TimelineItemKind.Audio:
+                Checkpoint("Delete audio clip");
+                tl.Audio.RemoveAt(idx);
+                Timeline.Selection = TimelineSel.None;
+                break;
+            default:
+                return;
+        }
         ProjectChanged();
+    }
+
+    private void AddText()
+    {
+        var fps = _project.Settings.Fps;
+        int start = Timeline.Playhead;
+        Checkpoint("Add text");
+        var t = Edits.AddText(_project, start, Math.Max(1, fps.FramesFor(3)), "Text");
+        Timeline.Selection = new TimelineSel(TimelineItemKind.Text, _project.Timeline.Texts.IndexOf(t));
+        ProjectChanged();
+        SetStatus($"Added text at {Timecode.Format(fps.SecondsFor(start))} on text lane {t.Lane + 1}.");
+        // Ready to type.
+        Dispatcher.BeginInvoke(() => { TextBody.Focus(); TextBody.SelectAll(); }, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    private void OnAddText(object sender, RoutedEventArgs e) => AddText();
+
+    private void OnTimelineItemDoubleClicked(TimelineSel item)
+    {
+        if (item.Kind == TimelineItemKind.Segment) EditSegmentInSource(item.Index);
+        else if (item.Kind == TimelineItemKind.Text) { TextBody.Focus(); TextBody.SelectAll(); }
     }
 
     private void OnDeleteSegment(object sender, RoutedEventArgs e) => DeleteSelectedSegment();

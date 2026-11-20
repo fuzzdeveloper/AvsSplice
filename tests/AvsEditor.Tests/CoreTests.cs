@@ -299,6 +299,16 @@ public class EditsTests
     }
 
     [Fact]
+    public void AddAudio_UsesGivenLaneElseFirstFree()
+    {
+        var (p, m) = Setup();
+        var dropped = Edits.AddAudio(p, m, 10, lane: 2);
+        Assert.Equal((2, 10, 0, 299), (dropped.Lane, dropped.Start, dropped.In, dropped.Out));
+        Assert.Equal(0, Edits.AddAudio(p, m, 0, 90).Lane);
+        Assert.Equal(1, Edits.AddAudio(p, m, 0, 90).Lane);
+    }
+
+    [Fact]
     public void Split_KeepsTimelineLengthAndMovesTransition()
     {
         var (p, m) = Setup();

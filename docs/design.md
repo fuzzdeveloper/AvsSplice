@@ -5,8 +5,7 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 ## Progress (keep updated)
 
-Last updated: after M2a (commit "Allow main-track volume above 1 under audio clips").
-The project is **parked** by the user at this point; resume with M2b.
+Last updated: M2b implemented (not yet committed), awaiting the user's manual UI test.
 
 | Milestone | State | Commits |
 |---|---|---|
@@ -15,32 +14,47 @@ The project is **parked** by the user at this point; resume with M2b.
 | M1b Editor UI | ✅ done, manually tested by user | `a3305f6` |
 | M1c Export | ✅ done | `93748b9` |
 | M2a Text + audio model/generator | ✅ done (no UI yet) | `2a4b037` + MainVolume>1 fix |
-| M2b Text/audio UI | ⏳ next | |
+| M2b Text/audio UI | 🧪 built, user testing | |
 | M3 Overlays, M4 custom code, M5 polish | planned | |
 
-State at parking: 50 tests pass, clean build, 0 warnings. Verified by the user
-by hand: timeline drag/trim/reorder/drop, undo/redo, New project with "match first clip",
-Save (Ctrl+Shift+S was blocked by an AMD Radeon hotkey – disabled by the user).
+51 tests pass, clean build, 0 warnings. Checked by the agent (UIA, no mouse):
+`vids/m2b-smoke.avsproj` opens and draws lanes/items; "Add text" picks a free
+lane, selects it and opens the text panel; multiline text with quotes, size and
+empty outline apply and render in the preview. Everything with the mouse
+(click-select, drag/trim/drop) is the user's to test – posted mouse messages
+don't reach WPF, so the agent can't drive it.
 
-### Next: M2b (UI for what M2a generates)
+### M2b (built)
 
-1. Accept audio-only files on import (currently rejected); show them in the bin;
-   skip `MediaMeasurer` / use ffprobe duration for audio (media preview can't show audio-only).
-2. `TimelineView`: text lanes and audio lanes under the main track (lane = `Lane`),
-   draw items, select, move (drag), trim edges, drop audio media onto an audio lane,
-   "Add text" at the playhead; delete; undo checkpoints.
-3. Inspector panels: text (text box with newlines, font, size, colour, outline
-   colour/none, bold, italic, align 1–9 picker, X/Y or default, fade in/out) and
-   audio clip (volume, main volume with hints "0 = replace, 0.2 = duck", fades,
-   in/out, label). Segment panel: add `Volume`.
-4. Media bin context/inspector: "Replace audio with…" (pick an audio/video item,
-   or clear) → `MediaItem.AudioReplacementId`.
-5. Optional (asked user, no answer yet): master volume per audio lane.
-6. Then manual UI test, update docs, commit, **stop** for user review.
+1. Audio-only files import (bin shows `~N frames` from ffprobe; no `MediaMeasurer`).
+   Double-click/F3 on them explains where they go; "Add to timeline" puts them
+   on the first free audio lane at the playhead.
+2. `TimelineView`: header gutter; under the main track, text lanes and audio
+   lanes, each group with one spare empty lane (so items can be moved/dropped onto a
+   new lane). One selection (`TimelineSel`: segment/text/audio) drives the inspector
+   and Delete. Text/audio items move by drag (also across lanes in their group)
+   and trim by their edges (audio start-trim shifts `In` and `Start` together).
+   Media dropped on an audio lane → `AudioClip` at that frame/lane (ghost outline
+   while dragging); main-track drops unchanged; audio-only media can't go on the
+   main track, silent media can't go on audio lanes.
+3. Inspector: Text panel (multiline – Enter = newline, Ctrl+Enter/leaving applies –
+   start/length, font, size, colour, outline (empty = none), bold/italic, align 1–9,
+   X/Y (empty = default), fades), Audio clip panel (start, in/out, volume, main
+   volume, fades, label), segment "Audio volume". Media info shows the replacement.
+4. Media bin context menu "Replace audio with" (✓ current, other audio-capable
+   media, or the file's own audio); the bin row shows "audio from X".
+5. `T` / "Add text [T]" / Edit menu; Delete removes any selected item; all undoable.
+6. Manual scroll/zoom stop the auto-fit (inspector edits no longer reset the view).
+   Preview shows text/audio-only timelines (blank clip) instead of the placeholder.
+7. Per-lane master volume: not done (never requested).
+
+### Next: M3 (overlay tracks) – after the user signs off M2b
 
 ### Known limitations / ideas noted
 
 - Text and audio clips are pinned to timeline frames; they don't follow main-track edits.
+- Audio-only media length is ffprobe's estimate (not measured); audio clip trims clamp to it.
+- Text lane is set only by dragging (not in the inspector).
 - Main-audio level changes under audio clips are abrupt (as in the user's scripts);
   short ramps could be added.
 - Generated helper variable names (`d`, `aN`, `tN`, `sN`, `mN`) may need namespacing
