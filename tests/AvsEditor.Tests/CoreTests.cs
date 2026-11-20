@@ -270,6 +270,35 @@ public class EditsTests
     }
 
     [Fact]
+    public void TextAndAudio_GetFreeLanes_RescaleWithFps_AndFollowMediaRemoval()
+    {
+        var (p, m) = Setup();
+        var t1 = Edits.AddText(p, 0, 60, "a");
+        var t2 = Edits.AddText(p, 30, 60, "b");      // overlaps t1
+        var t3 = Edits.AddText(p, 60, 30, "c");      // after t1 ends
+        Assert.Equal((0, 1, 0), (t1.Lane, t2.Lane, t3.Lane));
+        var a = Edits.AddAudio(p, m, 15, 90);
+        Assert.Equal((0, 89), (a.In, a.Out));
+        Assert.Equal("a1", a.Id);
+        Assert.Equal(300, Edits.AddAudio(p, m, 0).Length);
+
+        a.FadeIn = 10;
+        t2.FadeOut = 6;
+        var ns = p.Settings.Clone();
+        ns.Fps = new Rational(60, 1);
+        Edits.ApplySettings(p, ns);
+        Assert.Equal((60, 120, 12), (t2.Start, t2.Length, t2.FadeOut));
+        Assert.Equal((30, 0, 179, 20), (a.Start, a.In, a.Out, a.FadeIn));
+
+        var other = new MediaItem { Id = "m2", Path = @"D:\b.mp4", Kind = MediaKind.Video, AudioReplacementId = "m1" };
+        p.Media.Add(other);
+        Edits.RemoveMedia(p, m);
+        Assert.Empty(p.Timeline.Audio);
+        Assert.Null(other.AudioReplacementId);
+        Assert.Equal(3, p.Timeline.Texts.Count);
+    }
+
+    [Fact]
     public void Split_KeepsTimelineLengthAndMovesTransition()
     {
         var (p, m) = Setup();

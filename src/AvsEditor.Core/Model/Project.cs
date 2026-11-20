@@ -15,7 +15,8 @@ public sealed class Project
     /// <summary>Creates a short id unique within this project ("m1", "s3", …).</summary>
     public string NewId(string prefix)
     {
-        var used = new HashSet<string>(Media.Select(m => m.Id).Concat(Timeline.Main.Select(s => s.Id)));
+        var used = new HashSet<string>(Media.Select(m => m.Id).Concat(Timeline.Main.Select(s => s.Id))
+            .Concat(Timeline.Texts.Select(t => t.Id)).Concat(Timeline.Audio.Select(a => a.Id)));
         for (int i = 1; ; i++)
         {
             string id = prefix + i;

@@ -136,4 +136,146 @@ public class GeneratorRuntimeTests(ITestOutputHelper output)
         foreach (int n in new[] { 0, 110, 200, 230, clip.Info.NumFrames - 1 })
             rgb.CopyFrameBgra(n, buf, clip.Info.Width * 4);
     }
+
+    // ---- M2: audio tracks, replacement audio, text ----------------------------------
+
+    private static float[] ReadAudio(Clip clip, long start, int count)
+    {
+        var bytes = new byte[count * clip.BytesPerAudioFrame];
+        clip.GetAudio(start, count, bytes);
+        return System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(bytes).ToArray();
+    }
+
+    private static double Rms(float[] s) => Math.Sqrt(s.Select(x => (double)x * x).DefaultIfEmpty(0).Average());
+
+    [Fact]
+    public async Task AudioClip_ReplacesMainAudioInItsRange_AndMixesElsewhere()
+    {
+        if (!Available("essendon-simulated-kiosk.mp4", out string kiosk) || !Available("mono.wav", out string mono)) return;
+        var p = new Project();
+        var a = await Import(p, kiosk);
+        var w = await Import(p, mono);
+        Assert.Equal(MediaKind.Audio, w.Kind);
+        Core.Edits.AddSegment(p, a, 30, 329);                 // 300 frames = 10 s
+        var clip = Core.Edits.AddAudio(p, w, 60, 90);         // 3 s of narration from 2 s
+        clip.MainVolume = 0;                                   // replace main audio while it plays
+
+        var g = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = Ffms2Path });
+        output.WriteLine(g.Text);
+        Assert.Empty(g.Errors);
+        Assert.Equal(300, g.FrameCount);
+
+        using var env = new ScriptEnvironment();
+        using var outClip = env.Eval(g.Text);
+        AssertProjectFormat(outClip, p.Settings);
+        Assert.Equal(300, outClip.Info.NumFrames);
+        long expected = 10L * 48000;
+        Assert.InRange(outClip.Info.NumAudioSamples, expected - 2, expected + 2);
+
+        using var src = env.Eval($"FFAudioSource({AvsSyntax.Quote(mono)}).ConvertAudioToFloat()");
+        // Inside the clip: output = narration on both channels (main audio fully replaced).
+        var got = ReadAudio(outClip, 2 * 48000 + 4800, 2000);
+        var want = ReadAudio(src, 4800, 2000);
+        Assert.True(Rms(want) > 0.001, "mono.wav should not be silent here");
+        for (int i = 0; i < 2000; i++)
+        {
+            Assert.Equal(want[i], got[2 * i], 4);
+            Assert.Equal(want[i], got[2 * i + 1], 4);
+        }
+        // Before the clip the kiosk audio is untouched.
+        using var kioskOnly = env.Eval(ScriptGenerator.Generate(new Project { Media = p.Media, Timeline = new Timeline { Main = p.Timeline.Main } },
+            new GeneratorOptions { Ffms2Path = Ffms2Path }).Text);
+        Assert.Equal(ReadAudio(kioskOnly, 24000, 1000), ReadAudio(outClip, 24000, 1000));
+    }
+
+    [Fact]
+    public async Task ReplacementAudio_StaysAlignedBySourceTime()
+    {
+        if (!Available("essendon-simulated-kiosk.mp4", out string kiosk) || !Available("mono.wav", out string mono)) return;
+        var p = new Project();
+        var a = await Import(p, kiosk);
+        var w = await Import(p, mono);
+        a.AudioReplacementId = w.Id;
+        Core.Edits.AddSegment(p, a, 30, 89).Volume = 0.5;      // starts 1 s into the source
+
+        var g = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = Ffms2Path });
+        output.WriteLine(g.Text);
+        Assert.Empty(g.Errors);
+        Assert.Contains(g.Warnings, x => x.Contains("differs in length"));
+
+        using var env = new ScriptEnvironment();
+        using var outClip = env.Eval(g.Text);
+        using var src = env.Eval($"FFAudioSource({AvsSyntax.Quote(mono)}).ConvertAudioToFloat()");
+        var got = ReadAudio(outClip, 1000, 1000);
+        var want = ReadAudio(src, 48000 + 1000, 1000);
+        for (int i = 0; i < 1000; i++) Assert.Equal(want[i] * 0.5f, got[2 * i], 4);
+    }
+
+    [Fact]
+    public async Task Text_IsDrawnOnlyInItsRange_WithFades()
+    {
+        if (!Available("noaudio-low-res-clip.mp4", out string small)) return;
+        var p = new Project();
+        p.Settings.Width = 640;
+        p.Settings.Height = 360;
+        var m = await Import(p, small);
+        Core.Edits.AddSegment(p, m, 0, 59);
+        var t = Core.Edits.AddText(p, 10, 31, "Hello \"World\"\nsecond line é");
+        t.FadeIn = 5;
+        t.FadeOut = 5;
+        t.Size = 48;
+        t.Align = 5;
+        t.Y = 180;
+        var plain = ScriptGenerator.Generate(new Project { Settings = p.Settings, Media = p.Media, Timeline = new Timeline { Main = p.Timeline.Main } },
+            new GeneratorOptions { Ffms2Path = Ffms2Path });
+        var g = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = Ffms2Path });
+        output.WriteLine(g.Text);
+        Assert.Empty(g.Errors);
+        Assert.Contains("Chr(34)", g.Text);
+        Assert.Contains("utf8=true", g.Text);
+
+        using var env = new ScriptEnvironment();
+        using var a = env.Eval(plain.Text);
+        using var b = env.Eval(g.Text);
+        using var ra = env.Invoke("ConvertToRGB32", a, ("matrix", "Rec601"));
+        using var rb = env.Invoke("ConvertToRGB32", b, ("matrix", "Rec601"));
+        double Diff(int n)
+        {
+            var x = new byte[640 * 360 * 4];
+            var y = new byte[640 * 360 * 4];
+            ra.CopyFrameBgra(n, x, 640 * 4);
+            rb.CopyFrameBgra(n, y, 640 * 4);
+            long sum = 0;
+            for (int i = 0; i < x.Length; i++) sum += Math.Abs(x[i] - y[i]);
+            return sum / (double)x.Length;
+        }
+        double full = Diff(25);
+        output.WriteLine($"diff: 9={Diff(9)} 10={Diff(10)} 12={Diff(12)} 25={full} 38={Diff(38)} 40={Diff(40)} 41={Diff(41)}");
+        Assert.Equal(0, Diff(9));
+        Assert.Equal(0, Diff(41));
+        Assert.True(full > 1, "text should be visible mid-range");
+        Assert.InRange(Diff(10), 0.01, full * 0.5);           // first fade-in frame is faint
+        Assert.InRange(Diff(40), 0.01, full * 0.5);           // last frame is fading out
+        Assert.Equal(full, Diff(20), 1);
+    }
+
+    [Fact]
+    public async Task EmptyMainTrack_WithTextAndAudio_UsesBlankBase()
+    {
+        if (!Available("mono.wav", out string mono)) return;
+        var p = new Project();
+        var w = await Import(p, mono);
+        Core.Edits.AddAudio(p, w, 0, 60);
+        Core.Edits.AddText(p, 30, 60, "Title");
+        var g = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = Ffms2Path });
+        output.WriteLine(g.Text);
+        Assert.Empty(g.Errors);
+        Assert.Equal(90, g.FrameCount);
+        using var env = new ScriptEnvironment();
+        using var clip = env.Eval(g.Text);
+        AssertProjectFormat(clip, p.Settings);
+        Assert.Equal(90, clip.Info.NumFrames);
+        Assert.True(Rms(ReadAudio(clip, 24000, 4800)) > 0.001);
+        Assert.Equal(0, Rms(ReadAudio(clip, 60 * 1600 + 100, 1000)));
+    }
 }

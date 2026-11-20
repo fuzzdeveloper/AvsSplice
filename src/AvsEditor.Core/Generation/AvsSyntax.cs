@@ -18,6 +18,14 @@ public static class AvsSyntax
     }
 
     /// <summary>Hex colour literal, e.g. $000000.</summary>
+    /// <summary>Like <see cref="Quote"/> but works for any text, using Chr(34) for double quotes.</summary>
+    public static string QuoteAny(string s)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        if (!s.Contains('"')) return "\"" + s + "\"";
+        return string.Join(" + Chr(34) + ", s.Split('"').Select(part => "\"" + part + "\""));
+    }
+
     public static string Color(int rgb) => "$" + (rgb & 0xFFFFFF).ToString("X6", CultureInfo.InvariantCulture);
 
     public static string Float(double v) => v.ToString("0.0####", CultureInfo.InvariantCulture);

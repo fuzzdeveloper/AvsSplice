@@ -30,6 +30,16 @@ public sealed class MediaItem
     public int? FrameCount { get; set; }
     public Rational? FrameCountFps { get; set; }
 
+    /// <summary>
+    /// Id of another media item whose audio replaces this video's own audio (e.g. a cleaned-up
+    /// or pre-processed export of the same recording). Assumed to start at the same time.
+    /// </summary>
+    public string? AudioReplacementId { get; set; }
+
+    /// <summary>True when the item can provide audio for an audio track.</summary>
+    [JsonIgnore]
+    public bool CanProvideAudio => Kind == MediaKind.Audio || (Kind == MediaKind.Video && Info?.HasAudio != false);
+
     [JsonIgnore]
     public string FileName => System.IO.Path.GetFileName(Path);
 

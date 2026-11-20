@@ -49,7 +49,7 @@ public static class Edits
         var b = new Segment
         {
             Id = p.NewId("s"), MediaId = a.MediaId, In = a.In + k, Out = a.Out, Fit = a.Fit, Label = a.Label,
-            TransitionOut = a.TransitionOut,
+            TransitionOut = a.TransitionOut, Volume = a.Volume,
         };
         a.Out = a.In + k - 1;
         a.TransitionOut = null;
@@ -68,11 +68,41 @@ public static class Edits
         main.Insert(to, s);
     }
 
-    /// <summary>Removes a media item and every segment using it.</summary>
+    /// <summary>Removes a media item and every segment / audio clip using it.</summary>
     public static void RemoveMedia(Project p, MediaItem m)
     {
         p.Timeline.Main.RemoveAll(s => s.MediaId == m.Id);
+        p.Timeline.Audio.RemoveAll(a => a.MediaId == m.Id);
+        foreach (var other in p.Media)
+            if (other.AudioReplacementId == m.Id) other.AudioReplacementId = null;
         p.Media.Remove(m);
+    }
+
+    /// <summary>Adds a text item at a timeline frame, on the first lane where it doesn't overlap.</summary>
+    public static TextItem AddText(Project p, int start, int length, string text)
+    {
+        var t = new TextItem { Id = p.NewId("t"), Start = Math.Max(0, start), Length = Math.Max(1, length), Text = text };
+        t.Lane = FreeLane(p.Timeline.Texts.Select(x => (x.Lane, x.Start, x.End)), t.Start, t.End);
+        p.Timeline.Texts.Add(t);
+        return t;
+    }
+
+    /// <summary>Adds a media item's audio at a timeline frame (whole file, or <paramref name="length"/> frames).</summary>
+    public static AudioClip AddAudio(Project p, MediaItem m, int start, int? length = null)
+    {
+        int total = m.FramesAt(p.Settings.Fps) ?? p.Settings.DefaultImageFrames;
+        int n = Math.Clamp(length ?? total, 1, Math.Max(1, total));
+        var a = new AudioClip { Id = p.NewId("a"), MediaId = m.Id, Start = Math.Max(0, start), In = 0, Out = n - 1 };
+        a.Lane = FreeLane(p.Timeline.Audio.Select(x => (x.Lane, x.Start, x.End)), a.Start, a.End);
+        p.Timeline.Audio.Add(a);
+        return a;
+    }
+
+    private static int FreeLane(IEnumerable<(int Lane, int Start, int End)> items, int start, int end)
+    {
+        var list = items.ToList();
+        for (int lane = 0; ; lane++)
+            if (!list.Any(x => x.Lane == lane && x.Start <= end && x.End >= start)) return lane;
     }
 
     /// <summary>
@@ -95,6 +125,22 @@ public static class Edits
             if (seg.TransitionOut != null) seg.TransitionOut.Frames = Scale(seg.TransitionOut.Frames);
             if (p.FindMedia(seg.MediaId) is { } m && m.FramesAt(s.Fps) is int total && m.IsMeasured(s.Fps))
                 seg.Out = Math.Min(seg.Out, Math.Max(seg.In, total - 1));
+        }
+        foreach (var t in p.Timeline.Texts)
+        {
+            t.Start = Scale(t.Start);
+            t.Length = Math.Max(1, Scale(t.Length));
+            t.FadeIn = Scale(t.FadeIn);
+            t.FadeOut = Scale(t.FadeOut);
+        }
+        foreach (var a in p.Timeline.Audio)
+        {
+            int len = Math.Max(1, Scale(a.Length));
+            a.Start = Scale(a.Start);
+            a.In = Scale(a.In);
+            a.Out = a.In + len - 1;
+            a.FadeIn = Scale(a.FadeIn);
+            a.FadeOut = Scale(a.FadeOut);
         }
         p.Timeline.FadeInFrames = Scale(p.Timeline.FadeInFrames);
         p.Timeline.FadeOutFrames = Scale(p.Timeline.FadeOutFrames);

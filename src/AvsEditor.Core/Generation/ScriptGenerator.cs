@@ -86,7 +86,23 @@ public sealed class ScriptGenerator
             }
         }
 
-        if (sources.Count > 0) LoadPlugins(sources.Select(x => x.Media));
+        // Audio-track media, loaded once each.
+        var tl = _project.Timeline;
+        var audioClips = new List<(AudioClip Clip, MediaItem Media)>();
+        foreach (var a in tl.Audio)
+        {
+            var media = _project.FindMedia(a.MediaId);
+            if (media == null) { _errors.Add($"Audio clip {a.Id} refers to missing media '{a.MediaId}'."); continue; }
+            if (!media.CanProvideAudio) { _errors.Add($"{media.FileName} has no audio."); continue; }
+            if (a.In < 0 || a.Out < a.In || a.Start < 0) { _errors.Add($"Audio clip {a.Id} ({media.FileName}) has an invalid range."); continue; }
+            audioClips.Add((a, media));
+        }
+        var audioMedia = audioClips.Select(x => x.Media).Distinct().ToList();
+        var texts = tl.Texts.Where(t => t.Length > 0 && t.Start >= 0 && t.Text.Length > 0).ToList();
+
+        var allMedia = sources.Select(x => x.Media).Concat(audioMedia)
+            .Concat(sources.Select(x => x.Media.AudioReplacementId != null ? _project.FindMedia(x.Media.AudioReplacementId) : null).OfType<MediaItem>());
+        if (allMedia.Any()) LoadPlugins(allMedia);
 
         if (sources.Count > 0)
         {
@@ -97,11 +113,33 @@ public sealed class ScriptGenerator
                 Line();
             }
         }
+        if (audioMedia.Count > 0)
+        {
+            Line("# ---- audio-track media ----");
+            foreach (var m in audioMedia)
+            {
+                Line($"# {AudioVar(m)}: {Comment(m.FileName)}{(m.Info != null ? $" ({Comment(m.Info.ToString())})" : "")}");
+                EmitAudioLoad(AudioVar(m), m);
+            }
+            Line();
+        }
 
+        int length;
         if (validSegments.Count == 0)
         {
-            EmitEmpty();
-            return Result(0);
+            // Nothing on the main track: text/audio alone go over a blank clip.
+            int end = texts.Select(t => t.End + 1).Concat(audioClips.Select(x => x.Clip.End + 1)).DefaultIfEmpty(0).Max();
+            if (end == 0)
+            {
+                EmitEmpty();
+                return Result(0);
+            }
+            Line("# ---- main track (empty) ----");
+            Line($"BlankClip(length={end}, width={_s.Width}, height={_s.Height}, fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, " +
+                 $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\", color={Color(_s.BorderColor)})");
+            length = end;
+            EmitOverlays(length, audioClips, texts);
+            return Result(length);
         }
 
         Line("# ---- main track ----");
@@ -117,12 +155,13 @@ public sealed class ScriptGenerator
             string label = seg.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
             if (media.FramesAt(_s.Fps) is int total && seg.Out >= total)
                 _warnings.Add($"Segment {i + 1} ({media.FileName}) ends at frame {seg.Out}, past the end of the media ({(media.IsMeasured(_s.Fps) ? "" : "~")}{total} frames).");
-            Line($"{sv} = {mv}.Trim({seg.In}, length={seg.Length})  # seg {i + 1}{label}: {Comment(media.FileName)} [{seg.In}..{seg.Out}]");
+            string vol = Math.Abs(seg.Volume - 1) > 1e-9 ? $".Amplify({Float(Math.Max(0, seg.Volume))})" : "";
+            Line($"{sv} = {mv}.Trim({seg.In}, length={seg.Length}){vol}  # seg {i + 1}{label}: {Comment(media.FileName)} [{seg.In}..{seg.Out}]");
         }
         Line();
 
         // Join with transitions.
-        int length = validSegments[0].Length;
+        length = validSegments[0].Length;
         Line("last = s1");
         for (int i = 1; i < validSegments.Count; i++)
         {
@@ -162,6 +201,17 @@ public sealed class ScriptGenerator
             }
         }
 
+        EmitOverlays(length, audioClips, texts);
+        return Result(length);
+    }
+
+    /// <summary>Audio levels, audio clips, text, then global fades (which therefore apply to everything).</summary>
+    private void EmitOverlays(int length, List<(AudioClip Clip, MediaItem Media)> audioClips, List<TextItem> texts)
+    {
+        EmitMainAudioLevels(length, audioClips.Select(x => x.Clip));
+        EmitAudioClips(length, audioClips);
+        EmitTexts(length, texts);
+
         var tl = _project.Timeline;
         if (tl.FadeInFrames > 0 || tl.FadeOutFrames > 0)
         {
@@ -173,8 +223,135 @@ public sealed class ScriptGenerator
 
         Line();
         Line("return last");
-        return Result(length);
     }
+
+    /// <summary>Lowers the main track's audio under audio clips whose MainVolume is below 1.</summary>
+    private void EmitMainAudioLevels(int length, IEnumerable<AudioClip> clips)
+    {
+        var ducking = clips.Where(c => c.MainVolume < 1 - 1e-9 && c.Start < length).ToList();
+        if (ducking.Count == 0) return;
+
+        // Piecewise-constant level: the lowest MainVolume of the clips covering each frame.
+        var cuts = new SortedSet<int> { 0, length };
+        foreach (var c in ducking) { cuts.Add(c.Start); cuts.Add(Math.Min(length, c.End + 1)); }
+        var bounds = cuts.ToList();
+        var pieces = new List<(int Start, int Length, double Level)>();
+        for (int i = 0; i + 1 < bounds.Count; i++)
+        {
+            int s = bounds[i], n = bounds[i + 1] - s;
+            if (n <= 0) continue;
+            double level = ducking.Where(c => c.Start <= s && c.End >= s).Select(c => Math.Max(0, c.MainVolume)).DefaultIfEmpty(1).Min();
+            if (pieces.Count > 0 && Math.Abs(pieces[^1].Level - level) < 1e-9)
+                pieces[^1] = pieces[^1] with { Length = pieces[^1].Length + n };
+            else
+                pieces.Add((s, n, level));
+        }
+
+        Line();
+        Line("# ---- main-track audio levels (lowered under audio clips) ----");
+        Line("d = last");
+        for (int i = 0; i < pieces.Count; i++)
+        {
+            var (s, n, level) = pieces[i];
+            string amp = Math.Abs(level - 1) < 1e-9 ? "" : $".Amplify({Float(level)})";
+            Line(i == 0 ? $"last = d.Trim({s}, length={n}){amp}" : $"last = last ++ d.Trim({s}, length={n}){amp}");
+        }
+    }
+
+    private void EmitAudioClips(int length, List<(AudioClip Clip, MediaItem Media)> clips)
+    {
+        if (clips.Count == 0) return;
+        Line();
+        Line("# ---- audio tracks ----");
+        int k = 0;
+        foreach (var (a, media) in clips)
+        {
+            k++;
+            if (a.Start >= length)
+            {
+                _warnings.Add($"Audio clip {media.FileName} starts after the end of the video and is not heard.");
+                continue;
+            }
+            int n = Math.Min(a.Length, length - a.Start);
+            if (n < a.Length)
+                _warnings.Add($"Audio clip {media.FileName} is cut off at the end of the video ({a.Length - n} frames).");
+            if (media.FramesAt(_s.Fps) is int total && a.Out >= total + 1)
+                _warnings.Add($"Audio clip {media.FileName} runs past the end of the file (silence is added).");
+
+            string v = "a" + k;
+            string label = a.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
+            Line($"# {v}{label}: {Comment(media.FileName)} [{a.In}..{a.In + n - 1}] at frame {a.Start}");
+            Line($"{v} = AudioDub(BlankClip(last, length={a.In + n}), {AudioVar(media)}).Trim({a.In}, length={n})");
+            var fx = new List<string>();
+            if (Math.Abs(a.Volume - 1) > 1e-9) fx.Add($".Amplify({Float(Math.Max(0, a.Volume))})");
+            if (a.FadeIn > 0) fx.Add($".FadeIn0({Math.Min(a.FadeIn, n)})");
+            if (a.FadeOut > 0) fx.Add($".FadeOut0({Math.Min(a.FadeOut, n)})");
+            if (fx.Count > 0) Line($"{v} = {v}{string.Concat(fx)}");
+            string before = a.Start > 0 ? $"BlankClip(last, length={a.Start}) ++ " : "";
+            int rest = length - a.Start - n;
+            string after = rest > 0 ? $" ++ BlankClip(last, length={rest})" : "";
+            if (before.Length + after.Length > 0) Line($"{v} = {before}{v}{after}");
+            Line($"last = MixAudio(last, {v}, 1.0, 1.0)");
+        }
+    }
+
+    private void EmitTexts(int length, List<TextItem> texts)
+    {
+        if (texts.Count == 0) return;
+        Line();
+        Line("# ---- text ----");
+        int k = 0;
+        foreach (var t in texts)
+        {
+            k++;
+            if (t.Start >= length)
+            {
+                _warnings.Add($"Text \"{Shorten(t.Text)}\" starts after the end of the video and is not shown.");
+                continue;
+            }
+            int s = t.Start, e = Math.Min(t.End, length - 1);
+            string call = SubtitleCall(t, s, e);
+            int fi = Math.Min(t.FadeIn, e - s + 1), fo = Math.Min(t.FadeOut, e - s + 1);
+            Line($"# text {k}: frames {s}..{e}");
+            if (fi <= 0 && fo <= 0)
+            {
+                Line($"last = last.{call}");
+                continue;
+            }
+            // Fades: blend between the clip without and with the text (Merge weight animated).
+            string tv = "t" + k;
+            Line($"{tv} = last.{call}");
+            if (fi > 0) Line($"{tv} = Animate(last, {s - 1}, {s + fi - 1}, \"Merge\", {tv}, 0.0, {tv}, 1.0)  # fade in");
+            Line(fo > 0
+                ? $"last = Animate({tv}, {e - fo}, {e + 1}, \"Merge\", last, 0.0, last, 1.0)  # fade out"
+                : $"last = {tv}");
+        }
+    }
+
+    private static string SubtitleCall(TextItem t, int first, int last)
+    {
+        string text = t.Text.Replace("\r\n", "\n").Replace('\r', '\n');
+        bool multiline = text.Contains('\n');
+        var args = new List<string> { QuoteAny(text.Replace("\n", "\\n")) };
+        if (t.X is double x) args.Add($"x={Float(x)}");
+        if (t.Y is double y) args.Add($"y={Float(y)}");
+        args.Add($"first_frame={first}");
+        args.Add($"last_frame={last}");
+        args.Add($"font={QuoteAny(t.Font)}");
+        args.Add($"size={Float(t.Size)}");
+        args.Add($"text_color={Color(t.Color)}");
+        args.Add(t.HaloColor is int h ? $"halo_color={Color(h)}" : "halo_color=$FF000000");
+        args.Add($"align={Math.Clamp(t.Align, 1, 9)}");
+        if (multiline) args.Add("lsp=0");
+        if (!t.Bold) args.Add("bold=false");
+        if (t.Italic) args.Add("italic=true");
+        if (text.Any(c => c > 127) || t.Font.Any(c => c > 127)) args.Add("utf8=true");
+        return $"Subtitle({string.Join(", ", args)})";
+    }
+
+    private static string Shorten(string s) => s.Length <= 30 ? Comment(s) : Comment(s[..27]) + "...";
+
+    private static string AudioVar(MediaItem m) => SafeId(m.Id) + "_a";
 
     private GeneratedScript GenerateSingleMedia(MediaItem media, FitMode? fit)
     {
@@ -205,7 +382,7 @@ public sealed class ScriptGenerator
 
     private void LoadPlugins(IEnumerable<MediaItem> media)
     {
-        if (!media.Any(m => m.Kind == MediaKind.Video)) return;
+        if (!media.Any(m => m.Kind != MediaKind.Image)) return;
         if (string.IsNullOrEmpty(_options.Ffms2Path))
         {
             Line("# ffms2.dll path not configured – relying on plugin autoload");
@@ -323,23 +500,42 @@ public sealed class ScriptGenerator
 
     private void EmitAudio(string v, MediaItem media, MediaInfo? info, string path)
     {
-        if (media.Kind == MediaKind.Video && info is { HasAudio: true })
+        if (media.Kind == MediaKind.Video && media.AudioReplacementId != null)
+        {
+            var rep = _project.FindMedia(media.AudioReplacementId);
+            if (rep != null && rep.CanProvideAudio)
+            {
+                string a = v + "_audio";
+                Line($"# audio replaced by {Comment(rep.FileName)}");
+                EmitAudioLoad(a, rep);
+                Line($"{v} = AudioDub({v}, {a})");
+                if (rep.Info != null && info != null && info.DurationSeconds > 0 &&
+                    Math.Abs(rep.Info.DurationSeconds - info.DurationSeconds) > 1.0)
+                    _warnings.Add($"Replacement audio {rep.FileName} ({rep.Info.DurationSeconds:0.0} s) differs in length from {media.FileName} ({info.DurationSeconds:0.0} s).");
+                return;
+            }
+            _errors.Add($"Replacement audio for {media.FileName} is missing or has no audio; using the original.");
+        }
+
+        if (media.Kind == MediaKind.Video && (info == null || info.HasAudio))
         {
             string a = v + "_audio";
-            string resample = info.AudioRate != _s.AudioRate ? $".ResampleAudio({_s.AudioRate})" : "";
-            Line($"{a} = FFAudioSource({path}).ConvertAudioToFloat(){resample}");
-            EmitChannelFix(a, info.AudioChannels);
+            EmitAudioLoad(a, media);
             Line($"{v} = AudioDub({v}, {a})");
-        }
-        else if (media.Kind == MediaKind.Video && info == null)
-        {
-            // Unknown: assume it has audio in the project format.
-            Line($"{v} = AudioDub({v}, FFAudioSource({path}).ConvertAudioToFloat())");
         }
         else
         {
             Line($"{v} = AudioDub({v}, BlankClip({v}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\"))  # silence");
         }
+    }
+
+    /// <summary>Emits <c>a = FFAudioSource(…)</c> converted to the project's sample type, rate and channels.</summary>
+    private void EmitAudioLoad(string a, MediaItem media)
+    {
+        var info = media.Info;
+        string resample = info != null && info.AudioRate > 0 && info.AudioRate != _s.AudioRate ? $".ResampleAudio({_s.AudioRate})" : "";
+        Line($"{a} = FFAudioSource({Quote(media.Path)}).ConvertAudioToFloat(){resample}");
+        if (info != null) EmitChannelFix(a, info.AudioChannels);
     }
 
     private void EmitChannelFix(string a, int channels)

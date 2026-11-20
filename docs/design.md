@@ -116,7 +116,7 @@ Tool paths and arguments are configurable; progress parsed from ffmpeg output.
 |---|---|
 | M0 ✅ | Solution skeleton, C API wrapper, host process, **open any `.avs` and scrub/play it** (replaces MPC-HC preview immediately). |
 | M1 ✅ | Project model + generator, main track (sources, trims, dissolve/fade), script view, export. Split: **M1a ✅** Core model/generator/probing + tests; **M1b ✅** UI (media bin, source viewer, timeline, inspector, script view, undo); **M1c ✅** export (ffmpeg → qaac → x264, as encode64.bat; also exports a hand-written .avs). |
-| M2 | Text track using core `Subtitle()` only (font/size/colour/position/fade; no SRT/ASS – subtitles ship as separate files). Audio tracks: place/trim clips (e.g. narration), per-clip gain + fades, mixer ratios between tracks and the main-track audio, and **replace audio** of a main-track segment with an external file of the same length (`AudioDub`, for pre-processed audio). Borrow features from `examples/volcontrol64fix.avs` (user's most complex script). Test media: `vids/mono.wav` (48 kHz mono s16, 29.9 s), `vids/audio-only.m4a`. |
+| M2 | Split: **M2a ✅** model + generator + runtime tests; **M2b** UI (text/audio lanes, inspectors, media audio replacement). Text track using core `Subtitle()` only (font/size/colour/position/fade; no SRT/ASS – subtitles ship as separate files). Audio tracks: place/trim clips (e.g. narration), per-clip gain + fades, mixer ratios between tracks and the main-track audio, and **replace audio** of a main-track segment with an external file of the same length (`AudioDub`, for pre-processed audio). Borrow features from `examples/volcontrol64fix.avs` (user's most complex script). Test media: `vids/mono.wav` (48 kHz mono s16, 29.9 s), `vids/audio-only.m4a`. |
 | M3 | Overlay tracks (opacity ramps, blend modes, colour key), blur box, crop/resize, speed, freeze. |
 | M4 | Custom code (all four insertion points), plugin management, AVS syntax highlighting/autocomplete. |
 | M5 | Polish: thumbnails, waveforms, shortcuts, autosave. |
@@ -151,3 +151,18 @@ Tool paths and arguments are configurable; progress parsed from ffmpeg output.
 - Low-res preview is not needed as a feature: temporarily lowering the project
   size in Project settings is good enough (user, M1 review).
 - qaac is optional; Export disables it with a hint when not found.
+- Text = core `Subtitle()`; fades blend clip-without/with-text via
+  `Animate(..., "Merge", t, 0.0, t, 1.0)` (alpha-byte animation of `$AARRGGBB`
+  is unsafe: FF alpha makes the int negative). `"` in text via `Chr(34)`,
+  newlines as `
+` + `lsp=0`, `utf8=true` for non-ASCII.
+- Audio clips: `AudioDub(BlankClip(last, length=in+n), src).Trim(in, length=n)`,
+  padded with `BlankClip(last)` to full length, then `MixAudio(last, a, 1, 1)`.
+  Main-track audio under a clip is scaled by the clip's `MainVolume` (0 = replace,
+  like the user's `audiodubTime`; 0.2 like `mixaudioTime`) by splicing Amplify'd
+  pieces; overlapping clips use the lowest level. Level changes are abrupt (as in
+  the user's scripts); short ramps could be added later.
+- Replacement audio is per media item (`AudioReplacementId`), aligned to the
+  source start, so every segment of that recording uses the pre-processed audio.
+- Order: main track → audio levels → audio clips → text → global fades (fades
+  apply to everything). Text/audio don't move when main-track segments change.
