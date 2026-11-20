@@ -22,8 +22,27 @@ public sealed class MediaItem
     /// <summary>Result of probing the file on import (refreshed if the file changes).</summary>
     public MediaInfo? Info { get; set; }
 
+    /// <summary>
+    /// Exact frame count of the normalized source, measured by opening it in AviSynth
+    /// (FFMS2 knows the real count; ffprobe durations are only estimates).
+    /// Only valid for <see cref="FrameCountFps"/>.
+    /// </summary>
+    public int? FrameCount { get; set; }
+    public Rational? FrameCountFps { get; set; }
+
     [JsonIgnore]
     public string FileName => System.IO.Path.GetFileName(Path);
+
+    /// <summary>Length in project frames: exact if measured at this rate, otherwise estimated. Null for images.</summary>
+    public int? FramesAt(Rational fps)
+    {
+        if (Kind == MediaKind.Image) return null;
+        if (FrameCount is int n && FrameCountFps == fps) return n;
+        return Info?.FramesAt(fps);
+    }
+
+    /// <summary>True when <see cref="FramesAt"/> is an exact measurement.</summary>
+    public bool IsMeasured(Rational fps) => Kind == MediaKind.Image || (FrameCount != null && FrameCountFps == fps);
 }
 
 /// <summary>What ffprobe told us about a media file.</summary>

@@ -2,267 +2,271 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using AvsEditor.App.Preview;
+using AvsEditor.Core;
+using AvsEditor.Core.Generation;
+using AvsEditor.Core.Model;
 using AvsEditor.FrameServer;
 
 namespace AvsEditor.App;
 
+public enum PreviewMode { Timeline, Source, Script }
+
 public partial class MainWindow : Window
 {
-    private readonly PreviewEngine _engine = new();
     private readonly AppSettings _settings = AppSettings.Load();
-    private readonly DispatcherTimer _reloadDebounce;
+    private readonly MediaMeasurer _measurer = new();
+    private readonly DispatcherTimer _regenTimer;
+    private readonly DispatcherTimer _scriptReloadDebounce;
+    private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "AvsEditor", Environment.ProcessId.ToString());
 
+    private PreviewMode _mode = PreviewMode.Timeline;
+    private readonly Dictionary<PreviewMode, int> _modeFrames = new() { [PreviewMode.Timeline] = 0, [PreviewMode.Source] = 0, [PreviewMode.Script] = 0 };
+
+    // Timeline preview state.
+    private string? _openTimelineScript;   // script text currently loaded in the preview
+    private GeneratedScript? _lastGenerated;
+
+    // External script ("Script" mode, the M0 player).
     private string? _scriptPath;
-    private ScriptInfo? _info;
-    private WriteableBitmap? _bitmap;
-    private int _currentFrame;
-    private bool _suppressTimelineEvent;
     private FileSystemWatcher? _watcher;
-    private int _openSequence;
 
     public MainWindow()
     {
         InitializeComponent();
+        Tools.Settings = _settings;
+        Directory.CreateDirectory(_tempDir);
 
-        _reloadDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
-        _reloadDebounce.Tick += (_, _) => { _reloadDebounce.Stop(); Reload(); };
+        _regenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _regenTimer.Tick += (_, _) => { _regenTimer.Stop(); RegenerateTimeline(); };
+        _scriptReloadDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        _scriptReloadDebounce.Tick += (_, _) => { _scriptReloadDebounce.Stop(); if (_mode == PreviewMode.Script) OpenScript(_scriptPath!, Preview.CurrentFrame); };
 
-        if (Enum.TryParse<PreviewMatrix>(_settings.PreviewMatrix, out var m)) _engine.Matrix = m;
+        if (Enum.TryParse<PreviewMatrix>(_settings.PreviewMatrix, out var m)) Preview.Matrix = m;
         SyncMatrixMenu();
-        VolumeSlider.Value = _settings.Volume;
+        Preview.Volume = _settings.Volume;
+        Preview.VolumeChanged += v => _settings.Volume = v;
+        Preview.FrameChanged += OnPreviewFrameChanged;
         AutoReloadItem.IsChecked = _settings.AutoReload;
         RebuildRecentMenu();
 
-        CompositionTarget.Rendering += OnRendering;
+        Timeline.SeekRequested += OnTimelineSeek;
+        Timeline.SelectionChanged += _ => { RefreshInspector(); };
+        Timeline.EditStarting += label => Checkpoint(label);
+        Timeline.Edited += () => ProjectChanged(regenerate: false);
+        Timeline.EditCompleted += ScheduleRegenerate;
+        Timeline.SegmentDoubleClicked += idx => EditSegmentInSource(idx);
+        Timeline.MediaDropped += OnMediaDroppedOnTimeline;
+        Timeline.ViewChanged += SyncTimelineScroll;
+
+        HookInspector();
         PreviewKeyDown += OnPreviewKeyDown;
+        Closing += OnClosing;
         Closed += OnClosed;
         Loaded += (_, _) =>
         {
+            SetProject(new Project(), null);
             var args = Environment.GetCommandLineArgs();
-            if (args.Length > 1 && File.Exists(args[1])) OpenScript(args[1]);
+            if (args.Length > 1 && File.Exists(args[1])) OpenAny(args[1]);
         };
-        UpdateTransport();
     }
 
-    // ---- Opening / reloading ------------------------------------------------
+    // ---- Preview modes ---------------------------------------------------------------
+
+    private void SetMode(PreviewMode mode)
+    {
+        if (_mode != mode) _modeFrames[_mode] = Preview.CurrentFrame;
+        _mode = mode;
+        _syncingModeButtons = true;
+        ModeTimeline.IsChecked = mode == PreviewMode.Timeline;
+        ModeSource.IsChecked = mode == PreviewMode.Source;
+        ModeScript.IsChecked = mode == PreviewMode.Script;
+        _syncingModeButtons = false;
+        ModeScript.Visibility = _scriptPath != null ? Visibility.Visible : Visibility.Collapsed;
+        SourceBar.Visibility = mode == PreviewMode.Source ? Visibility.Visible : Visibility.Collapsed;
+        if (mode != PreviewMode.Source) Preview.SetMarks(null, null);
+        CenterTabs.SelectedItem = PreviewTab;
+    }
+
+    private void ShowTimeline(int frame = -1)
+    {
+        Preview.Stop();
+        bool switching = _mode != PreviewMode.Timeline;
+        SetMode(PreviewMode.Timeline);
+        if (switching) _openTimelineScript = null; // force reopen
+        if (frame >= 0) _modeFrames[PreviewMode.Timeline] = frame;
+        RegenerateTimeline();
+    }
+
+    /// <summary>Regenerates the script and reloads the preview if it changed (keeping the current frame).</summary>
+    private async void RegenerateTimeline()
+    {
+        _regenTimer.Stop();
+        var g = ScriptGenerator.Generate(_project, GeneratorOptions());
+        _lastGenerated = g;
+        ShowGeneratedScript(g);
+        if (_mode != PreviewMode.Timeline) return;
+
+        Preview.Badge = "Timeline";
+        if (_project.Timeline.Main.Count == 0)
+        {
+            _openTimelineScript = null;
+            Preview.ShowPlaceholder(_project.Media.Count == 0
+                ? "Import video or image files (Ctrl+I or drop them here),\nthen add them to the timeline."
+                : "Drag media from the bin onto the timeline below,\nor double-click media to choose in/out points.");
+            return;
+        }
+        if (g.Text == _openTimelineScript && Preview.Info != null)
+        {
+            Preview.Seek(_modeFrames[PreviewMode.Timeline]);
+            return;
+        }
+
+        bool previewShowsTimeline = _openTimelineScript != null && Preview.Info != null;
+        _openTimelineScript = g.Text;
+        string path = Path.Combine(_tempDir, "timeline.avs");
+        await File.WriteAllTextAsync(path, g.Text);
+        int keep = previewShowsTimeline ? Preview.CurrentFrame : _modeFrames[PreviewMode.Timeline];
+        string? err = await Preview.OpenAsync(path, keep, "Updating preview…");
+        if (err != null) _openTimelineScript = null; // retry next time
+        else if (Preview.Info is { } info && info.FrameCount != g.FrameCount)
+            SetStatus($"Note: the preview has {info.FrameCount} frames but the timeline expects {g.FrameCount} – a segment may extend past the end of its media.");
+    }
+
+    private void ScheduleRegenerate()
+    {
+        _regenTimer.Stop();
+        _regenTimer.Start();
+    }
+
+    private GeneratorOptions GeneratorOptions() => new() { Ffms2Path = Tools.Ffms2, ProjectPath = _projectPath };
+
+    private void ShowGeneratedScript(GeneratedScript g)
+    {
+        ScriptText.Text = g.Text;
+        var problems = g.Errors.Select(e => "Error: " + e).Concat(g.Warnings.Select(w => "Warning: " + w)).ToList();
+        ScriptProblems.Text = string.Join("\n", problems);
+        ScriptProblems.Visibility = problems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        int len = g.FrameCount;
+        TimelineInfo.Text = len > 0
+            ? $"{_project.Timeline.Main.Count} segment(s), {len} frames ({Controls.Timecode.Format(_project.Settings.Fps.SecondsFor(len))})"
+              + (problems.Count > 0 ? $"  •  {problems.Count} problem(s) – see Script tab" : "")
+            : "";
+    }
+
+    private void OnPreviewFrameChanged(int frame)
+    {
+        _modeFrames[_mode] = frame;
+        if (_mode == PreviewMode.Timeline) Timeline.Playhead = frame;
+    }
+
+    private void OnTimelineSeek(int frame)
+    {
+        if (_mode != PreviewMode.Timeline) ShowTimeline(frame);
+        else
+        {
+            Timeline.Playhead = frame;
+            Preview.Seek(frame);
+        }
+    }
+
+    // ---- External scripts (Script mode) ---------------------------------------------------
 
     private async void OpenScript(string path, int keepFrame = -1)
     {
         path = Path.GetFullPath(path);
-        int seq = ++_openSequence;
-        bool sameFile = string.Equals(path, _scriptPath, StringComparison.OrdinalIgnoreCase);
         _scriptPath = path;
-        Title = $"{Path.GetFileName(path)} – AvsEditor";
-        ShowBusy(sameFile ? "Reloading…" : $"Loading {Path.GetFileName(path)}… (first open may index sources)");
-        HideError();
+        SetMode(PreviewMode.Script);
+        Preview.Badge = "Script: " + Path.GetFileName(path);
         WatchFile(path);
-
-        try
+        bool same = Preview.Info != null && keepFrame >= 0;
+        string? err = await Preview.OpenAsync(path, keepFrame,
+            same ? "Reloading…" : $"Loading {Path.GetFileName(path)}… (first open may index sources)");
+        if (_mode != PreviewMode.Script) return;
+        if (err == null)
         {
-            var info = await _engine.OpenAsync(path);
-            if (seq != _openSequence) return; // superseded by a newer open
-            _info = info;
             _settings.AddRecent(path);
             _settings.Save();
             RebuildRecentMenu();
-
-            Placeholder.Visibility = Visibility.Collapsed;
-            if (!info.HasVideo)
-            {
-                PreviewImage.Source = null;
-                ShowError("This script has no video.");
-            }
-
-            _suppressTimelineEvent = true;
-            Timeline.Maximum = Math.Max(0, info.FrameCount - 1);
-            Timeline.TickFrequency = Math.Max(1, info.FrameCount / 100.0);
-            _suppressTimelineEvent = false;
-
-            int frame = keepFrame >= 0 ? Math.Min(keepFrame, Math.Max(0, info.FrameCount - 1)) : 0;
-            Seek(frame);
-            StatusText.Text = $"{info.SourceFormat}  •  {info.Fps:0.###} fps ({info.FpsNumerator}/{info.FpsDenominator})" +
-                              $"  •  {info.FrameCount} frames ({FormatTime(info.FrameCount)})";
+            if (Preview.Info is { } info)
+                SetStatus($"{Path.GetFileName(path)}: {info.SourceFormat}  •  {info.Fps:0.###} fps  •  {info.FrameCount} frames");
         }
-        catch (Exception ex)
-        {
-            if (seq != _openSequence) return;
-            _info = null;
-            UpdateTransport();
-            Placeholder.Visibility = Visibility.Collapsed;
-            ShowError(ex is HostCrashedException ? ex.Message : "Script error:\n\n" + ex.Message);
-            StatusText.Text = "Error – fix the script and save (auto-reload) or press F5";
-        }
-        finally
-        {
-            if (seq == _openSequence) HideBusy();
-        }
-    }
-
-    private void Reload()
-    {
-        if (_scriptPath != null) OpenScript(_scriptPath, _currentFrame);
+        else SetStatus("Script error – fix the script and save (auto-reload) or press F5");
     }
 
     private void WatchFile(string path)
     {
-        if (_watcher != null && string.Equals(_watcher.Path, Path.GetDirectoryName(path), StringComparison.OrdinalIgnoreCase)
-            && _watcher.Filter == Path.GetFileName(path))
+        if (_watcher != null && string.Equals(Path.Combine(_watcher.Path, _watcher.Filter), path, StringComparison.OrdinalIgnoreCase))
             return;
         _watcher?.Dispose();
         _watcher = new FileSystemWatcher(Path.GetDirectoryName(path)!, Path.GetFileName(path))
         {
             NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
         };
-        FileSystemEventHandler h = (_, _) => Dispatcher.BeginInvoke(ScheduleAutoReload);
+        FileSystemEventHandler h = (_, _) => Dispatcher.BeginInvoke(ScheduleScriptReload);
         _watcher.Changed += h;
         _watcher.Created += h;
-        _watcher.Renamed += (_, _) => Dispatcher.BeginInvoke(ScheduleAutoReload);
+        _watcher.Renamed += (_, _) => Dispatcher.BeginInvoke(ScheduleScriptReload);
         _watcher.EnableRaisingEvents = true;
     }
 
-    private void ScheduleAutoReload()
+    private void ScheduleScriptReload()
     {
-        if (AutoReloadItem.IsChecked != true) return;
-        _reloadDebounce.Stop();
-        _reloadDebounce.Start();
+        if (AutoReloadItem.IsChecked != true || _mode != PreviewMode.Script) return;
+        _scriptReloadDebounce.Stop();
+        _scriptReloadDebounce.Start();
     }
 
-    // ---- Navigation ---------------------------------------------------------
-
-    private void Seek(int frame)
+    private void ReloadPreview()
     {
-        if (_info == null) return;
-        bool wasPlaying = _engine.IsPlaying;
-        if (wasPlaying) _engine.Stop();
-        _currentFrame = Math.Clamp(frame, 0, Math.Max(0, _info.FrameCount - 1));
-        _engine.RequestFrame(_currentFrame);
-        UpdateTransport();
-        if (wasPlaying) _engine.Play(_currentFrame);
-    }
-
-    private void Step(int delta) => Seek(_currentFrame + delta);
-
-    private int FramesForSeconds(double s) =>
-        _info == null ? 0 : Math.Max(1, (int)Math.Round(s * _info.Fps));
-
-    private void TogglePlay()
-    {
-        if (_info == null) return;
-        if (_engine.IsPlaying)
+        switch (_mode)
         {
-            _engine.Stop();
-            _engine.RequestFrame(_currentFrame);
-        }
-        else
-        {
-            if (_currentFrame >= _info.FrameCount - 1) _currentFrame = 0;
-            _engine.Volume = (float)VolumeSlider.Value;
-            _engine.Play(_currentFrame);
-        }
-        UpdateTransport();
-    }
-
-    // ---- Render loop ----------------------------------------------------------
-
-    private void OnRendering(object? sender, EventArgs e)
-    {
-        var fatal = _engine.TakeFatalError();
-        if (fatal != null)
-        {
-            StatusText.Text = fatal;
-            if (_engine.Info == null) ShowError(fatal);
-        }
-
-        var frame = _engine.TakeFrameToShow(out bool ended);
-        if (frame != null)
-        {
-            try { Present(frame); }
-            finally { _engine.Recycle(frame); }
-        }
-
-        if (ended)
-        {
-            _engine.Stop();
-            if (_info != null) _currentFrame = _info.FrameCount - 1;
-            UpdateTransport();
-        }
-
-        // Per-frame errors (e.g. a filter failing at a specific frame) while scrubbing.
-        if (!_engine.IsPlaying && _info != null)
-        {
-            var err = _engine.FrameError;
-            if (err != null) ShowError($"Error at frame {_currentFrame}:\n\n{err}");
-            else if (ErrorPanel.Visibility == Visibility.Visible && ErrorText.Text.StartsWith("Error at frame")) HideError();
-        }
-
-        if (_engine.IsPlaying != (PlayButton.Content as string == "⏸")) UpdateTransport();
-    }
-
-    private void Present(FrameBuffer frame)
-    {
-        if (_info == null) return;
-        if (_bitmap == null || _bitmap.PixelWidth != _info.Width || _bitmap.PixelHeight != _info.Height)
-        {
-            _bitmap = new WriteableBitmap(_info.Width, _info.Height, 96, 96, PixelFormats.Bgr32, null);
-            PreviewImage.Source = _bitmap;
-        }
-        _bitmap.WritePixels(new Int32Rect(0, 0, _info.Width, _info.Height), frame.Data, _info.FrameStride, 0);
-
-        if (_engine.IsPlaying)
-        {
-            _currentFrame = frame.Frame;
-            UpdateTransport();
+            case PreviewMode.Timeline: _openTimelineScript = null; RegenerateTimeline(); break;
+            case PreviewMode.Source when _sourceMedia != null: ShowSource(_sourceMedia, _sourceSegment, keepFrame: Preview.CurrentFrame); break;
+            case PreviewMode.Script when _scriptPath != null: OpenScript(_scriptPath, Preview.CurrentFrame); break;
         }
     }
 
-    // ---- UI state ---------------------------------------------------------------
+    // ---- Keyboard ------------------------------------------------------------------------------
 
-    private void UpdateTransport()
+    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        bool has = _info != null;
-        PlayButton.Content = _engine.IsPlaying ? "⏸" : "▶";
-        if (!has)
+        bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        switch (e.Key)
         {
-            FrameCountText.Text = "";
-            TimecodeText.Text = "";
-            if (!FrameBox.IsKeyboardFocused) FrameBox.Text = "";
-            return;
+            case Key.F2: ShowTimeline(); e.Handled = true; return;
+            case Key.F3: ShowSelectedSource(); e.Handled = true; return;
+            case Key.F4: CenterTabs.SelectedItem = ScriptTab; e.Handled = true; return;
+            case Key.F5: ReloadPreview(); e.Handled = true; return;
         }
-        _suppressTimelineEvent = true;
-        Timeline.Value = _currentFrame;
-        _suppressTimelineEvent = false;
-        if (!FrameBox.IsKeyboardFocused) FrameBox.Text = _currentFrame.ToString();
-        FrameCountText.Text = $"/ {_info!.FrameCount - 1}";
-        TimecodeText.Text = $"{FormatTime(_currentFrame)} / {FormatTime(_info.FrameCount)}";
-        StatusRight.Text = _info.HasAudio ? $"{_info.AudioRate} Hz, {_info.AudioChannels} ch" : "no audio";
+
+        // Let text fields keep their keys.
+        if (Keyboard.FocusedElement is TextBox || (Keyboard.FocusedElement is ComboBox { IsEditable: true })) return;
+
+        if (ctrl && e.Key == Key.Z) { Undo(); e.Handled = true; return; }
+        if (ctrl && e.Key == Key.Y) { Redo(); e.Handled = true; return; }
+
+        if (!ctrl)
+        {
+            switch (e.Key)
+            {
+                case Key.I when _mode == PreviewMode.Source: SetMarkIn(); e.Handled = true; return;
+                case Key.O when _mode == PreviewMode.Source: SetMarkOut(); e.Handled = true; return;
+                case Key.S when _mode == PreviewMode.Timeline: Split(); e.Handled = true; return;
+                case Key.Delete when Keyboard.FocusedElement is not ListBoxItem && Keyboard.FocusedElement != MediaList:
+                    DeleteSelectedSegment(); e.Handled = true; return;
+                case Key.Delete:
+                    RemoveSelectedMedia(); e.Handled = true; return;
+            }
+        }
+
+        if (Preview.HandleKey(e)) e.Handled = true;
     }
 
-    private string FormatTime(int frame)
-    {
-        if (_info == null || _info.FpsNumerator == 0) return "";
-        var t = TimeSpan.FromSeconds((double)frame * _info.FpsDenominator / _info.FpsNumerator);
-        return t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss\.fff") : t.ToString(@"mm\:ss\.fff");
-    }
+    // ---- Misc UI -----------------------------------------------------------------------------------
 
-    private void ShowError(string message)
-    {
-        ErrorText.Text = message;
-        ErrorPanel.Visibility = Visibility.Visible;
-    }
-
-    private void HideError() => ErrorPanel.Visibility = Visibility.Collapsed;
-
-    private void ShowBusy(string text)
-    {
-        BusyText.Text = text;
-        BusyPanel.Visibility = Visibility.Visible;
-    }
-
-    private void HideBusy() => BusyPanel.Visibility = Visibility.Collapsed;
+    private void SetStatus(string text) => StatusText.Text = text;
 
     private void RebuildRecentMenu()
     {
@@ -270,7 +274,7 @@ public partial class MainWindow : Window
         foreach (var path in _settings.RecentFiles)
         {
             var item = new MenuItem { Header = path.Replace("_", "__") };
-            item.Click += (_, _) => OpenScript(path);
+            item.Click += (_, _) => OpenAny(path);
             RecentMenu.Items.Add(item);
         }
         RecentMenu.IsEnabled = RecentMenu.Items.Count > 0;
@@ -279,131 +283,124 @@ public partial class MainWindow : Window
     private void SyncMatrixMenu()
     {
         foreach (MenuItem item in MatrixMenu.Items)
-            item.IsChecked = (string)item.Tag == _engine.Matrix.ToString();
+            item.IsChecked = (string)item.Tag == Preview.Matrix.ToString();
     }
 
-    // ---- Event handlers -----------------------------------------------------------
-
-    private void OnOpen(object sender, ExecutedRoutedEventArgs e)
+    private void SyncTimelineScroll()
     {
-        var dlg = new Microsoft.Win32.OpenFileDialog
-        {
-            Filter = "AviSynth scripts (*.avs;*.avsi)|*.avs;*.avsi|All files (*.*)|*.*",
-            InitialDirectory = _scriptPath != null ? Path.GetDirectoryName(_scriptPath) : null,
-        };
-        if (dlg.ShowDialog(this) == true) OpenScript(dlg.FileName);
+        double extent = Timeline.ExtentFrames, visible = Timeline.VisibleFrames;
+        TimelineScroll.Minimum = 0;
+        TimelineScroll.Maximum = Math.Max(0, extent - visible);
+        TimelineScroll.ViewportSize = visible;
+        TimelineScroll.LargeChange = visible * 0.9;
+        TimelineScroll.SmallChange = visible * 0.1;
+        TimelineScroll.Value = Timeline.ScrollFrames;
+        TimelineScroll.Visibility = extent - visible > 1 ? Visibility.Visible : Visibility.Hidden;
     }
 
-    private void OnReload(object sender, RoutedEventArgs e) => Reload();
-    private void OnExit(object sender, RoutedEventArgs e) => Close();
+    private void OnTimelineScroll(object sender, System.Windows.Controls.Primitives.ScrollEventArgs e) => Timeline.ScrollFrames = e.NewValue;
+    private void OnZoomTimelineFit(object sender, RoutedEventArgs e) => Timeline.FitAll();
 
     private void OnMatrix(object sender, RoutedEventArgs e)
     {
         if (sender is MenuItem { Tag: string tag } && Enum.TryParse<PreviewMatrix>(tag, out var m))
         {
-            _engine.Matrix = m;
+            Preview.Matrix = m;
             _settings.PreviewMatrix = tag;
             _settings.Save();
             SyncMatrixMenu();
-            Reload();
+            ReloadPreview();
         }
     }
 
-    private void OnZoomFit(object sender, RoutedEventArgs e)
+    private void OnZoomFit(object sender, RoutedEventArgs e) => Preview.ZoomFit = ZoomFitItem.IsChecked;
+    private void OnReload(object sender, RoutedEventArgs e) => ReloadPreview();
+    private void OnExit(object sender, RoutedEventArgs e) => Close();
+    private void OnShowTimeline(object sender, RoutedEventArgs e) => ShowTimeline();
+    private void OnShowSource(object sender, RoutedEventArgs e) => ShowSelectedSource();
+    private void OnShowScriptTab(object sender, RoutedEventArgs e) => CenterTabs.SelectedItem = ScriptTab;
+
+    private bool _syncingModeButtons;
+
+    private void OnModeChecked(object sender, RoutedEventArgs e)
     {
-        bool fit = ZoomFitItem.IsChecked;
-        PreviewImage.Stretch = fit ? Stretch.Uniform : Stretch.None;
-        var vis = fit ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
-        PreviewScroller.HorizontalScrollBarVisibility = vis;
-        PreviewScroller.VerticalScrollBarVisibility = vis;
+        if (_syncingModeButtons) return;
+        if (sender == ModeTimeline) ShowTimeline();
+        else if (sender == ModeSource) ShowSelectedSource();
+        else if (_scriptPath != null) OpenScript(_scriptPath, _modeFrames[PreviewMode.Script]);
+        else SetMode(_mode);
+    }
+
+    /// <summary>Clicking the active mode button keeps it active.</summary>
+    private void OnModeUnchecked(object sender, RoutedEventArgs e)
+    {
+        if (!_syncingModeButtons) SetMode(_mode);
+    }
+
+    private void OnOptions(object sender, RoutedEventArgs e)
+    {
+        if (new Dialogs.OptionsDialog(_settings) { Owner = this }.ShowDialog() == true)
+        {
+            _openTimelineScript = null;
+            RegenerateTimeline();
+        }
+    }
+
+    private void OnCopyScript(object sender, RoutedEventArgs e) => Clipboard.SetText(ScriptText.Text);
+
+    private void OnSaveScriptAs(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Filter = "AviSynth script (*.avs)|*.avs",
+            FileName = _projectPath != null ? Path.GetFileNameWithoutExtension(_projectPath) + ".avs" : "timeline.avs",
+        };
+        if (dlg.ShowDialog(this) == true) File.WriteAllText(dlg.FileName, ScriptText.Text);
     }
 
     private void OnShortcuts(object sender, RoutedEventArgs e) => MessageBox.Show(this,
         "Space\tPlay / pause\n" +
-        "Left / Right\tPrevious / next frame\n" +
-        "Shift+Left / Right\tBack / forward 1 second\n" +
-        "Ctrl+Left / Right\tBack / forward 10 seconds\n" +
+        "Left / Right\tPrevious / next frame (Shift: 1 s, Ctrl: 10 s)\n" +
         "Home / End\tFirst / last frame\n" +
-        "Ctrl+G\tGo to frame\n" +
-        "F5\tReload script\n" +
-        "Ctrl+O\tOpen script",
+        "Ctrl+G\tGo to frame\n\n" +
+        "F2 / F3\tTimeline / source preview\n" +
+        "F4\tGenerated script\n" +
+        "F5\tReload preview\n" +
+        "I / O\tSet in / out (source preview)\n" +
+        "S\tSplit segment at playhead\n" +
+        "Del\tDelete selected segment\n" +
+        "Ctrl+Z / Ctrl+Y\tUndo / redo\n\n" +
+        "Ctrl+N / O / S\tNew / open / save project\n" +
+        "Ctrl+I\tImport media\n\n" +
+        "Timeline: drag segment edges to trim, drag segments to reorder,\n" +
+        "double-click to edit in the source viewer, Ctrl+wheel to zoom.",
         "Keyboard shortcuts");
-
-    private void OnFirst(object sender, RoutedEventArgs e) => Seek(0);
-    private void OnLast(object sender, RoutedEventArgs e) => Seek(int.MaxValue);
-    private void OnPrev(object sender, RoutedEventArgs e) => Step(-1);
-    private void OnNext(object sender, RoutedEventArgs e) => Step(1);
-    private void OnPlayPause(object sender, RoutedEventArgs e) => TogglePlay();
-
-    private void OnTimelineChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (_suppressTimelineEvent) return;
-        Seek((int)Math.Round(e.NewValue));
-    }
-
-    private void OnVolumeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        _engine.Volume = (float)e.NewValue;
-        _settings.Volume = e.NewValue;
-    }
-
-    private void OnFrameBoxKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            if (int.TryParse(FrameBox.Text.Trim(), out int n)) Seek(n);
-            Keyboard.ClearFocus();
-            FocusManager.SetFocusedElement(this, this);
-            e.Handled = true;
-        }
-        else if (e.Key == Key.Escape)
-        {
-            Keyboard.ClearFocus();
-            UpdateTransport();
-            e.Handled = true;
-        }
-    }
-
-    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        if (FrameBox.IsKeyboardFocused) return;
-        bool shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
-        bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
-        switch (e.Key)
-        {
-            case Key.Space: TogglePlay(); break;
-            case Key.Left: Step(ctrl ? -FramesForSeconds(10) : shift ? -FramesForSeconds(1) : -1); break;
-            case Key.Right: Step(ctrl ? FramesForSeconds(10) : shift ? FramesForSeconds(1) : 1); break;
-            case Key.Home: Seek(0); break;
-            case Key.End: Seek(int.MaxValue); break;
-            case Key.F5: Reload(); break;
-            case Key.G when ctrl:
-                FrameBox.Focus();
-                FrameBox.SelectAll();
-                break;
-            default: return;
-        }
-        e.Handled = true;
-    }
 
     private void OnDragOver(object sender, DragEventArgs e)
     {
+        if (e.Handled) return;
         e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     private void OnDrop(object sender, DragEventArgs e)
     {
+        if (e.Handled) return;
         if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files)
-            OpenScript(files[0]);
+        {
+            var projectOrScript = files.FirstOrDefault(f => IsProjectOrScript(f));
+            if (projectOrScript != null) OpenAny(projectOrScript);
+            else ImportMedia(files);
+        }
     }
 
     private void OnClosed(object? sender, EventArgs e)
     {
-        CompositionTarget.Rendering -= OnRendering;
         _settings.AutoReload = AutoReloadItem.IsChecked;
         _settings.Save();
         _watcher?.Dispose();
-        _engine.Dispose();
+        Preview.Shutdown();
+        _measurer.Dispose();
+        try { Directory.Delete(_tempDir, true); } catch { /* ignore */ }
     }
 }

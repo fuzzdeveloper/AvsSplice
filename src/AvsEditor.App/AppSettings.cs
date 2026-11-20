@@ -11,6 +11,12 @@ internal sealed class AppSettings
     public double Volume { get; set; } = 1.0;
     public bool AutoReload { get; set; } = true;
 
+    /// <summary>Explicit tool paths; empty = auto-detect (see <see cref="Tools"/>).</summary>
+    public string FfprobePath { get; set; } = "";
+    public string FfmpegPath { get; set; } = "";
+    public string QaacPath { get; set; } = "";
+    public string Ffms2Path { get; set; } = "";
+
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AvsEditor", "settings.json");
 

@@ -1,41 +1,77 @@
 <Window x:Class="AvsEditor.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="AvsEditor" Height="760" Width="1200"
-        AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver"
-        Background="#FF1E1E1E">
+        xmlns:ctl="clr-namespace:AvsEditor.App.Controls"
+        Title="AvsEditor" Height="860" Width="1400"
+        AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver">
     <Window.Resources>
-        <Style TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#FFDDDDDD" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-        </Style>
-        <Style x:Key="TransportButton" TargetType="Button">
-            <Setter Property="MinWidth" Value="36" />
-            <Setter Property="Margin" Value="2,0" />
-            <Setter Property="Padding" Value="6,2" />
+        <RoutedUICommand x:Key="ImportCommand" Text="Import media" />
+        <Style x:Key="BarButton" TargetType="Button">
+            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="Padding" Value="8,2" />
             <Setter Property="Focusable" Value="False" />
+        </Style>
+        <Style x:Key="ModeButton" TargetType="ToggleButton">
+            <Setter Property="Margin" Value="0,0,2,0" />
+            <Setter Property="Padding" Value="10,2" />
+            <Setter Property="Focusable" Value="False" />
+        </Style>
+        <Style x:Key="InspectorLabel" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,3,8,3" />
+        </Style>
+        <Style x:Key="InspectorBox" TargetType="TextBox">
+            <Setter Property="Margin" Value="0,3" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
     </Window.Resources>
 
     <Window.InputBindings>
-        <KeyBinding Key="O" Modifiers="Control" Command="{x:Static ApplicationCommands.Open}" />
+        <KeyBinding Key="N" Modifiers="Control" Command="New" />
+        <KeyBinding Key="O" Modifiers="Control" Command="Open" />
+        <KeyBinding Key="S" Modifiers="Control" Command="Save" />
+        <KeyBinding Key="S" Modifiers="Control+Shift" Command="SaveAs" />
+        <KeyBinding Key="I" Modifiers="Control" Command="{StaticResource ImportCommand}" />
     </Window.InputBindings>
     <Window.CommandBindings>
-        <CommandBinding Command="{x:Static ApplicationCommands.Open}" Executed="OnOpen" />
+        <CommandBinding Command="New" Executed="OnNew" />
+        <CommandBinding Command="Open" Executed="OnOpen" />
+        <CommandBinding Command="Save" Executed="OnSave" />
+        <CommandBinding Command="SaveAs" Executed="OnSaveAs" />
+        <CommandBinding Command="{StaticResource ImportCommand}" Executed="OnImport" />
+        <CommandBinding Command="Undo" Executed="OnUndo" CanExecute="CanUndo" />
+        <CommandBinding Command="Redo" Executed="OnRedo" CanExecute="CanRedo" />
     </Window.CommandBindings>
 
     <DockPanel>
         <Menu DockPanel.Dock="Top">
             <MenuItem Header="_File">
-                <MenuItem Header="_Open script…" InputGestureText="Ctrl+O" Command="{x:Static ApplicationCommands.Open}" />
-                <MenuItem Header="_Reload" InputGestureText="F5" Click="OnReload" />
+                <MenuItem Header="_New project…" InputGestureText="Ctrl+N" Command="New" />
+                <MenuItem Header="_Open project or script…" InputGestureText="Ctrl+O" Command="Open" />
+                <MenuItem Header="_Save project" InputGestureText="Ctrl+S" Command="Save" />
+                <MenuItem Header="Save project _as…" InputGestureText="Ctrl+Shift+S" Command="SaveAs" />
                 <MenuItem x:Name="RecentMenu" Header="Recent" />
                 <Separator />
-                <MenuItem x:Name="AutoReloadItem" Header="_Auto-reload on save" IsCheckable="True" IsChecked="True" />
+                <MenuItem Header="_Import media…" InputGestureText="Ctrl+I" Command="{StaticResource ImportCommand}" />
+                <MenuItem Header="Project _settings…" Click="OnProjectSettings" />
+                <Separator />
+                <MenuItem x:Name="AutoReloadItem" Header="_Auto-reload opened scripts on save" IsCheckable="True" IsChecked="True" />
+                <MenuItem Header="_Options…" Click="OnOptions" />
                 <Separator />
                 <MenuItem Header="E_xit" Click="OnExit" />
             </MenuItem>
+            <MenuItem Header="_Edit">
+                <MenuItem x:Name="UndoItem" Header="_Undo" InputGestureText="Ctrl+Z" Command="Undo" />
+                <MenuItem x:Name="RedoItem" Header="_Redo" InputGestureText="Ctrl+Y" Command="Redo" />
+                <Separator />
+                <MenuItem Header="_Split at playhead" InputGestureText="S" Click="OnSplit" />
+                <MenuItem Header="_Delete segment" InputGestureText="Del" Click="OnDeleteSegment" />
+            </MenuItem>
             <MenuItem Header="_View">
+                <MenuItem Header="_Timeline" InputGestureText="F2" Click="OnShowTimeline" />
+                <MenuItem Header="_Source viewer" InputGestureText="F3" Click="OnShowSource" />
+                <MenuItem Header="Generated s_cript" InputGestureText="F4" Click="OnShowScriptTab" />
+                <Separator />
                 <MenuItem Header="Preview colour _matrix" x:Name="MatrixMenu">
                     <MenuItem Header="Auto (709 for HD, else 601)" Tag="Auto" IsCheckable="True" IsChecked="True" Click="OnMatrix" />
                     <MenuItem Header="Rec.601" Tag="Rec601" IsCheckable="True" Click="OnMatrix" />
@@ -43,7 +79,8 @@
                     <MenuItem Header="PC.601 (full range)" Tag="PcRec601" IsCheckable="True" Click="OnMatrix" />
                     <MenuItem Header="PC.709 (full range)" Tag="PcRec709" IsCheckable="True" Click="OnMatrix" />
                 </MenuItem>
-                <MenuItem x:Name="ZoomFitItem" Header="_Fit to window" IsCheckable="True" IsChecked="True" Click="OnZoomFit" />
+                <MenuItem x:Name="ZoomFitItem" Header="_Fit preview to window" IsCheckable="True" IsChecked="True" Click="OnZoomFit" />
+                <MenuItem Header="_Reload preview" InputGestureText="F5" Click="OnReload" />
             </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="_Keyboard shortcuts" Click="OnShortcuts" />
@@ -53,54 +90,187 @@
         <!-- Status bar -->
         <Border DockPanel.Dock="Bottom" Background="#FF2D2D30" Padding="8,3">
             <DockPanel>
-                <TextBlock x:Name="StatusRight" DockPanel.Dock="Right" />
-                <TextBlock x:Name="StatusText" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="StatusRight" DockPanel.Dock="Right" Foreground="#FFDDDDDD" />
+                <TextBlock x:Name="StatusText" Foreground="#FFDDDDDD" TextTrimming="CharacterEllipsis" />
             </DockPanel>
         </Border>
 
-        <!-- Transport -->
-        <Border DockPanel.Dock="Bottom" Background="#FF252526" Padding="8,6">
-            <DockPanel>
-                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                    <Button Style="{StaticResource TransportButton}" Content="⏮" ToolTip="First frame (Home)" Click="OnFirst" />
-                    <Button Style="{StaticResource TransportButton}" Content="◀|" ToolTip="Previous frame (Left)" Click="OnPrev" />
-                    <Button Style="{StaticResource TransportButton}" x:Name="PlayButton" Content="▶" ToolTip="Play/pause (Space)" Click="OnPlayPause" />
-                    <Button Style="{StaticResource TransportButton}" Content="|▶" ToolTip="Next frame (Right)" Click="OnNext" />
-                    <Button Style="{StaticResource TransportButton}" Content="⏭" ToolTip="Last frame (End)" Click="OnLast" />
-                    <TextBox x:Name="FrameBox" Width="70" Margin="8,0,2,0" VerticalContentAlignment="Center"
-                             ToolTip="Frame number (Enter to go, Ctrl+G to focus)" KeyDown="OnFrameBoxKeyDown" />
-                    <TextBlock x:Name="FrameCountText" Margin="2,0,10,0" />
-                    <TextBlock x:Name="TimecodeText" FontFamily="Consolas" Margin="0,0,10,0" />
-                </StackPanel>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <TextBlock Text="🔊" Margin="6,0,4,0" />
-                    <Slider x:Name="VolumeSlider" Width="90" Minimum="0" Maximum="1" Value="1" Focusable="False"
-                            ValueChanged="OnVolumeChanged" VerticalAlignment="Center" />
-                </StackPanel>
-                <Slider x:Name="Timeline" Minimum="0" Maximum="0" IsMoveToPointEnabled="True" Focusable="False"
-                        SmallChange="1" LargeChange="10" VerticalAlignment="Center" Margin="6,0"
-                        ValueChanged="OnTimelineChanged" />
-            </DockPanel>
-        </Border>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" MinHeight="200" />
+                <RowDefinition Height="5" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
 
-        <!-- Preview -->
-        <Grid x:Name="PreviewArea" Background="Black" ClipToBounds="True">
-            <ScrollViewer x:Name="PreviewScroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"
-                          Focusable="False">
-                <Image x:Name="PreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
-                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </ScrollViewer>
-            <TextBlock x:Name="Placeholder" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
-                       Foreground="#FF888888" FontSize="16"
-                       Text="Open an .avs script (Ctrl+O) or drop one here" />
-            <Border x:Name="ErrorPanel" Visibility="Collapsed" Background="#E0300000" BorderBrush="#FFFF5050" BorderThickness="1"
-                    Padding="14" Margin="30" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="900">
-                <TextBlock x:Name="ErrorText" Foreground="White" TextWrapping="Wrap" FontFamily="Consolas" />
-            </Border>
-            <Border x:Name="BusyPanel" Visibility="Collapsed" Background="#C0000000" Padding="14,8"
-                    HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,20,0,0" CornerRadius="4">
-                <TextBlock x:Name="BusyText" Text="Loading…" />
-            </Border>
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="260" MinWidth="150" />
+                    <ColumnDefinition Width="5" />
+                    <ColumnDefinition Width="*" MinWidth="300" />
+                    <ColumnDefinition Width="5" />
+                    <ColumnDefinition Width="290" MinWidth="200" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Media bin -->
+                <DockPanel Grid.Column="0" Margin="4">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                        <TextBlock Text="Media" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0,8,0" />
+                        <Button Style="{StaticResource BarButton}" Content="Import…" Command="{StaticResource ImportCommand}" ToolTip="Import video/image files (Ctrl+I), or drop files on the window" />
+                        <Button Style="{StaticResource BarButton}" x:Name="AddMediaButton" Content="Add to timeline" Click="OnAddSelectedMedia" ToolTip="Append the whole selected media (or insert after the selected segment)" />
+                    </DockPanel>
+                    <ListBox x:Name="MediaList" SelectionChanged="OnMediaSelectionChanged" MouseDoubleClick="OnMediaDoubleClick"
+                             PreviewMouseLeftButtonDown="OnMediaMouseDown" PreviewMouseMove="OnMediaMouseMove"
+                             HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Show in source viewer" Click="OnMediaShowSource" />
+                                <MenuItem Header="Add to timeline" Click="OnAddSelectedMedia" />
+                                <Separator />
+                                <MenuItem Header="Remove from project" Click="OnRemoveMedia" />
+                            </ContextMenu>
+                        </ListBox.ContextMenu>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="0,2" ToolTip="{Binding Path}">
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Details}" Foreground="Gray" FontSize="11" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Status}" Foreground="{Binding StatusBrush}" FontSize="11" TextWrapping="Wrap">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+
+                <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" />
+
+                <!-- Centre: preview / script -->
+                <TabControl x:Name="CenterTabs" Grid.Column="2" Margin="0,4,0,0" Padding="0">
+                    <TabItem Header="Preview" x:Name="PreviewTab">
+                        <DockPanel>
+                            <Border DockPanel.Dock="Top" Background="#FF252526" Padding="4">
+                                <StackPanel Orientation="Horizontal">
+                                    <ToggleButton x:Name="ModeTimeline" Style="{StaticResource ModeButton}" Content="Timeline" Checked="OnModeChecked" Unchecked="OnModeUnchecked" ToolTip="Preview the edited timeline (F2)" />
+                                    <ToggleButton x:Name="ModeSource" Style="{StaticResource ModeButton}" Content="Source" Checked="OnModeChecked" Unchecked="OnModeUnchecked" ToolTip="Preview the selected media to choose in/out points (F3)" />
+                                    <ToggleButton x:Name="ModeScript" Style="{StaticResource ModeButton}" Content="Script" Checked="OnModeChecked" Unchecked="OnModeUnchecked" ToolTip="Preview an .avs file opened with Ctrl+O (auto-reloads on save)" />
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="SourceBar" DockPanel.Dock="Bottom" Background="#FF303034" Padding="6,4" Visibility="Collapsed">
+                                        <WrapPanel>
+                                            <Button Style="{StaticResource BarButton}" x:Name="MarkInButton" Content="Set in [I]" Click="OnMarkIn" />
+                                            <Button Style="{StaticResource BarButton}" x:Name="MarkOutButton" Content="Set out [O]" Click="OnMarkOut" />
+                                            <TextBlock x:Name="MarkText" Foreground="#FFDDDDDD" VerticalAlignment="Center" Margin="6,0,12,0" FontFamily="Consolas" />
+                                            <Button Style="{StaticResource BarButton}" x:Name="SourceAddButton" Content="Add to timeline" Click="OnSourceAdd" ToolTip="Insert the in/out range after the selected segment (or at the end)" />
+                                            <Button Style="{StaticResource BarButton}" x:Name="UpdateSegmentButton" Content="Update segment" Click="OnSourceUpdate" ToolTip="Apply this in/out range to the segment being edited" />
+                                        </WrapPanel>
+                                    </Border>
+                            <ctl:PreviewPanel x:Name="Preview" />
+                        </DockPanel>
+                    </TabItem>
+                    <TabItem Header="Script" x:Name="ScriptTab">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="4">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource BarButton}" Content="Save as .avs…" Click="OnSaveScriptAs" />
+                                <Button DockPanel.Dock="Right" Style="{StaticResource BarButton}" Content="Copy" Click="OnCopyScript" />
+                                <TextBlock Text="Generated from the timeline (read-only). Saving the project also writes it next to the .avsproj."
+                                           VerticalAlignment="Center" Foreground="Gray" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                            <TextBlock x:Name="ScriptProblems" DockPanel.Dock="Top" Margin="4,0,4,4" TextWrapping="Wrap" Foreground="DarkOrange" />
+                            <TextBox x:Name="ScriptText" IsReadOnly="True" FontFamily="Consolas" FontSize="12.5"
+                                     HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
+                        </DockPanel>
+                    </TabItem>
+                </TabControl>
+
+                <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch" />
+
+                <!-- Inspector -->
+                <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto" Margin="4">
+                    <StackPanel>
+                        <GroupBox x:Name="SegmentGroup" Header="Segment" Padding="6" Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                                    <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Style="{StaticResource InspectorLabel}" Text="Media" />
+                                <TextBlock Grid.Row="0" Grid.Column="1" x:Name="SegMedia" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Row="1" Style="{StaticResource InspectorLabel}" Text="In frame" />
+                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="SegIn" Style="{StaticResource InspectorBox}" />
+                                <TextBlock Grid.Row="2" Style="{StaticResource InspectorLabel}" Text="Out frame" />
+                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="SegOut" Style="{StaticResource InspectorBox}" />
+                                <TextBlock Grid.Row="3" Style="{StaticResource InspectorLabel}" Text="Length" />
+                                <TextBlock Grid.Row="3" Grid.Column="1" x:Name="SegLength" VerticalAlignment="Center" />
+                                <TextBlock Grid.Row="4" Style="{StaticResource InspectorLabel}" Text="Shape" />
+                                <ComboBox Grid.Row="4" Grid.Column="1" x:Name="SegFit" Margin="0,3" SelectionChanged="OnSegFitChanged">
+                                    <ComboBoxItem Content="Project default" Tag="" />
+                                    <ComboBoxItem Content="Fit (black bars)" Tag="Fit" />
+                                    <ComboBoxItem Content="Fill (crop)" Tag="Fill" />
+                                    <ComboBoxItem Content="Stretch" Tag="Stretch" />
+                                </ComboBox>
+                                <TextBlock Grid.Row="5" Style="{StaticResource InspectorLabel}" Text="Label" />
+                                <TextBox Grid.Row="5" Grid.Column="1" x:Name="SegLabel" Style="{StaticResource InspectorBox}" />
+                                <TextBlock Grid.Row="6" Grid.ColumnSpan="2" Text="Transition to next segment" FontWeight="SemiBold" Margin="0,8,0,2" />
+                                <TextBlock Grid.Row="7" Style="{StaticResource InspectorLabel}" Text="Type" />
+                                <ComboBox Grid.Row="7" Grid.Column="1" x:Name="TransKind" Margin="0,3" SelectionChanged="OnTransKindChanged">
+                                    <ComboBoxItem Content="Cut" Tag="Cut" />
+                                    <ComboBoxItem Content="Dissolve (overlap)" Tag="Dissolve" />
+                                    <ComboBoxItem Content="Fade through colour" Tag="FadeThroughColor" />
+                                </ComboBox>
+                                <TextBlock Grid.Row="8" Style="{StaticResource InspectorLabel}" Text="Frames" />
+                                <TextBox Grid.Row="8" Grid.Column="1" x:Name="TransFrames" Style="{StaticResource InspectorBox}" />
+                                <TextBlock Grid.Row="9" Style="{StaticResource InspectorLabel}" Text="Colour" />
+                                <TextBox Grid.Row="9" Grid.Column="1" x:Name="TransColor" Style="{StaticResource InspectorBox}" ToolTip="Hex colour, e.g. 000000 (black) or FFFFFF (white)" />
+                                <StackPanel Grid.Row="10" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button Style="{StaticResource BarButton}" x:Name="EditInSourceButton" Content="Edit in source viewer" Click="OnEditSegmentInSource" />
+                                    <Button Style="{StaticResource BarButton}" Content="Delete" Click="OnDeleteSegment" />
+                                </StackPanel>
+                            </Grid>
+                        </GroupBox>
+
+                        <GroupBox Header="Project" Padding="6" Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.ColumnSpan="2" x:Name="ProjectFormatText" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                <Button Grid.Row="1" Grid.ColumnSpan="2" HorizontalAlignment="Left" x:Name="ProjectSettingsButton" Style="{StaticResource BarButton}" Content="Settings…" Click="OnProjectSettings" />
+                                <TextBlock Grid.Row="2" Style="{StaticResource InspectorLabel}" Text="Fade in (frames)" />
+                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="FadeInBox" Style="{StaticResource InspectorBox}" ToolTip="Fade in from the fade colour at the start" />
+                                <TextBlock Grid.Row="3" Style="{StaticResource InspectorLabel}" Text="Fade out (frames)" />
+                                <TextBox Grid.Row="3" Grid.Column="1" x:Name="FadeOutBox" Style="{StaticResource InspectorBox}" ToolTip="Fade out to the fade colour at the end" />
+                                <TextBlock Grid.Row="4" Style="{StaticResource InspectorLabel}" Text="Fade colour" />
+                                <TextBox Grid.Row="4" Grid.Column="1" x:Name="FadeColorBox" Style="{StaticResource InspectorBox}" ToolTip="Hex colour, e.g. 000000" />
+                            </Grid>
+                        </GroupBox>
+
+                        <GroupBox x:Name="MediaGroup" Header="Media info" Padding="6">
+                            <TextBlock x:Name="MediaInfoText" TextWrapping="Wrap" />
+                        </GroupBox>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+
+            <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" ResizeDirection="Rows" />
+
+            <!-- Timeline -->
+            <DockPanel Grid.Row="2" Background="#FF252526">
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4">
+                    <Button Style="{StaticResource BarButton}" x:Name="SplitButton" Content="Split [S]" Click="OnSplit" ToolTip="Split the segment under the playhead" />
+                    <Button Style="{StaticResource BarButton}" x:Name="DeleteButton" Content="Delete [Del]" Click="OnDeleteSegment" />
+                    <Button Style="{StaticResource BarButton}" Content="Zoom to fit" Click="OnZoomTimelineFit" ToolTip="Ctrl+wheel zooms, wheel scrolls" />
+                    <TextBlock x:Name="TimelineInfo" Foreground="#FFAAAAAA" VerticalAlignment="Center" Margin="10,0" />
+                </StackPanel>
+                <ScrollBar x:Name="TimelineScroll" DockPanel.Dock="Bottom" Orientation="Horizontal" Scroll="OnTimelineScroll" />
+                <ctl:TimelineView x:Name="Timeline" />
+            </DockPanel>
         </Grid>
     </DockPanel>
 </Window>

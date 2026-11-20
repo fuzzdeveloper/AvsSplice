@@ -1,0 +1,174 @@
+using AvsEditor.Core.Model;
+
+namespace AvsEditor.Core;
+
+/// <summary>Editing operations on a project's main track. All frame values are project frames.</summary>
+public static class Edits
+{
+    /// <summary>Index of the segment under a timeline frame (the later one inside a dissolve), or -1.</summary>
+    public static int HitTest(Project p, int frame)
+    {
+        var (starts, _) = p.Timeline.LayoutMain();
+        for (int i = starts.Length - 1; i >= 0; i--)
+            if (frame >= starts[i] && frame < starts[i] + p.Timeline.Main[i].Length) return i;
+        return -1;
+    }
+
+    /// <summary>
+    /// Adds a segment using frames [in, out] of the media. Out is clamped to the media's length.
+    /// Inserts at <paramref name="index"/> (or appends when -1). Returns the new segment.
+    /// </summary>
+    public static Segment AddSegment(Project p, MediaItem media, int @in = 0, int? @out = null, int index = -1)
+    {
+        int total = media.FramesAt(p.Settings.Fps) ?? p.Settings.DefaultImageFrames;
+        int o = Math.Clamp(@out ?? total - 1, 0, media.Kind == MediaKind.Image ? int.MaxValue : Math.Max(0, total - 1));
+        int i = Math.Clamp(@in, 0, o);
+        var seg = new Segment { Id = p.NewId("s"), MediaId = media.Id, In = i, Out = o };
+        if (index < 0 || index > p.Timeline.Main.Count) p.Timeline.Main.Add(seg);
+        else p.Timeline.Main.Insert(index, seg);
+        return seg;
+    }
+
+    public static bool CanSplitAt(Project p, int frame)
+    {
+        int idx = HitTest(p, frame);
+        if (idx < 0) return false;
+        int k = frame - p.Timeline.LayoutMain().Starts[idx];
+        return k > 0 && k < p.Timeline.Main[idx].Length;
+    }
+
+    /// <summary>Splits the segment under a timeline frame so that frame starts the second half. Returns the new (second) segment or null.</summary>
+    public static Segment? SplitAt(Project p, int frame)
+    {
+        int idx = HitTest(p, frame);
+        if (idx < 0) return null;
+        var (starts, _) = p.Timeline.LayoutMain();
+        var a = p.Timeline.Main[idx];
+        int k = frame - starts[idx];
+        if (k <= 0 || k >= a.Length) return null;
+        var b = new Segment
+        {
+            Id = p.NewId("s"), MediaId = a.MediaId, In = a.In + k, Out = a.Out, Fit = a.Fit, Label = a.Label,
+            TransitionOut = a.TransitionOut,
+        };
+        a.Out = a.In + k - 1;
+        a.TransitionOut = null;
+        p.Timeline.Main.Insert(idx + 1, b);
+        return b;
+    }
+
+    public static void Move(Project p, int from, int to)
+    {
+        var main = p.Timeline.Main;
+        if (from < 0 || from >= main.Count) return;
+        to = Math.Clamp(to, 0, main.Count - 1);
+        if (from == to) return;
+        var s = main[from];
+        main.RemoveAt(from);
+        main.Insert(to, s);
+    }
+
+    /// <summary>Removes a media item and every segment using it.</summary>
+    public static void RemoveMedia(Project p, MediaItem m)
+    {
+        p.Timeline.Main.RemoveAll(s => s.MediaId == m.Id);
+        p.Media.Remove(m);
+    }
+
+    /// <summary>
+    /// Replaces the project settings. If the frame rate changes, every frame count in the
+    /// project (segment ranges, transitions, fades) is rescaled to keep the same times.
+    /// </summary>
+    public static void ApplySettings(Project p, ProjectSettings s)
+    {
+        var old = p.Settings.Fps;
+        p.Settings = s;
+        if (old == s.Fps || !old.IsValid || !s.Fps.IsValid) return;
+
+        double ratio = s.Fps.Value / old.Value;
+        int Scale(int f) => (int)Math.Round(f * ratio);
+        foreach (var seg in p.Timeline.Main)
+        {
+            int len = Math.Max(1, Scale(seg.Length));
+            seg.In = Scale(seg.In);
+            seg.Out = seg.In + len - 1;
+            if (seg.TransitionOut != null) seg.TransitionOut.Frames = Scale(seg.TransitionOut.Frames);
+            if (p.FindMedia(seg.MediaId) is { } m && m.FramesAt(s.Fps) is int total && m.IsMeasured(s.Fps))
+                seg.Out = Math.Min(seg.Out, Math.Max(seg.In, total - 1));
+        }
+        p.Timeline.FadeInFrames = Scale(p.Timeline.FadeInFrames);
+        p.Timeline.FadeOutFrames = Scale(p.Timeline.FadeOutFrames);
+    }
+
+    /// <summary>Settings matching a clip's size/rate (for "match first clip").</summary>
+    public static ProjectSettings MatchMedia(ProjectSettings current, MediaInfo info)
+    {
+        var s = current.Clone();
+        if (info.Width > 0 && info.Height > 0)
+        {
+            s.Width = info.Width / 2 * 2;
+            s.Height = info.Height / 2 * 2;
+        }
+        if (info.Fps.IsValid && !info.IsVariableFrameRate) s.Fps = info.Fps;
+        if (info.HasAudio)
+        {
+            if (info.AudioRate is 44100 or 48000) s.AudioRate = info.AudioRate;
+            if (info.AudioChannels is 1 or 2) s.AudioChannels = info.AudioChannels;
+        }
+        return s;
+    }
+}
+
+/// <summary>Snapshot-based undo/redo (projects are small, so whole-project JSON snapshots are cheap and robust).</summary>
+public sealed class UndoHistory
+{
+    private readonly List<(string Label, string Json)> _undo = [];
+    private readonly List<(string Label, string Json)> _redo = [];
+    private string? _coalesceKey;
+    private DateTime _coalesceTime;
+
+    public int Limit { get; set; } = 200;
+    public bool CanUndo => _undo.Count > 0;
+    public bool CanRedo => _redo.Count > 0;
+    public string? UndoLabel => _undo.Count > 0 ? _undo[^1].Label : null;
+    public string? RedoLabel => _redo.Count > 0 ? _redo[^1].Label : null;
+
+    /// <summary>
+    /// Records the state *before* an edit. Repeated checkpoints with the same non-null
+    /// <paramref name="coalesceKey"/> within 1.5 s merge into one undo step (e.g. typing in a box).
+    /// </summary>
+    public void Checkpoint(Project before, string label, string? coalesceKey = null)
+    {
+        var now = DateTime.UtcNow;
+        if (coalesceKey != null && coalesceKey == _coalesceKey && now - _coalesceTime < TimeSpan.FromSeconds(1.5) && _undo.Count > 0)
+        {
+            _coalesceTime = now;
+            return;
+        }
+        _coalesceKey = coalesceKey;
+        _coalesceTime = now;
+        _undo.Add((label, ProjectFile.Serialize(before)));
+        if (_undo.Count > Limit) _undo.RemoveAt(0);
+        _redo.Clear();
+    }
+
+    public Project? Undo(Project current) => Swap(_undo, _redo, current);
+    public Project? Redo(Project current) => Swap(_redo, _undo, current);
+
+    public void Clear()
+    {
+        _undo.Clear();
+        _redo.Clear();
+        _coalesceKey = null;
+    }
+
+    private Project? Swap(List<(string Label, string Json)> from, List<(string Label, string Json)> to, Project current)
+    {
+        if (from.Count == 0) return null;
+        var (label, json) = from[^1];
+        from.RemoveAt(from.Count - 1);
+        to.Add((label, ProjectFile.Serialize(current)));
+        _coalesceKey = null;
+        return ProjectFile.Deserialize(json);
+    }
+}

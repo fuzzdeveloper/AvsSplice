@@ -115,8 +115,8 @@ public sealed class ScriptGenerator
             segVars.Add(sv);
 
             string label = seg.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
-            if (media.Kind == MediaKind.Video && media.Info is { } info && seg.Out >= info.FramesAt(_s.Fps) + 1)
-                _warnings.Add($"Segment {i + 1} ({media.FileName}) ends at frame {seg.Out}, past the end of the media (~{info.FramesAt(_s.Fps)} frames).");
+            if (media.FramesAt(_s.Fps) is int total && seg.Out >= total)
+                _warnings.Add($"Segment {i + 1} ({media.FileName}) ends at frame {seg.Out}, past the end of the media ({(media.IsMeasured(_s.Fps) ? "" : "~")}{total} frames).");
             Line($"{sv} = {mv}.Trim({seg.In}, length={seg.Length})  # seg {i + 1}{label}: {Comment(media.FileName)} [{seg.In}..{seg.Out}]");
         }
         Line();
@@ -190,7 +190,7 @@ public sealed class ScriptGenerator
         EmitMedia("m", media, fit ?? _s.Fit, frames);
         Line();
         Line("return m");
-        return Result(media.Kind == MediaKind.Image ? frames : media.Info?.FramesAt(_s.Fps) ?? 0);
+        return Result(media.FramesAt(_s.Fps) ?? frames);
     }
 
     // ---- Pieces ------------------------------------------------------------------------

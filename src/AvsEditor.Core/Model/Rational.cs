@@ -87,6 +87,7 @@ internal sealed class RationalJsonConverter : JsonConverter<Rational>
         string? s = reader.TokenType == JsonTokenType.Number
             ? reader.GetDouble().ToString(CultureInfo.InvariantCulture)
             : reader.GetString();
+        if (s is null or "" or "0/0") return default; // unknown (images, VFR)
         return Rational.TryParse(s, out var r) ? r : throw new JsonException($"Invalid frame rate '{s}'.");
     }
 

@@ -245,3 +245,84 @@ public class ScriptGeneratorTests
         Assert.Contains(g.Warnings, w => w.Contains("shortened"));
     }
 }
+
+public class EditsTests
+{
+    private static (Project P, MediaItem M) Setup()
+    {
+        var p = new Project();
+        var m = new MediaItem { Id = "m1", Path = @"D:\a.mp4", Kind = MediaKind.Video,
+            Info = new MediaInfo { HasVideo = true, DurationSeconds = 10 }, FrameCount = 300, FrameCountFps = Rational.Fps30 };
+        p.Media.Add(m);
+        return (p, m);
+    }
+
+    [Fact]
+    public void AddSegment_ClampsToMeasuredLength()
+    {
+        var (p, m) = Setup();
+        var s = Edits.AddSegment(p, m, 10, 1000);
+        Assert.Equal((10, 299), (s.In, s.Out));
+        var all = Edits.AddSegment(p, m, index: 0);
+        Assert.Equal((0, 299), (all.In, all.Out));
+        Assert.Same(all, p.Timeline.Main[0]);
+        Assert.NotEqual(s.Id, all.Id);
+    }
+
+    [Fact]
+    public void Split_KeepsTimelineLengthAndMovesTransition()
+    {
+        var (p, m) = Setup();
+        var a = Edits.AddSegment(p, m, 0, 99);
+        a.TransitionOut = new Transition { Kind = TransitionKind.Dissolve, Frames = 10 };
+        Edits.AddSegment(p, m, 200, 249);
+        int before = p.Timeline.LayoutMain().Length;
+
+        var b = Edits.SplitAt(p, 40)!;
+        Assert.Equal((0, 39), (a.In, a.Out));
+        Assert.Equal((40, 99), (b.In, b.Out));
+        Assert.Null(a.TransitionOut);
+        Assert.Equal(TransitionKind.Dissolve, b.TransitionOut!.Kind);
+        Assert.Equal(before, p.Timeline.LayoutMain().Length);
+        Assert.Null(Edits.SplitAt(p, 40)); // already a boundary
+        Assert.Equal(2, Edits.HitTest(p, 95)); // inside the dissolve: the later segment wins
+    }
+
+    [Fact]
+    public void ChangingFps_RescalesFrames()
+    {
+        var (p, m) = Setup();
+        var s = Edits.AddSegment(p, m, 30, 89);
+        s.TransitionOut = new Transition { Kind = TransitionKind.Dissolve, Frames = 15 };
+        p.Timeline.FadeInFrames = 30;
+        var ns = p.Settings.Clone();
+        ns.Fps = new Rational(60, 1);
+        Edits.ApplySettings(p, ns);
+        Assert.Equal((60, 179), (s.In, s.Out));
+        Assert.Equal(30, s.TransitionOut.Frames);
+        Assert.Equal(60, p.Timeline.FadeInFrames);
+    }
+
+    [Fact]
+    public void UndoRedo_RestoresSnapshots()
+    {
+        var (p, m) = Setup();
+        var h = new UndoHistory();
+        h.Checkpoint(p, "add");
+        Edits.AddSegment(p, m);
+        h.Checkpoint(p, "label", "k");
+        p.Timeline.Main[0].Label = "x";
+        h.Checkpoint(p, "label", "k"); // coalesced
+        p.Timeline.Main[0].Label = "xy";
+
+        var u1 = h.Undo(p)!;
+        Assert.Null(u1.Timeline.Main[0].Label);
+        var u2 = h.Undo(u1)!;
+        Assert.Empty(u2.Timeline.Main);
+        Assert.False(h.CanUndo);
+        var r = h.Redo(u2)!;
+        Assert.Single(r.Timeline.Main);
+        Assert.Equal(300, r.Media[0].FrameCount);
+    }
+}
+
