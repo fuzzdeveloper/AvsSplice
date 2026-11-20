@@ -1,0 +1,407 @@
+using System.Text;
+using AvsEditor.Core.Model;
+using static AvsEditor.Core.Generation.AvsSyntax;
+
+namespace AvsEditor.Core.Generation;
+
+public sealed class GeneratorOptions
+{
+    /// <summary>Full path to ffms2.dll (emitted as LoadPlugin when video media is used).</summary>
+    public string? Ffms2Path { get; set; }
+    /// <summary>Path of the project, for the header comment.</summary>
+    public string? ProjectPath { get; set; }
+}
+
+public sealed class GeneratedScript
+{
+    public string Text { get; init; } = "";
+    /// <summary>Problems that make the script unusable (it still renders a placeholder).</summary>
+    public IReadOnlyList<string> Errors { get; init; } = [];
+    /// <summary>Things that work but may not be what the user wants.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+    /// <summary>Total length of the timeline in frames.</summary>
+    public int FrameCount { get; init; }
+}
+
+/// <summary>
+/// Turns a <see cref="Project"/> into a readable AviSynth script.
+/// Main-track media are normalized to the project format (size, fps, pixel type,
+/// audio rate/channels; silence added if missing) so that ++ and Dissolve are safe.
+/// </summary>
+public sealed class ScriptGenerator
+{
+    private readonly Project _project;
+    private readonly ProjectSettings _s;
+    private readonly GeneratorOptions _options;
+    private readonly List<string> _errors = [];
+    private readonly List<string> _warnings = [];
+    private readonly StringBuilder _sb = new();
+
+    private ScriptGenerator(Project project, GeneratorOptions options)
+    {
+        _project = project;
+        _s = project.Settings;
+        _options = options;
+    }
+
+    public static GeneratedScript Generate(Project project, GeneratorOptions? options = null) =>
+        new ScriptGenerator(project, options ?? new()).GenerateTimeline();
+
+    /// <summary>
+    /// Script that shows one media item normalized exactly as the main track would use it
+    /// (full length). Used by the source viewer to pick in/out points.
+    /// </summary>
+    public static GeneratedScript GenerateMediaPreview(Project project, MediaItem media, FitMode? fit = null, GeneratorOptions? options = null) =>
+        new ScriptGenerator(project, options ?? new()).GenerateSingleMedia(media, fit);
+
+    // ---- Timeline --------------------------------------------------------------------
+
+    private GeneratedScript GenerateTimeline()
+    {
+        var main = _project.Timeline.Main;
+        Header();
+
+        // Each (media, fit) pair is loaded once and shared by all segments that use it.
+        var sources = new List<(string Var, MediaItem Media, FitMode Fit, int Frames)>();
+        var segVars = new List<string>();
+        var validSegments = new List<Segment>();
+        foreach (var seg in main)
+        {
+            var media = _project.FindMedia(seg.MediaId);
+            if (media == null) { _errors.Add($"Segment {seg.Id} refers to missing media '{seg.MediaId}'."); continue; }
+            if (media.Kind == MediaKind.Audio) { _errors.Add($"{media.FileName} is audio-only and can't be on the main track."); continue; }
+            if (seg.In < 0 || seg.Out < seg.In) { _errors.Add($"Segment {seg.Id} ({media.FileName}) has an invalid range {seg.In}..{seg.Out}."); continue; }
+            validSegments.Add(seg);
+
+            var fit = seg.Fit ?? _s.Fit;
+            int idx = sources.FindIndex(x => x.Media == media && x.Fit == fit);
+            if (idx < 0)
+            {
+                string v = sources.Any(x => x.Media == media) ? $"{SafeId(media.Id)}_{fit.ToString().ToLowerInvariant()}" : SafeId(media.Id);
+                sources.Add((v, media, fit, seg.Out + 1));
+            }
+            else if (sources[idx].Frames < seg.Out + 1)
+            {
+                sources[idx] = sources[idx] with { Frames = seg.Out + 1 };
+            }
+        }
+
+        if (sources.Count > 0) LoadPlugins(sources.Select(x => x.Media));
+
+        if (sources.Count > 0)
+        {
+            Line("# ---- media (normalized to project format) ----");
+            foreach (var src in sources)
+            {
+                EmitMedia(src.Var, src.Media, src.Fit, src.Frames);
+                Line();
+            }
+        }
+
+        if (validSegments.Count == 0)
+        {
+            EmitEmpty();
+            return Result(0);
+        }
+
+        Line("# ---- main track ----");
+        for (int i = 0; i < validSegments.Count; i++)
+        {
+            var seg = validSegments[i];
+            var media = _project.FindMedia(seg.MediaId)!;
+            var fit = seg.Fit ?? _s.Fit;
+            string mv = sources.First(x => x.Media == media && x.Fit == fit).Var;
+            string sv = "s" + (i + 1);
+            segVars.Add(sv);
+
+            string label = seg.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
+            if (media.Kind == MediaKind.Video && media.Info is { } info && seg.Out >= info.FramesAt(_s.Fps) + 1)
+                _warnings.Add($"Segment {i + 1} ({media.FileName}) ends at frame {seg.Out}, past the end of the media (~{info.FramesAt(_s.Fps)} frames).");
+            Line($"{sv} = {mv}.Trim({seg.In}, length={seg.Length})  # seg {i + 1}{label}: {Comment(media.FileName)} [{seg.In}..{seg.Out}]");
+        }
+        Line();
+
+        // Join with transitions.
+        int length = validSegments[0].Length;
+        Line("last = s1");
+        for (int i = 1; i < validSegments.Count; i++)
+        {
+            var prev = validSegments[i - 1];
+            var cur = validSegments[i];
+            var t = prev.TransitionOut;
+            string sv = segVars[i];
+            switch (t?.Kind ?? TransitionKind.Cut)
+            {
+                case TransitionKind.Dissolve when t!.Frames > 0:
+                {
+                    int n = t.Frames;
+                    int max = Math.Min(prev.Length, cur.Length);
+                    if (n > max)
+                    {
+                        _warnings.Add($"Dissolve between segments {i} and {i + 1} shortened from {n} to {max} frames (segments too short).");
+                        n = max;
+                    }
+                    Line($"last = Dissolve(last, {sv}, {n})");
+                    length += cur.Length - n;
+                    break;
+                }
+                case TransitionKind.FadeThroughColor when t!.Frames > 0:
+                {
+                    int nOut = Math.Min(t.Frames, prev.Length);
+                    int nIn = Math.Min(t.Frames, cur.Length);
+                    if (nOut < t.Frames || nIn < t.Frames)
+                        _warnings.Add($"Fade between segments {i} and {i + 1} shortened (segments too short).");
+                    Line($"last = last.FadeOut0({nOut}, color={Color(t.Color)}) ++ {sv}.FadeIn0({nIn}, color={Color(t.Color)})");
+                    length += cur.Length;
+                    break;
+                }
+                default:
+                    Line($"last = last ++ {sv}");
+                    length += cur.Length;
+                    break;
+            }
+        }
+
+        var tl = _project.Timeline;
+        if (tl.FadeInFrames > 0 || tl.FadeOutFrames > 0)
+        {
+            Line();
+            Line("# ---- global fades ----");
+            if (tl.FadeInFrames > 0) Line($"FadeIn0({Math.Min(tl.FadeInFrames, length)}, color={Color(tl.FadeColor)})");
+            if (tl.FadeOutFrames > 0) Line($"FadeOut0({Math.Min(tl.FadeOutFrames, length)}, color={Color(tl.FadeColor)})");
+        }
+
+        Line();
+        Line("return last");
+        return Result(length);
+    }
+
+    private GeneratedScript GenerateSingleMedia(MediaItem media, FitMode? fit)
+    {
+        Header();
+        if (media.Kind == MediaKind.Audio)
+        {
+            _errors.Add("Audio-only media has no picture to preview.");
+            EmitEmpty();
+            return Result(0);
+        }
+        LoadPlugins([media]);
+        int frames = media.Kind == MediaKind.Image ? _s.DefaultImageFrames : 0;
+        EmitMedia("m", media, fit ?? _s.Fit, frames);
+        Line();
+        Line("return m");
+        return Result(media.Kind == MediaKind.Image ? frames : media.Info?.FramesAt(_s.Fps) ?? 0);
+    }
+
+    // ---- Pieces ------------------------------------------------------------------------
+
+    private void Header()
+    {
+        Line("# Generated by AvsEditor – changes here are overwritten when the project is saved.");
+        if (_options.ProjectPath != null) Line($"# Project: {Comment(_options.ProjectPath)}");
+        Line($"# Format: {_s.Width}x{_s.Height} {_s.PixelType} @ {_s.Fps} fps, {_s.AudioRate} Hz {_s.AudioChannels}ch");
+        Line();
+    }
+
+    private void LoadPlugins(IEnumerable<MediaItem> media)
+    {
+        if (!media.Any(m => m.Kind == MediaKind.Video)) return;
+        if (string.IsNullOrEmpty(_options.Ffms2Path))
+        {
+            Line("# ffms2.dll path not configured – relying on plugin autoload");
+        }
+        else
+        {
+            Line($"LoadPlugin({Quote(_options.Ffms2Path)})");
+        }
+        Line();
+    }
+
+    private void EmitEmpty()
+    {
+        int len = Math.Max(1, _s.Fps.FramesFor(1));
+        Line("# (timeline is empty)");
+        Line($"BlankClip(length={len}, width={_s.Width}, height={_s.Height}, fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, " +
+             $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\")");
+        Line("return last");
+    }
+
+    /// <summary>
+    /// Emits <c>v = …</c> lines that load a media item and normalize it to the project format.
+    /// <paramref name="frames"/> is the length needed (only used for still images).
+    /// </summary>
+    private void EmitMedia(string v, MediaItem media, FitMode fit, int frames)
+    {
+        var info = media.Info;
+        string path = Quote(media.Path);
+        Line($"# {v}: {Comment(media.FileName)}{(info != null ? $" ({Comment(info.ToString())})" : "")}");
+        if (info == null)
+            _warnings.Add($"{media.FileName} has not been probed; assuming it matches the project format.");
+
+        bool isRgb;
+        switch (media.Kind)
+        {
+            case MediaKind.Image:
+                frames = Math.Max(1, frames);
+                Line($"{v} = ImageSource({path}, end={frames - 1}, pixel_type=\"RGB32\").AssumeFPS({_s.Fps.Num}, {_s.Fps.Den})");
+                isRgb = true;
+                break;
+
+            default:
+                if (info?.IsVariableFrameRate == true)
+                    Line("# variable frame rate source: FFMS2 converts to constant rate by timestamp");
+                else if (info != null && info.Fps.IsValid && info.Fps != _s.Fps)
+                    Line($"# {info.Fps.Value:0.###} fps -> {_s.Fps.Value:0.###} fps (frames duplicated/dropped by timestamp)");
+                Line($"{v} = FFVideoSource({path}, fpsnum={_s.Fps.Num}, fpsden={_s.Fps.Den})");
+                isRgb = info?.PixelFormat is { } pf && IsRgbFormat(pf);
+                if (info is { BitDepth: > 8 }) Line($"{v} = {v}.ConvertBits(8)");
+                if (info is { IsFullRange: true } && !isRgb)
+                    Line($"{v} = {v}.ColorYUV(levels=\"PC->TV\")  # full-range source");
+                break;
+        }
+
+        EmitFit(v, info, fit);
+        EmitPixelType(v, media, info, isRgb);
+        EmitAudio(v, media, info, path);
+    }
+
+    private void EmitFit(string v, MediaInfo? info, FitMode fit)
+    {
+        if (info == null || info.Width <= 0 || info.Height <= 0) return;
+        int w = info.Width, h = info.Height, W = _s.Width, H = _s.Height;
+        if (w == W && h == H) return;
+        string r = _s.Resizer;
+
+        switch (fit)
+        {
+            case FitMode.Stretch:
+                Line($"{v} = {v}.{r}({W}, {H})");
+                break;
+
+            case FitMode.Fill:
+            {
+                double scale = Math.Max((double)W / w, (double)H / h);
+                double cw = W / scale, ch = H / scale;
+                double left = (w - cw) / 2, top = (h - ch) / 2;
+                if (left < 0.01 && top < 0.01)
+                    Line($"{v} = {v}.{r}({W}, {H})");
+                else
+                    Line($"{v} = {v}.{r}({W}, {H}, {Float(left)}, {Float(top)}, {Float(cw)}, {Float(ch)})  # fill (crop overflow)");
+                break;
+            }
+
+            default: // Fit
+            {
+                double scale = Math.Min((double)W / w, (double)H / h);
+                int nw = Even(w * scale), nh = Even(h * scale);
+                nw = Math.Min(nw, W);
+                nh = Math.Min(nh, H);
+                if (Math.Abs(nw - W) <= 2) nw = W;
+                if (Math.Abs(nh - H) <= 2) nh = H;
+                int left = (W - nw) / 2 / 2 * 2, top = (H - nh) / 2 / 2 * 2;
+                int right = W - nw - left, bottom = H - nh - top;
+                string resize = nw == w && nh == h ? "" : $".{r}({nw}, {nh})";
+                string pad = left + right + top + bottom == 0 ? ""
+                    : $".AddBorders({left}, {top}, {right}, {bottom}, color={Color(_s.BorderColor)})";
+                Line($"{v} = {v}{resize}{pad}  # fit {w}x{h} into {W}x{H}");
+                break;
+            }
+        }
+    }
+
+    private void EmitPixelType(string v, MediaItem media, MediaInfo? info, bool isRgb)
+    {
+        string target = _s.PixelType.ToString();
+        string? current = isRgb ? (media.Kind == MediaKind.Image ? "RGB32" : null) : YuvFamily(info?.PixelFormat);
+        if (current == target) return;
+        string matrix = _s.Height >= 720 ? "Rec709" : "Rec601";
+        bool involvesRgb = isRgb || _s.PixelType == PixelType.RGB32 || current == null;
+        Line(involvesRgb
+            ? $"{v} = {v}.ConvertTo{target}(matrix=\"{matrix}\")"
+            : $"{v} = {v}.ConvertTo{target}()");
+    }
+
+    private void EmitAudio(string v, MediaItem media, MediaInfo? info, string path)
+    {
+        if (media.Kind == MediaKind.Video && info is { HasAudio: true })
+        {
+            string a = v + "_audio";
+            string resample = info.AudioRate != _s.AudioRate ? $".ResampleAudio({_s.AudioRate})" : "";
+            Line($"{a} = FFAudioSource({path}).ConvertAudioToFloat(){resample}");
+            EmitChannelFix(a, info.AudioChannels);
+            Line($"{v} = AudioDub({v}, {a})");
+        }
+        else if (media.Kind == MediaKind.Video && info == null)
+        {
+            // Unknown: assume it has audio in the project format.
+            Line($"{v} = AudioDub({v}, FFAudioSource({path}).ConvertAudioToFloat())");
+        }
+        else
+        {
+            Line($"{v} = AudioDub({v}, BlankClip({v}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\"))  # silence");
+        }
+    }
+
+    private void EmitChannelFix(string a, int channels)
+    {
+        int want = _s.AudioChannels;
+        if (channels == want || channels <= 0) return;
+        if (want == 1)
+        {
+            Line($"{a} = {a}.ConvertToMono()");
+        }
+        else if (channels == 1)
+        {
+            string args = string.Join(", ", Enumerable.Repeat(a, want));
+            Line($"{a} = MergeChannels({args})  # mono -> {want}ch");
+        }
+        else if (channels > want)
+        {
+            _warnings.Add($"{channels}-channel audio is reduced to its first {want} channels (no downmix).");
+            Line($"{a} = {a}.GetChannel({string.Join(", ", Enumerable.Range(1, want))})  # first {want} of {channels} channels");
+        }
+        else
+        {
+            // Fewer channels than wanted (e.g. stereo into 5.1): pad with silence.
+            string silent = $"BlankClip({a}, channels={want - channels})";
+            Line($"{a} = MergeChannels({a}, {silent})");
+        }
+    }
+
+    // ---- Helpers ----------------------------------------------------------------------
+
+    private static int Even(double x) => Math.Max(2, (int)Math.Round(x / 2) * 2);
+
+    private static bool IsRgbFormat(string pf) =>
+        pf.StartsWith("rgb") || pf.StartsWith("bgr") || pf.StartsWith("argb") || pf.StartsWith("abgr") ||
+        pf.StartsWith("gbr") || pf.StartsWith("0rgb") || pf.StartsWith("0bgr") || pf == "pal8";
+
+    /// <summary>What FFMS2 delivers for an ffmpeg YUV pixel format, after ConvertBits(8).</summary>
+    private static string? YuvFamily(string? pf)
+    {
+        if (pf == null) return null;
+        if (pf.StartsWith("yuv420") || pf.StartsWith("yuvj420") || pf.StartsWith("nv12") || pf.StartsWith("nv21") ||
+            pf.StartsWith("p010") || pf.StartsWith("p016")) return "YV12";
+        if (pf.StartsWith("yuv422") || pf.StartsWith("yuvj422")) return "YV16";
+        if (pf.StartsWith("yuv444") || pf.StartsWith("yuvj444")) return "YV24";
+        return null;
+    }
+
+    private static string SafeId(string id)
+    {
+        var sb = new StringBuilder();
+        foreach (char c in id) sb.Append(char.IsAsciiLetterOrDigit(c) ? c : '_');
+        if (sb.Length == 0 || char.IsDigit(sb[0])) sb.Insert(0, 'm');
+        return sb.ToString();
+    }
+
+    private void Line(string s = "") => _sb.Append(s).Append("\r\n");
+
+    private GeneratedScript Result(int frames) => new()
+    {
+        Text = _sb.ToString(),
+        Errors = _errors,
+        Warnings = _warnings,
+        FrameCount = frames,
+    };
+}

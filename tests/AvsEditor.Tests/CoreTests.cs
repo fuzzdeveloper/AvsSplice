@@ -1,0 +1,247 @@
+using AvsEditor.Core;
+using AvsEditor.Core.Generation;
+using AvsEditor.Core.Media;
+using AvsEditor.Core.Model;
+
+namespace AvsEditor.Tests;
+
+public class CoreModelTests
+{
+    [Theory]
+    [InlineData("30000/1001", 30000, 1001)]
+    [InlineData("30", 30, 1)]
+    [InlineData("29.97", 30000, 1001)]
+    [InlineData("1497/50", 1497, 50)]
+    [InlineData("60/2", 30, 1)]
+    public void Rational_Parses(string s, long num, long den)
+    {
+        Assert.True(Rational.TryParse(s, out var r));
+        Assert.Equal(new Rational(num, den), r);
+    }
+
+    [Fact]
+    public void Layout_AccountsForDissolveOverlap()
+    {
+        var tl = new Timeline
+        {
+            Main =
+            {
+                new Segment { Id = "s1", In = 0, Out = 99, TransitionOut = new Transition { Kind = TransitionKind.Dissolve, Frames = 10 } },
+                new Segment { Id = "s2", In = 0, Out = 49, TransitionOut = new Transition { Kind = TransitionKind.FadeThroughColor, Frames = 5 } },
+                new Segment { Id = "s3", In = 10, Out = 19 },
+            },
+        };
+        var (starts, length) = tl.LayoutMain();
+        Assert.Equal([0, 90, 140], starts);
+        Assert.Equal(150, length);
+    }
+
+    [Fact]
+    public void ProjectFile_RoundTripsWithRelativePaths()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "avsed-proj-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string projPath = Path.Combine(dir, "test.avsproj");
+            var p = new Project();
+            p.Settings.Fps = new Rational(30000, 1001);
+            p.Media.Add(new MediaItem { Id = "m1", Path = Path.Combine(dir, "clips", "a.mp4"), Kind = MediaKind.Video,
+                Info = new MediaInfo { HasVideo = true, Width = 640, Height = 480, Fps = new Rational(25, 1) } });
+            p.Timeline.Main.Add(new Segment { Id = "s1", MediaId = "m1", In = 5, Out = 50,
+                TransitionOut = new Transition { Kind = TransitionKind.Dissolve, Frames = 12 } });
+
+            ProjectFile.Save(p, projPath);
+            string json = File.ReadAllText(projPath);
+            Assert.Contains(@"clips\\a.mp4", json);
+            Assert.DoesNotContain(dir.Replace(@"\", @"\\"), json);
+            Assert.Contains("\"30000/1001\"", json);
+            Assert.Contains("\"dissolve\"", json);
+
+            var q = ProjectFile.Load(projPath);
+            Assert.Equal(Path.Combine(dir, "clips", "a.mp4"), q.Media[0].Path);
+            Assert.Equal(new Rational(30000, 1001), q.Settings.Fps);
+            Assert.Equal(TransitionKind.Dissolve, q.Timeline.Main[0].TransitionOut!.Kind);
+            Assert.Equal(46, q.Timeline.Main[0].Length);
+            // In-memory paths stay absolute after saving.
+            Assert.Equal(Path.Combine(dir, "clips", "a.mp4"), p.Media[0].Path);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void Prober_ParsesVfrMkvWithoutAudio()
+    {
+        const string json = """
+        { "streams": [ { "codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1200,
+            "pix_fmt": "yuv420p", "color_range": "tv", "color_space": "bt709",
+            "r_frame_rate": "1000/1", "avg_frame_rate": "0/0" } ],
+          "format": { "format_name": "matroska,webm", "duration": "2971.457000" } }
+        """;
+        var info = MediaProber.Parse(json, "x.mkv");
+        Assert.True(info.HasVideo);
+        Assert.False(info.HasAudio);
+        Assert.True(info.IsVariableFrameRate);
+        Assert.False(info.Fps.IsValid);
+        Assert.Equal(8, info.BitDepth);
+        Assert.Equal(2971.457, info.DurationSeconds, 3);
+    }
+
+    [Fact]
+    public void Prober_ParsesFullRangeAndHighBitDepthAndImages()
+    {
+        const string fraps = """
+        { "streams": [ { "codec_type": "video", "width": 2560, "height": 1440, "pix_fmt": "yuvj420p",
+            "r_frame_rate": "30/1", "avg_frame_rate": "30/1" },
+          { "codec_type": "audio", "sample_rate": "192000", "channels": 2 } ],
+          "format": { "format_name": "avi", "duration": "55.73" } }
+        """;
+        var f = MediaProber.Parse(fraps, "f.avi");
+        Assert.True(f.IsFullRange);
+        Assert.False(f.IsVariableFrameRate);
+        Assert.Equal(192000, f.AudioRate);
+
+        const string png = """
+        { "streams": [ { "codec_type": "video", "width": 248, "height": 252, "pix_fmt": "rgba", "color_range": "pc",
+            "r_frame_rate": "25/1", "avg_frame_rate": "0/0" } ], "format": { "format_name": "png_pipe" } }
+        """;
+        var p = MediaProber.Parse(png, "heart.png");
+        Assert.True(p.HasAlpha);
+        Assert.Equal(MediaKind.Image, MediaProber.GuessKind("heart.png", p));
+
+        var hb = MediaProber.Parse("""{ "streams": [ { "codec_type": "video", "pix_fmt": "yuv420p10le" } ] }""");
+        Assert.Equal(10, hb.BitDepth);
+    }
+
+    [Fact]
+    public void AvsSyntax_QuotesSafely()
+    {
+        Assert.Equal("\"C:\\a b\\c.mp4\"", AvsSyntax.Quote(@"C:\a b\c.mp4"));
+        Assert.Equal("\"\"\"say \"hi\" now\"\"\"", AvsSyntax.Quote("say \"hi\" now"));
+        Assert.Equal("$FF8000", AvsSyntax.Color(0xFF8000));
+    }
+}
+
+public class ScriptGeneratorTests
+{
+    private static Project TwoClipProject()
+    {
+        var p = new Project();
+        p.Media.Add(new MediaItem
+        {
+            Id = "m1", Path = @"D:\v\kiosk.mp4", Kind = MediaKind.Video,
+            Info = new MediaInfo { HasVideo = true, Width = 1920, Height = 1080, Fps = new Rational(1497, 50), PixelFormat = "yuv420p",
+                                   HasAudio = true, AudioRate = 48000, AudioChannels = 2, DurationSeconds = 38.5 },
+        });
+        p.Media.Add(new MediaItem
+        {
+            Id = "m2", Path = @"D:\v\small.mp4", Kind = MediaKind.Video,
+            Info = new MediaInfo { HasVideo = true, Width = 640, Height = 424, Fps = new Rational(30000, 1001), PixelFormat = "yuv420p",
+                                   DurationSeconds = 6 },
+        });
+        p.Timeline.Main.Add(new Segment { Id = "s1", MediaId = "m1", In = 100, Out = 199,
+            TransitionOut = new Transition { Kind = TransitionKind.Dissolve, Frames = 10 } });
+        p.Timeline.Main.Add(new Segment { Id = "s2", MediaId = "m2", In = 0, Out = 59,
+            TransitionOut = new Transition { Kind = TransitionKind.FadeThroughColor, Frames = 8 } });
+        p.Timeline.Main.Add(new Segment { Id = "s3", MediaId = "m1", In = 300, Out = 329 });
+        p.Timeline.FadeInFrames = 5;
+        p.Timeline.FadeOutFrames = 15;
+        return p;
+    }
+
+    [Fact]
+    public void Generates_NormalizedSourcesTrimsAndTransitions()
+    {
+        var p = TwoClipProject();
+        var g = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = @"C:\ffms\ffms2.dll" });
+        string s = g.Text;
+
+        Assert.Empty(g.Errors);
+        Assert.Contains("LoadPlugin(\"C:\\ffms\\ffms2.dll\")", s);
+        // Media loaded once even though used twice.
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(s, @"^m1 = FFVideoSource", System.Text.RegularExpressions.RegexOptions.Multiline));
+        Assert.Contains("m1 = FFVideoSource(\"D:\\v\\kiosk.mp4\", fpsnum=30, fpsden=1)", s);
+        Assert.Contains("29.94 fps -> 30 fps", s);
+        // 640x424 letterboxed into 1920x1080: scale 2.547 -> 1630x1080, pillarbox 144/146.
+        Assert.Contains("m2 = m2.Spline36Resize(1630, 1080).AddBorders(144, 0, 146, 0, color=$000000)", s);
+        Assert.Contains("BlankClip(m2, audio_rate=48000, channels=2, sample_type=\"float\")", s);
+        Assert.DoesNotContain("m1_audio = FFAudioSource(\"D:\\v\\kiosk.mp4\").ConvertAudioToFloat().ResampleAudio", s);
+        Assert.Contains("s1 = m1.Trim(100, length=100)", s);
+        Assert.Contains("s3 = m1.Trim(300, length=30)", s);
+        Assert.Contains("last = Dissolve(last, s2, 10)", s);
+        Assert.Contains("last = last.FadeOut0(8, color=$000000) ++ s3.FadeIn0(8, color=$000000)", s);
+        Assert.Contains("FadeIn0(5, color=$000000)", s);
+        Assert.Contains("FadeOut0(15, color=$000000)", s);
+        Assert.EndsWith("return last\r\n", s);
+        Assert.Equal(100 + 60 - 10 + 30, g.FrameCount);
+        Assert.Equal(p.Timeline.LayoutMain().Length, g.FrameCount);
+    }
+
+    [Fact]
+    public void FullRangeHighRateAudioAndMono_AreNormalized()
+    {
+        var p = new Project();
+        p.Media.Add(new MediaItem
+        {
+            Id = "m1", Path = @"D:\v\fraps.avi", Kind = MediaKind.Video,
+            Info = new MediaInfo { HasVideo = true, Width = 2560, Height = 1440, Fps = new Rational(30, 1), PixelFormat = "yuvj420p",
+                                   IsFullRange = true, HasAudio = true, AudioRate = 192000, AudioChannels = 1, DurationSeconds = 10 },
+        });
+        p.Timeline.Main.Add(new Segment { Id = "s1", MediaId = "m1", In = 0, Out = 29 });
+        string s = ScriptGenerator.Generate(p).Text;
+        Assert.Contains("ColorYUV(levels=\"PC->TV\")", s);
+        Assert.Contains("m1 = m1.Spline36Resize(1920, 1080)  # fit", s);
+        Assert.DoesNotContain("AddBorders", s);
+        Assert.DoesNotContain("ConvertToYV12", s);
+        Assert.Contains("m1_audio = FFAudioSource(\"D:\\v\\fraps.avi\").ConvertAudioToFloat().ResampleAudio(48000)", s);
+        Assert.Contains("m1_audio = MergeChannels(m1_audio, m1_audio)", s);
+        Assert.DoesNotContain("# variable frame rate", s);
+    }
+
+    [Fact]
+    public void Images_AreLoadedForTheNeededLengthAndConverted()
+    {
+        var p = new Project();
+        p.Media.Add(new MediaItem
+        {
+            Id = "img", Path = @"D:\v\heart.png", Kind = MediaKind.Image,
+            Info = new MediaInfo { HasVideo = true, Width = 248, Height = 252, PixelFormat = "rgba", HasAlpha = true },
+        });
+        p.Timeline.Main.Add(new Segment { Id = "s1", MediaId = "img", In = 0, Out = 89, Fit = FitMode.Stretch });
+        string s = ScriptGenerator.Generate(p).Text;
+        Assert.Contains("img = ImageSource(\"D:\\v\\heart.png\", end=89, pixel_type=\"RGB32\").AssumeFPS(30, 1)", s);
+        Assert.Contains("img = img.Spline36Resize(1920, 1080)", s);
+        Assert.Contains("img = img.ConvertToYV12(matrix=\"Rec709\")", s);
+    }
+
+    [Fact]
+    public void EmptyTimeline_RendersPlaceholder()
+    {
+        var g = ScriptGenerator.Generate(new Project());
+        Assert.Contains("BlankClip(length=30, width=1920, height=1080", g.Text);
+        Assert.Equal(0, g.FrameCount);
+    }
+
+    [Fact]
+    public void BadSegments_AreReportedNotEmitted()
+    {
+        var p = new Project();
+        p.Timeline.Main.Add(new Segment { Id = "s1", MediaId = "nope", In = 0, Out = 10 });
+        var g = ScriptGenerator.Generate(p);
+        Assert.NotEmpty(g.Errors);
+        Assert.Contains("(timeline is empty)", g.Text);
+    }
+
+    [Fact]
+    public void OversizedDissolve_IsClampedWithWarning()
+    {
+        var p = TwoClipProject();
+        p.Timeline.Main[0].TransitionOut!.Frames = 500;
+        var g = ScriptGenerator.Generate(p);
+        Assert.Contains("last = Dissolve(last, s2, 60)", g.Text);
+        Assert.Contains(g.Warnings, w => w.Contains("shortened"));
+    }
+}

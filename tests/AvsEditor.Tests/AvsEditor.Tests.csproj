@@ -15,5 +15,6 @@
     <ProjectReference Include="..\..\src\AvsEditor.Avs\AvsEditor.Avs.csproj" />
     <ProjectReference Include="..\..\src\AvsEditor.FrameServer\AvsEditor.FrameServer.csproj" />
     <ProjectReference Include="..\..\src\AvsEditor.Host\AvsEditor.Host.csproj" />
+    <ProjectReference Include="..\..\src\AvsEditor.Core\AvsEditor.Core.csproj" />
   </ItemGroup>
 </Project>

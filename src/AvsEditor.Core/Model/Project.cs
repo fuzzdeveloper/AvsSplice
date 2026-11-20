@@ -1,0 +1,67 @@
+namespace AvsEditor.Core.Model;
+
+/// <summary>Root of an <c>.avsproj</c> file.</summary>
+public sealed class Project
+{
+    public const int CurrentVersion = 1;
+
+    public int Version { get; set; } = CurrentVersion;
+    public ProjectSettings Settings { get; set; } = new();
+    public List<MediaItem> Media { get; set; } = [];
+    public Timeline Timeline { get; set; } = new();
+
+    public MediaItem? FindMedia(string id) => Media.Find(m => m.Id == id);
+
+    /// <summary>Creates a short id unique within this project ("m1", "s3", …).</summary>
+    public string NewId(string prefix)
+    {
+        var used = new HashSet<string>(Media.Select(m => m.Id).Concat(Timeline.Main.Select(s => s.Id)));
+        for (int i = 1; ; i++)
+        {
+            string id = prefix + i;
+            if (!used.Contains(id)) return id;
+        }
+    }
+}
+
+public enum PixelType
+{
+    /// <summary>8-bit 4:2:0 – what x264 wants; the default.</summary>
+    YV12,
+    YV16,
+    YV24,
+    RGB32,
+}
+
+/// <summary>How a main-track source whose shape differs from the project is fitted.</summary>
+public enum FitMode
+{
+    /// <summary>Scale to fit inside, pad with the border colour (letterbox/pillarbox).</summary>
+    Fit,
+    /// <summary>Scale to cover the whole frame, cropping the overflow.</summary>
+    Fill,
+    /// <summary>Scale to exactly the project size, ignoring aspect ratio.</summary>
+    Stretch,
+}
+
+public sealed class ProjectSettings
+{
+    public int Width { get; set; } = 1920;
+    public int Height { get; set; } = 1080;
+    public Rational Fps { get; set; } = Rational.Fps30;
+    public PixelType PixelType { get; set; } = PixelType.YV12;
+    public int AudioRate { get; set; } = 48000;
+    public int AudioChannels { get; set; } = 2;
+
+    /// <summary>Default fit for main-track sources (can be overridden per segment).</summary>
+    public FitMode Fit { get; set; } = FitMode.Fit;
+    /// <summary>Padding colour as 0xRRGGBB.</summary>
+    public int BorderColor { get; set; } = 0x000000;
+    /// <summary>AviSynth resizer used for scaling (Spline36Resize, LanczosResize, BicubicResize, …).</summary>
+    public string Resizer { get; set; } = "Spline36Resize";
+
+    /// <summary>Default length given to still images placed on the main track.</summary>
+    public int DefaultImageFrames { get; set; } = 150;
+
+    public ProjectSettings Clone() => (ProjectSettings)MemberwiseClone();
+}

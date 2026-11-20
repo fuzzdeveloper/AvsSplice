@@ -4,6 +4,9 @@
       <Platform Project="x64" />
     </Project>
     <Project Path="src/AvsEditor.Avs/AvsEditor.Avs.csproj" />
+    <Project Path="src/AvsEditor.Core/AvsEditor.Core.csproj">
+      <Platform Project="x64" />
+    </Project>
     <Project Path="src/AvsEditor.FrameServer/AvsEditor.FrameServer.csproj">
       <Platform Project="x64" />
     </Project>

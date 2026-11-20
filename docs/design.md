@@ -115,7 +115,7 @@ Tool paths and arguments are configurable; progress parsed from ffmpeg output.
 | # | Deliverable |
 |---|---|
 | M0 ✅ | Solution skeleton, C API wrapper, host process, **open any `.avs` and scrub/play it** (replaces MPC-HC preview immediately). |
-| M1 | Project model + generator, main track (sources, trims, dissolve/fade), script view, export. |
+| M1 | Project model + generator, main track (sources, trims, dissolve/fade), script view, export. Split: **M1a ✅** Core model/generator/probing + tests; **M1b** UI (media bin, timeline, inspector, script view); **M1c** export. |
 | M2 | Text track with styles; audio tracks (mix/replace, gain, fades). |
 | M3 | Overlay tracks (opacity ramps, blend modes, colour key), blur box, crop/resize, speed, freeze. |
 | M4 | Custom code (all four insertion points), plugin management, AVS syntax highlighting/autocomplete. |
@@ -131,3 +131,14 @@ Tool paths and arguments are configurable; progress parsed from ffmpeg output.
 - Rotate: out of scope for now. Masked video overlays: in scope.
 - Overlays are not auto-scaled to project size.
 - Runtime: AviSynth+ 3.7.4 x64 (interface 11), .NET 10 SDK 10.0.404.
+- Probing uses `ffprobe` JSON (size, fps/VFR, pixel format, bit depth, colour range,
+  alpha, audio rate/channels, duration). Tool path is configurable.
+- Fps conversion: `FFVideoSource(fpsnum, fpsden)` at the project rate for every
+  video (timestamp-based dup/drop; also handles VFR screen recordings).
+- Segment in/out are in project frames of the *normalized* source (what the
+  source viewer shows), inclusive; emitted as `Trim(in, length=n)`.
+- Full-range sources (yuvj/FRAPS) get `ColorYUV(levels="PC->TV")`; >8-bit gets
+  `ConvertBits(8)`; RGB→YUV uses Rec709 for HD projects, Rec601 for SD.
+- Main-track audio is float, resampled/channel-mapped to the project format.
+- Transitions/global fades use `FadeIn0`/`FadeOut0` (no extra frames) and
+  `Dissolve` (overlaps); timeline length is predictable from the model.
