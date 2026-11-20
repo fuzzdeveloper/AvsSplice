@@ -225,10 +225,10 @@ public sealed class ScriptGenerator
         Line("return last");
     }
 
-    /// <summary>Lowers the main track's audio under audio clips whose MainVolume is below 1.</summary>
+    /// <summary>Scales the main track's audio under audio clips whose MainVolume isn't 1 (overlaps: lowest wins).</summary>
     private void EmitMainAudioLevels(int length, IEnumerable<AudioClip> clips)
     {
-        var ducking = clips.Where(c => c.MainVolume < 1 - 1e-9 && c.Start < length).ToList();
+        var ducking = clips.Where(c => Math.Abs(c.MainVolume - 1) > 1e-9 && c.Start < length).ToList();
         if (ducking.Count == 0) return;
 
         // Piecewise-constant level: the lowest MainVolume of the clips covering each frame.
@@ -248,7 +248,7 @@ public sealed class ScriptGenerator
         }
 
         Line();
-        Line("# ---- main-track audio levels (lowered under audio clips) ----");
+        Line("# ---- main-track audio levels under audio clips ----");
         Line("d = last");
         for (int i = 0; i < pieces.Count; i++)
         {
