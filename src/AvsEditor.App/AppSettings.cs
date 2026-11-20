@@ -1,0 +1,46 @@
+using System.IO;
+using System.Text.Json;
+
+namespace AvsEditor.App;
+
+/// <summary>Per-user settings in %APPDATA%\AvsEditor\settings.json.</summary>
+internal sealed class AppSettings
+{
+    public List<string> RecentFiles { get; set; } = [];
+    public string PreviewMatrix { get; set; } = "Auto";
+    public double Volume { get; set; } = 1.0;
+    public bool AutoReload { get; set; } = true;
+
+    private static string FilePath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AvsEditor", "settings.json");
+
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Json) ?? new();
+        }
+        catch { /* corrupt settings: start fresh */ }
+        return new();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
+        }
+        catch { /* non-fatal */ }
+    }
+
+    public void AddRecent(string path)
+    {
+        RecentFiles.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        RecentFiles.Insert(0, path);
+        if (RecentFiles.Count > 10) RecentFiles.RemoveRange(10, RecentFiles.Count - 10);
+    }
+}

@@ -22,7 +22,8 @@ AvsPmod and VirtualDub2 (GPLv2) are **reference only** – no code is copied.
 
 | Project | Type | Purpose |
 |---|---|---|
-| `AvsEditor.Core` | class lib | Project model, JSON (de)serialization, script generator. No UI, no native code. Unit-tested. |
+| `AvsEditor.FrameServer` | class lib | Pipe/shared-memory protocol + client used by the app (and tests). |
+| `AvsEditor.Core` | class lib (M1) | Project model, JSON (de)serialization, script generator. No UI, no native code. Unit-tested. |
 | `AvsEditor.Avs` | class lib | P/Invoke wrapper over the AviSynth **C API** (dynamic load of `AviSynth.dll`). |
 | `AvsEditor.Host` | console exe | Out-of-process frame server: loads a script, serves frames/audio over a named pipe + shared memory. A crashing plugin kills the host, not the editor. |
 | `AvsEditor.App` | WPF exe | UI: media bin, timeline, inspector, preview, script view, code editor (AvalonEdit), export. |
@@ -113,7 +114,7 @@ Tool paths and arguments are configurable; progress parsed from ffmpeg output.
 
 | # | Deliverable |
 |---|---|
-| M0 | Solution skeleton, C API wrapper, host process, **open any `.avs` and scrub/play it** (replaces MPC-HC preview immediately). |
+| M0 ✅ | Solution skeleton, C API wrapper, host process, **open any `.avs` and scrub/play it** (replaces MPC-HC preview immediately). |
 | M1 | Project model + generator, main track (sources, trims, dissolve/fade), script view, export. |
 | M2 | Text track with styles; audio tracks (mix/replace, gain, fades). |
 | M3 | Overlay tracks (opacity ramps, blend modes, colour key), blur box, crop/resize, speed, freeze. |
