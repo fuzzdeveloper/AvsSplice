@@ -115,7 +115,7 @@ Tool paths and arguments are configurable; progress parsed from ffmpeg output.
 | # | Deliverable |
 |---|---|
 | M0 ✅ | Solution skeleton, C API wrapper, host process, **open any `.avs` and scrub/play it** (replaces MPC-HC preview immediately). |
-| M1 | Project model + generator, main track (sources, trims, dissolve/fade), script view, export. Split: **M1a ✅** Core model/generator/probing + tests; **M1b** UI (media bin, timeline, inspector, script view); **M1c** export. |
+| M1 | Project model + generator, main track (sources, trims, dissolve/fade), script view, export. Split: **M1a ✅** Core model/generator/probing + tests; **M1b ✅** UI (media bin, source viewer, timeline, inspector, script view, undo); **M1c ✅** export (ffmpeg → qaac → x264, as encode64.bat; also exports a hand-written .avs). |
 | M2 | Text track with styles; audio tracks (mix/replace, gain, fades). |
 | M3 | Overlay tracks (opacity ramps, blend modes, colour key), blur box, crop/resize, speed, freeze. |
 | M4 | Custom code (all four insertion points), plugin management, AVS syntax highlighting/autocomplete. |
@@ -142,3 +142,9 @@ Tool paths and arguments are configurable; progress parsed from ffmpeg output.
 - Main-track audio is float, resampled/channel-mapped to the project format.
 - Transitions/global fades use `FadeIn0`/`FadeOut0` (no extra frames) and
   `Dissolve` (overlaps); timeline length is predictable from the model.
+- Exact media length is measured by opening the normalized source in a separate
+  host (also triggers FFMS2 indexing at import); ffprobe durations are estimates.
+- Undo/redo = whole-project JSON snapshots (projects are small).
+- Export = encode64.bat pipeline: ffmpeg (avs → float WAV) → qaac -q2 -V63 →
+  ffmpeg libx264 (preset/tune/CRF) + copy AAC, -movflags +faststart. ffmpeg AAC
+  fallback when qaac is missing. Progress from ffmpeg `-progress pipe:1`.

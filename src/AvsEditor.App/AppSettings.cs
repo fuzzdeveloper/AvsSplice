@@ -17,6 +17,9 @@ internal sealed class AppSettings
     public string QaacPath { get; set; } = "";
     public string Ffms2Path { get; set; } = "";
 
+    /// <summary>Last-used export options (output path is chosen per export).</summary>
+    public AvsEditor.Core.Export.ExportSettings Export { get; set; } = new();
+
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AvsEditor", "settings.json");
 

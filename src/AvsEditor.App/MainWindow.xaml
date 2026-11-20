@@ -6,6 +6,7 @@
         AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver">
     <Window.Resources>
         <RoutedUICommand x:Key="ImportCommand" Text="Import media" />
+        <RoutedUICommand x:Key="ExportCommand" Text="Export video" />
         <Style x:Key="BarButton" TargetType="Button">
             <Setter Property="Margin" Value="0,0,4,0" />
             <Setter Property="Padding" Value="8,2" />
@@ -32,6 +33,7 @@
         <KeyBinding Key="S" Modifiers="Control" Command="Save" />
         <KeyBinding Key="S" Modifiers="Control+Shift" Command="SaveAs" />
         <KeyBinding Key="I" Modifiers="Control" Command="{StaticResource ImportCommand}" />
+        <KeyBinding Key="E" Modifiers="Control" Command="{StaticResource ExportCommand}" />
     </Window.InputBindings>
     <Window.CommandBindings>
         <CommandBinding Command="New" Executed="OnNew" />
@@ -39,6 +41,7 @@
         <CommandBinding Command="Save" Executed="OnSave" />
         <CommandBinding Command="SaveAs" Executed="OnSaveAs" />
         <CommandBinding Command="{StaticResource ImportCommand}" Executed="OnImport" />
+        <CommandBinding Command="{StaticResource ExportCommand}" Executed="OnExport" />
         <CommandBinding Command="Undo" Executed="OnUndo" CanExecute="CanUndo" />
         <CommandBinding Command="Redo" Executed="OnRedo" CanExecute="CanRedo" />
     </Window.CommandBindings>
@@ -53,6 +56,8 @@
                 <MenuItem x:Name="RecentMenu" Header="Recent" />
                 <Separator />
                 <MenuItem Header="_Import media…" InputGestureText="Ctrl+I" Command="{StaticResource ImportCommand}" />
+                <MenuItem Header="_Export video…" InputGestureText="Ctrl+E" Command="{StaticResource ExportCommand}" />
+                <Separator />
                 <MenuItem Header="Project _settings…" Click="OnProjectSettings" />
                 <Separator />
                 <MenuItem x:Name="AutoReloadItem" Header="_Auto-reload opened scripts on save" IsCheckable="True" IsChecked="True" />
@@ -266,6 +271,7 @@
                     <Button Style="{StaticResource BarButton}" x:Name="SplitButton" Content="Split [S]" Click="OnSplit" ToolTip="Split the segment under the playhead" />
                     <Button Style="{StaticResource BarButton}" x:Name="DeleteButton" Content="Delete [Del]" Click="OnDeleteSegment" />
                     <Button Style="{StaticResource BarButton}" Content="Zoom to fit" Click="OnZoomTimelineFit" ToolTip="Ctrl+wheel zooms, wheel scrolls" />
+                    <Button x:Name="ExportButton" Style="{StaticResource BarButton}" Content="Export video…" Command="{StaticResource ExportCommand}" ToolTip="Render to MP4 with x264 + AAC (Ctrl+E)" />
                     <TextBlock x:Name="TimelineInfo" Foreground="#FFAAAAAA" VerticalAlignment="Center" Margin="10,0" />
                 </StackPanel>
                 <ScrollBar x:Name="TimelineScroll" DockPanel.Dock="Bottom" Orientation="Horizontal" Scroll="OnTimelineScroll" />
