@@ -176,8 +176,9 @@ AvsEditor.slnx
   "Zoom to fit" and project open (deferred via `_fitPending` until the control has a width);
   `Refresh` only zooms out (fits) when the content end grew past the view's right edge
   while the previous end was visible (`_lastContentEnd`). Shrinking never rescales.
-  `SelectAdjacentSegment(dir)` (Up/Down, from `MainWindow.OnPreviewKeyDown`) selects the
-  previous/next segment (or the one under the playhead) and scrolls it into view.
+  `SelectAdjacentItem(dir)` (Up/Down, from `MainWindow.OnPreviewKeyDown`) steps through all
+  items in row order (segments, then overlay/text/audio lanes top-down, by start; starts at
+  the segment under the playhead) and scrolls the item into view.
 - `Preview/PreviewEngine`: open on a background thread (kills a stuck host), scrubbing =
   latest request wins, playback = decode-ahead queue (6 frames) presented against
   the audio clock (`AudioOutput`, WASAPI shared mode via NAudio) or a stopwatch when

@@ -1026,23 +1026,38 @@ public sealed class TimelineView : FrameworkElement
     }
 
     /// <summary>
-    /// Keyboard selection on the main track (Up/Down): selects the previous/next segment, or
-    /// the one under the playhead when no segment is selected, and scrolls it into view.
+    /// Keyboard selection (Up/Down) through every timeline item in row order: main-track
+    /// segments left to right, then overlay lanes, text lanes and audio lanes (top lane first,
+    /// items by start frame). With nothing selected it starts at the segment under the
+    /// playhead (or the first item). Scrolls the new item into view.
     /// </summary>
-    public void SelectAdjacentSegment(int direction)
+    public void SelectAdjacentItem(int direction)
     {
-        if (_project == null || _project.Timeline.Main.Count == 0) return;
-        var (starts, _) = _project.Timeline.LayoutMain();
-        int count = starts.Length, index;
-        if (_sel.Kind == TimelineItemKind.Segment)
-            index = Math.Clamp(_sel.Index + direction, 0, count - 1);
+        if (_project == null) return;
+        var tl = _project.Timeline;
+        var (starts, _) = tl.LayoutMain();
+        // (selection, start, length) in keyboard order.
+        var items = new List<(TimelineSel Sel, int Start, int Length)>();
+        for (int i = 0; i < tl.Main.Count; i++)
+            items.Add((new TimelineSel(TimelineItemKind.Segment, i), starts[i], tl.Main[i].Length));
+        items.AddRange(tl.Overlays.Select((o, i) => (o, i)).OrderBy(x => x.o.Lane).ThenBy(x => x.o.Start).ThenBy(x => x.i)
+            .Select(x => (new TimelineSel(TimelineItemKind.Overlay, x.i), x.o.Start, x.o.Length)));
+        items.AddRange(tl.Texts.Select((t, i) => (t, i)).OrderBy(x => x.t.Lane).ThenBy(x => x.t.Start).ThenBy(x => x.i)
+            .Select(x => (new TimelineSel(TimelineItemKind.Text, x.i), x.t.Start, x.t.Length)));
+        items.AddRange(tl.Audio.Select((a, i) => (a, i)).OrderBy(x => x.a.Lane).ThenBy(x => x.a.Start).ThenBy(x => x.i)
+            .Select(x => (new TimelineSel(TimelineItemKind.Audio, x.i), x.a.Start, x.a.Length)));
+        if (items.Count == 0) return;
+
+        int pos = items.FindIndex(x => x.Sel == _sel);
+        if (pos >= 0) pos = Math.Clamp(pos + direction, 0, items.Count - 1);
         else
         {
-            index = 0;
-            for (int i = 0; i < count; i++) if (starts[i] <= _playhead) index = i;
+            pos = 0;
+            for (int i = 0; i < tl.Main.Count; i++) if (starts[i] <= _playhead) pos = i;
         }
-        SetSelected(new TimelineSel(TimelineItemKind.Segment, index));
-        int start = starts[index], end = start + _project.Timeline.Main[index].Length;
+        var (sel, start, length) = items[pos];
+        SetSelected(sel);
+        int end = start + length;
         if (ActualWidth > 0 && (end < _scroll || start > _scroll + VisibleFrames))
             ScrollFrames = Math.Max(0, start - VisibleFrames * 0.1);
     }

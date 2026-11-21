@@ -257,10 +257,10 @@ public partial class MainWindow : Window
                 case Key.T: AddText(); e.Handled = true; return;
                 case Key.B: AddBox(); e.Handled = true; return;
                 case Key.U: AddBlur(); e.Handled = true; return;
-                // Up/Down select the previous/next segment (1-frame segments are hard to click),
+                // Up/Down step through the timeline items (1-frame segments are hard to click),
                 // unless a list, combo box, slider or menu has the keys.
                 case Key.Up or Key.Down when Keyboard.FocusedElement is not (ListBoxItem or ListBox or ComboBox or ComboBoxItem or Slider or MenuItem):
-                    Timeline.SelectAdjacentSegment(e.Key == Key.Up ? -1 : 1); e.Handled = true; return;
+                    Timeline.SelectAdjacentItem(e.Key == Key.Up ? -1 : 1); e.Handled = true; return;
                 case Key.Delete when Keyboard.FocusedElement is not ListBoxItem && Keyboard.FocusedElement != MediaList:
                     DeleteSelectedSegment(); e.Handled = true; return;
                 case Key.Delete:
@@ -374,7 +374,7 @@ public partial class MainWindow : Window
         "F4\tGenerated script\n" +
         "F5\tReload preview\n" +
         "S\tSplit segment at playhead\n" +
-        "Up / Down\tSelect the previous / next segment\n" +
+        "Up / Down\tSelect the previous / next item (video, overlays, text, audio)\n" +
         "T\tAdd text at the playhead\n" +
         "B\tAdd a colour box (plate) at the playhead\n" +
         "U\tAdd a blur box at the playhead\n" +

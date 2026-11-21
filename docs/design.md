@@ -215,7 +215,7 @@ Done in M3c-b (UI): see below.
   Edit menu has "Add blur box at playhead" (U); shortcuts dialog updated.
 - Split on a looped segment says why it can't split.
 - After the user's first test: Add ▾ is the first timeline-bar button (then Delete, Split);
-  "Plays" renamed **Loop**; **Up/Down select the previous/next segment** (or the one under
+  "Plays" renamed **Loop**; **Up/Down step through all timeline items** – segments, then overlay, text and audio lanes (start at the one under
   the playhead; not when a list/combo/slider/menu has focus) – 1-frame segments are hard to
   click, and Up/Down used to end up in the File menu; the I/O (source in/out) and O
   (overlay from media) shortcuts were removed (buttons/menus remain); Delete tooltip
