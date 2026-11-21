@@ -184,6 +184,14 @@ AvsEditor.slnx
   the audio clock (`AudioOutput`, WASAPI shared mode via NAudio) or a stopwatch when
   silent. The UI polls `TakeFrameToShow` from `CompositionTarget.Rendering`.
   Clock and audio start only when the first frame of a play is ready (slow far seeks).
+  The WASAPI client is created once per audio format, on a background task after an
+  open (`AttachAudio` / `StartPrepareAudio`; keyed by `_audioGen`, *not* the frame
+  generation, so pressing play during setup doesn't throw it away). Pause keeps the
+  device (`AudioOutput.Pause`) and resume just refills the buffer and restarts it
+  (`Start`, with a `GetPosition` baseline for the clock) – `WasapiOut.Init` costs
+  ~250–350 ms, so re-creating the output per `Play()` made every unpause wait. A
+  format-matching device is rebound to the new script on re-open, and a silent script
+  keeps it (paused).
   Frames are tagged with a generation; `Play` must set `_playing` *before* bumping it
   (else a scrub frame gets the play generation and blocks the queue).
 - `Preview/MediaMeasurer`: separate host used only to open a media-preview script and

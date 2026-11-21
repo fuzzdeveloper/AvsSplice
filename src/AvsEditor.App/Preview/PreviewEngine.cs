@@ -45,9 +45,21 @@ internal sealed class PreviewEngine : IDisposable
     private bool _awaitingFirstFrame;
     private int _playStartFrame;
     private volatile int _playTargetFrame;
-    private AudioOutput? _audio;
     private readonly Stopwatch _clock = new();
     private float _volume = 1f;
+
+    // Audio device: created (initialising WASAPI costs ~250–350 ms) on a background thread
+    // when a script is opened, then kept across pauses, seeks and edits. Re-creating it per
+    // Play() (as before) made every unpause wait for the device initialisation.
+    private readonly object _audioLock = new();
+    private AudioOutput? _audio;
+    /// <summary>Identifies the open script the audio device belongs to. Unlike
+    /// <see cref="_generation"/> this is not bumped by play/stop/seek, so a device that is
+    /// still being prepared is not thrown away when the user presses play.</summary>
+    private volatile int _audioGen;
+    private volatile bool _audioPending;
+    private long _audioPendingSince;
+    private string? _audioError;
 
     private volatile string? _frameError;
     private volatile string? _fatalError;
@@ -71,7 +83,7 @@ internal sealed class PreviewEngine : IDisposable
     public float Volume
     {
         get => _volume;
-        set { _volume = value; if (_audio != null) _audio.Volume = value; }
+        set { _volume = value; lock (_audioLock) _audio?.Volume = value; }
     }
 
     // ---- Opening ---------------------------------------------------------
@@ -84,6 +96,7 @@ internal sealed class PreviewEngine : IDisposable
     {
         Stop();
         Interlocked.Increment(ref _generation);
+        Interlocked.Increment(ref _audioGen);
         _info = null;
         _frameError = null;
         DrainReady();
@@ -112,6 +125,7 @@ internal sealed class PreviewEngine : IDisposable
                 {
                     _info = info;
                     _lastFetched = -1;
+                    AttachAudio(client, info);
                     _wake.Set();
                 }
                 return info;
@@ -148,8 +162,11 @@ internal sealed class PreviewEngine : IDisposable
     {
         Stop();
         Interlocked.Increment(ref _generation);
+        Interlocked.Increment(ref _audioGen);
         _info = null;
         DrainReady();
+        _audioPending = false;
+        DropAudio();
         lock (_clientLock)
         {
             if (_client?.IsAlive == true)
@@ -184,21 +201,13 @@ internal sealed class PreviewEngine : IDisposable
         Interlocked.Increment(ref _generation);
         DrainReady();
 
+        // The audio device is prepared when the script is opened; report a setup failure
+        // once, when the user actually tries to play.
         if (info.HasAudio)
         {
-            try
-            {
-                long startSample = (long)Math.Round(fromFrame * (double)info.AudioRate * info.FpsDenominator / info.FpsNumerator);
-                var client = GetOrStartClient();
-                _audio = new AudioOutput(client, info, startSample, _volume);
-                _audio.Failed += ex => { _fatalError = "Audio playback failed: " + ex.Message; _playing = false; };
-            }
-            catch (Exception ex)
-            {
-                _audio?.Dispose();
-                _audio = null;
-                _fatalError = "Audio playback unavailable, playing silently: " + ex.Message;
-            }
+            var err = _audioError;
+            _audioError = null;
+            if (err != null) _fatalError = err;
         }
 
         _wake.Set();
@@ -206,20 +215,126 @@ internal sealed class PreviewEngine : IDisposable
 
     public void Stop()
     {
-        if (!_playing && _audio == null) return;
+        bool wasPlaying = _playing;
         _playing = false;
-        _audio?.Dispose();
-        _audio = null;
+        // Keep the device: pause instead of tearing it down (a new WASAPI client costs
+        // ~250–350 ms, which used to make every unpause feel like a half-second hang).
+        lock (_audioLock)
+            try { _audio?.Pause(); } catch { /* device gone */ }
+        if (!wasPlaying) return;
         _clock.Stop();
         Interlocked.Increment(ref _generation);
         DrainReady();
         _wake.Set();
     }
 
+    // ---- Audio device ----------------------------------------------------
+
+    /// <summary>Called on the open task: reuse the device if the format matches, else prepare a new one.</summary>
+    private void AttachAudio(FrameServerClient client, ScriptInfo info)
+    {
+        _audioPending = false;
+        _audioError = null;
+        // A script without audio keeps any already-initialised device (paused): switching
+        // back to a script with the same format then does not pay the device setup again.
+        if (!info.HasAudio) return;
+        lock (_audioLock)
+        {
+            if (_audio != null && _audio.Matches(info))
+            {
+                _audio.Rebind(client, info);
+                return;
+            }
+        }
+        DropAudio();
+        StartPrepareAudio(client, info, _audioGen);
+    }
+
+    private void StartPrepareAudio(FrameServerClient client, ScriptInfo info, int audioGen)
+    {
+        _audioError = null;
+        _audioPendingSince = Environment.TickCount64;
+        _audioPending = true;
+        float volume = _volume;
+        Task.Run(() =>
+        {
+            AudioOutput? prepared = null;
+            try
+            {
+                prepared = new AudioOutput(client, info, volume);
+                prepared.Prepare();
+                prepared.Failed += ex => { _fatalError = "Audio playback failed: " + ex.Message; _playing = false; };
+            }
+            catch (Exception ex)
+            {
+                try { prepared?.Pause(); prepared?.Dispose(); } catch { /* ignore */ }
+                if (audioGen == _audioGen)
+                {
+                    _audioError = "Audio playback unavailable, playing silently: " + ex.Message;
+                    _audioPending = false;
+                }
+                return;
+            }
+
+            if (audioGen != _audioGen) // a newer script was opened meanwhile
+            {
+                try { prepared.Dispose(); } catch { /* ignore */ }
+                return;
+            }
+            AudioOutput? previous;
+            lock (_audioLock)
+            {
+                previous = _audio;
+                _audio = prepared;
+            }
+            if (previous != null)
+                try { previous.Pause(); previous.Dispose(); } catch { /* ignore */ }
+            _audioPending = false;
+        });
+    }
+
+    /// <summary>Stops and releases the audio device (not from the feeder thread).</summary>
+    private void DropAudio()
+    {
+        AudioOutput? audio;
+        lock (_audioLock)
+        {
+            audio = _audio;
+            _audio = null;
+        }
+        if (audio == null) return;
+        try { audio.Pause(); audio.Dispose(); } catch { /* ignore */ }
+    }
+
+    /// <summary>Starts the device for this play at the frame playback began from.</summary>
+    private void StartAudio()
+    {
+        var info = _info;
+        AudioOutput? audio;
+        lock (_audioLock) audio = _audio;
+        if (info == null || audio == null || !info.HasAudio) return;
+        long startSample = (long)Math.Round(_playStartFrame * (double)info.AudioRate * info.FpsDenominator / info.FpsNumerator);
+        try
+        {
+            audio.Volume = _volume;
+            audio.Start(startSample);
+        }
+        catch (Exception ex)
+        {
+            _fatalError = "Audio playback failed: " + ex.Message;
+            DropAudio();
+        }
+    }
+
     /// <summary>The frame that should be on screen now, according to the playback clock.</summary>
     private int ClockFrame(ScriptInfo info)
     {
-        double seconds = _audio?.PlayedSeconds ?? _clock.Elapsed.TotalSeconds;
+        double seconds = _clock.Elapsed.TotalSeconds;
+        lock (_audioLock)
+        {
+            var audio = _audio;
+            if (audio is { IsRunning: true }) seconds = audio.PlayedSeconds;
+        }
         return _playStartFrame + (int)Math.Floor(seconds * info.FpsNumerator / info.FpsDenominator);
     }
 
@@ -244,9 +359,12 @@ internal sealed class PreviewEngine : IDisposable
             {
                 while (_ready.TryPeek(out var first) && first.Generation != gen) { _ready.TryDequeue(out _); Recycle(first); }
                 if (_ready.IsEmpty) return null;
+                // Wait for the audio device while it is being initialised (only right after an
+                // open); don't hang the first frame forever if the device never comes up.
+                if (_audioPending && Environment.TickCount64 - _audioPendingSince < 2000) return null;
                 _awaitingFirstFrame = false;
                 _clock.Start();
-                _audio?.Start();
+                StartAudio();
             }
             int target = ClockFrame(info);
             _playTargetFrame = target;
@@ -370,6 +488,7 @@ internal sealed class PreviewEngine : IDisposable
                 _fatalError = ex.Message;
                 _playing = false;
                 _info = null;
+                DropAudio(); // it is bound to the dead host
             }
             catch (ObjectDisposedException) { /* client replaced */ }
             catch (InvalidOperationException) { /* script closed mid-request */ }
@@ -380,6 +499,10 @@ internal sealed class PreviewEngine : IDisposable
     {
         _disposed = true;
         Stop();
+        Interlocked.Increment(ref _generation);
+        Interlocked.Increment(ref _audioGen); // invalidate a pending audio prepare
+        _audioPending = false;
+        DropAudio();
         _wake.Set();
         _worker.Join(2000);
         lock (_clientLock)

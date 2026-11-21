@@ -247,6 +247,10 @@ Open questions and next steps: [`next-steps.md`](next-steps.md).
 - The audio drop ghost shows the lane under the mouse even if the clip ends up on a lower free lane.
 - Main-audio level changes under audio clips are abrupt (as in the user's scripts);
   short ramps could be added.
+- Play/pause latency (fixed): pausing was instant but unpausing took ~½ s because
+  `Play()` created a new WASAPI output on the UI thread and `WasapiOut.Init` costs
+  ~250–350 ms. The device is now prepared once in the background and kept across
+  pauses (and across re-opens with the same audio format), so resume is one frame.
 - Generated helper variable names (`d`, `aN`, `tN`, `sN`, `mN`) may need namespacing
   when custom code arrives (M4).
 - Per-clip "convert to CFR with ffmpeg first" fallback for problem VFR files is planned
