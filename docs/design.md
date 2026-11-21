@@ -5,8 +5,8 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 ## Progress (keep updated)
 
-Last updated: M3c-a (model + generator + tests) and M3c-b (UI) built; M3c-b waits for
-the user's test (mouse drags/trims are not tested by the agent, as agreed).
+Last updated: M3c (speed, loop, crop, blur box + UI feedback round) done and tested by
+the user. Next: M4 (custom code), to be planned.
 
 | Milestone | State | Commits |
 |---|---|---|
@@ -18,8 +18,8 @@ the user's test (mouse drags/trims are not tested by the agent, as agreed).
 | M2b Text/audio UI | ✅ done | |
 | M3a Overlay model + generator | ✅ done | `5fe55b7` + fixup `d5dbad0` |
 | M3b Overlay UI | ✅ done, tested by user | `cce34ae` + in-point rework |
-| M3c-a Speed/loop/crop/blur model + generator | ✅ done | `a5bd089` |
-| M3c-b Speed/loop/crop/blur UI, "Add ▾" menu | built – waiting for user test | |
+| M3c-a Speed/loop/crop/blur model + generator | ✅ done, tested by user | `a5bd089` |
+| M3c-b Speed/loop/crop/blur UI, "Add ▾" menu | ✅ done, tested by user | `9c5e3fe` … `02e033a` |
 | M4 custom code, M5 polish | planned | |
 
 86 tests pass, clean build, 0 warnings. (M3b note:) Checked by the agent (UIA, no mouse):
@@ -194,7 +194,7 @@ frames (speed is fps-independent). 22 new tests (86 total).
 
 Done in M3c-b (UI): see below.
 
-### M3c-b (built, waiting for the user's test) – UI for speed, loops, crop, blur
+### M3c-b (done, tested by the user) – UI for speed, loops, crop, blur
 
 - Segment inspector: **Speed** (refused with a status message when it would leave no
   frames), **Loop** (number of plays, 1 = once; tooltip explains freeze frames), **Crop** (four boxes
@@ -230,7 +230,7 @@ Done in M3c-b (UI): see below.
   (strength 8, 160×106 centred); split, then speed 2 → 86 frames, plays 3 → 258, crop top
   41 → rounded to 40 with a warning in the Script tab; speed 500 refused; split of the
   looped segment refused; script shows the expected chain.
-### Next: user test of M3c-b, then M4
+### Next: M4 (custom code) – to be planned with the user
 
 ### Known limitations / ideas noted
 
