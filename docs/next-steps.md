@@ -42,21 +42,3 @@ Proposed split, as for M3c: **M4a** model + generator + tests, then **M4b** UI.
 - Generated helper variable names (`d`, `aN`, `tN`, `sN`, `mN`, `oN`, `pN`…) could
   clash with variables in the user's code. They probably need namespacing, e.g. a
   prefix, or to be documented as reserved.
-
-## Other open items (from `todo-from-user.txt`, only when the user asks)
-
-- Copy/paste on the timeline (e.g. duplicate a text with the same properties).
-- Dark theme for the top half of the app.
-- UI polish list: inspector and timeline consistency across item kinds, a Source tab
-  instead of the Timeline/Source buttons, rethinking "Import…"/"Add to timeline",
-  Out vs Length.
-- The user's question: why `ConvertAudioToFloat`?
-- Found during M3c:
-  - Ctrl+Z / Edit→Undo while an inspector text box has focus undoes that box's typing,
-    not the last project edit.
-  - The segment inspector is one column (the crop boxes are cramped); the other
-    inspectors are two columns.
-  - The bin's right-click "Add as overlay" / "Add audio only" duplicate items in the
-    "Add ▾" menu (may be fine).
-  - Test data: `vids/m2b-smoke.avsproj` has a segment going to frame 248, but its clip
-    has only 181 frames.
