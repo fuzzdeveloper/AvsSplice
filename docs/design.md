@@ -379,8 +379,24 @@ Tool paths and arguments are configurable; progress parsed from ffmpeg output.
 | M1 ✅ | Project model + generator, main track (sources, trims, dissolve/fade), script view, export. Split: **M1a ✅** Core model/generator/probing + tests; **M1b ✅** UI (media bin, source viewer, timeline, inspector, script view, undo); **M1c ✅** export (ffmpeg → qaac → x264, as encode64.bat; also exports a hand-written .avs). |
 | M2 | Split: **M2a ✅** model + generator + runtime tests; **M2b** UI (text/audio lanes, inspectors, media audio replacement). Text track using core `Subtitle()` only (font/size/colour/position/fade; no SRT/ASS – subtitles ship as separate files). Audio tracks: place/trim clips (e.g. narration), per-clip gain + fades, mixer ratios between tracks and the main-track audio, and **replace audio** of a main-track segment with an external file of the same length (`AudioDub`, for pre-processed audio). Borrow features from `examples/volcontrol64fix.avs` (user's most complex script). Test media: `vids/mono.wav` (48 kHz mono s16, 29.9 s), `vids/audio-only.m4a`. |
 | M3 | Split: **M3a ✅** overlay model + generator + runtime tests; **M3b** overlay UI (lanes, drag, media-bin drop, inspector); **M3c** remaining effects: speed + loop (freeze = split + loop) segment properties, crop (resize = the existing fit modes), blur box as an overlay kind; split into **M3c-a ✅** model/generator and **M3c-b** UI. Overlay tracks: media/box items, x/y, optional size, opacity, fades, blend modes (blend/add/subtract/multiply/darken/lighten), transparency (none/alpha/colour key/mask clip). |
-| M4 | Custom code (all four insertion points), plugin management, AVS syntax highlighting/autocomplete. |
+| M4 | Custom code (all four insertion points), plugin management. Code boxes are plain text for now (see *Possible future changes*). |
 | M5 | Polish: thumbnails, waveforms, shortcuts, autosave. |
+
+## Possible future changes
+
+Ideas that are not scheduled in any milestone (decide later whether to do them).
+
+- **AVS syntax highlighting / autocomplete in the code boxes** (moved out of M4 by
+  the user: too much complexity for short snippets). Effort levels, as discussed:
+  - read-only highlighting of the generated Script tab: easy, no library needed;
+  - highlighting in editable boxes: small with AvalonEdit (one MIT NuGet package that
+    also brings line numbers, undo, search); clunky without a library (`RichTextBox`);
+  - filter-name completion: moderate (1–2 days) – the host can list the functions
+    AviSynth knows, incl. plugins and the user's own functions;
+  - parameter hints / variables in scope / live error squiggles: large (needs a real
+    AviSynth parser and filter signatures).
+  Long code can meanwhile be written in an external editor and `Import()`ed in the
+  global block.
 
 ## Decisions log
 
