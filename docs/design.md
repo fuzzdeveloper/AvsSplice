@@ -232,6 +232,8 @@ Done in M3c-b (UI): see below.
   looped segment refused; script shows the expected chain.
 ### Next: M4 (custom code) – to be planned with the user
 
+Open questions and next steps: [`next-steps.md`](next-steps.md).
+
 ### Known limitations / ideas noted
 
 - Text and audio clips are pinned to timeline frames; they don't follow main-track edits.
