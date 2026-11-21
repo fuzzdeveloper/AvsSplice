@@ -154,8 +154,19 @@ public sealed class TimelineView : FrameworkElement
         }
     }
 
-    /// <summary>Total scrollable extent in frames (timeline + some slack).</summary>
-    public double ExtentFrames => Math.Max(ContentEnd * 1.05 + 30, VisibleFrames);
+    /// <summary>
+    /// Total scrollable extent in frames: the timeline plus some slack to scroll past the end,
+    /// but just the view when everything already fits from the left (no pointless scrollbar).
+    /// </summary>
+    public double ExtentFrames
+    {
+        get
+        {
+            int end = ContentEnd;
+            double visible = VisibleFrames;
+            return _scroll <= 0 && end <= visible ? visible : Math.Max(end * 1.05 + 30, visible);
+        }
+    }
     public double VisibleFrames => Math.Max(1, (ActualWidth - LeftPad) / _ppf);
     public double ScrollFrames
     {
