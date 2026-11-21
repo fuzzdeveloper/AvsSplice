@@ -33,25 +33,32 @@ public static class Edits
     {
         int idx = HitTest(p, frame);
         if (idx < 0) return false;
+        var seg = p.Timeline.Main[idx];
+        if (seg.Loops > 1) return false;          // a looped segment repeats its frames: no single split point
         int k = frame - p.Timeline.LayoutMain().Starts[idx];
-        return k > 0 && k < p.Timeline.Main[idx].Length;
+        int ks = seg.SourceOffsetAt(k);
+        return k > 0 && k < seg.Length && ks > 0 && ks < seg.SourceLength;
     }
 
-    /// <summary>Splits the segment under a timeline frame so that frame starts the second half. Returns the new (second) segment or null.</summary>
+    /// <summary>
+    /// Splits the segment under a timeline frame so that frame starts the second half. Returns the
+    /// new (second) segment or null. Looped segments can't be split. With a speed, the split is at
+    /// the source frame shown at that timeline frame; the halves' rounded lengths may then add up
+    /// to one frame more or less than before.
+    /// </summary>
     public static Segment? SplitAt(Project p, int frame)
     {
+        if (!CanSplitAt(p, frame)) return null;
         int idx = HitTest(p, frame);
-        if (idx < 0) return null;
         var (starts, _) = p.Timeline.LayoutMain();
         var a = p.Timeline.Main[idx];
-        int k = frame - starts[idx];
-        if (k <= 0 || k >= a.Length) return null;
+        int ks = a.SourceOffsetAt(frame - starts[idx]);
         var b = new Segment
         {
-            Id = p.NewId("s"), MediaId = a.MediaId, In = a.In + k, Out = a.Out, Fit = a.Fit, Label = a.Label,
-            TransitionOut = a.TransitionOut, Volume = a.Volume,
+            Id = p.NewId("s"), MediaId = a.MediaId, In = a.In + ks, Out = a.Out, Fit = a.Fit, Label = a.Label,
+            TransitionOut = a.TransitionOut, Volume = a.Volume, Speed = a.Speed, Crop = a.Crop,
         };
-        a.Out = a.In + k - 1;
+        a.Out = a.In + ks - 1;
         a.TransitionOut = null;
         p.Timeline.Main.Insert(idx + 1, b);
         return b;
@@ -140,8 +147,29 @@ public static class Edits
     }
 
     /// <summary>
+    /// Adds a blur box (blurs a region of everything beneath it, but not the text). Placed in the
+    /// middle of the frame unless a position is given.
+    /// </summary>
+    public static OverlayItem AddBlur(Project p, int start, int? length = null, int? width = null, int? height = null,
+        int? x = null, int? y = null, int? lane = null)
+    {
+        int w = Math.Max(1, width ?? Math.Max(2, p.Settings.Width / 4 / 2 * 2));
+        int h = Math.Max(1, height ?? Math.Max(2, p.Settings.Height / 4 / 2 * 2));
+        var o = new OverlayItem
+        {
+            Id = p.NewId("o"), Kind = OverlayKind.Blur,
+            Start = Math.Max(0, start), Length = Math.Clamp(length ?? 90, 1, int.MaxValue),
+            Width = w, Height = h,
+            X = x ?? (p.Settings.Width - w) / 2, Y = y ?? (p.Settings.Height - h) / 2,
+        };
+        o.Lane = FreeLane(p.Timeline.Overlays.Select(it => (it.Lane, it.Start, it.End)), o.Start, o.End, Math.Max(0, lane ?? 0));
+        p.Timeline.Overlays.Add(o);
+        return o;
+    }
+
+    /// <summary>
     /// True when the overlay's in/out points refer to real source frames, i.e. it is a video
-    /// clip. Still images and boxes always show the same picture, so they have no in point.
+    /// clip. Still images, boxes and blurs always show the same picture, so they have no in point.
     /// </summary>
     public static bool OverlayHasSource(Project p, OverlayItem o) =>
         o.Kind == OverlayKind.Media && p.FindMedia(o.MediaId) is { Kind: not MediaKind.Image };
@@ -202,7 +230,7 @@ public static class Edits
         int Scale(int f) => (int)Math.Round(f * ratio);
         foreach (var seg in p.Timeline.Main)
         {
-            int len = Math.Max(1, Scale(seg.Length));
+            int len = Math.Max(1, Scale(seg.SourceLength));
             seg.In = Scale(seg.In);
             seg.Out = seg.In + len - 1;
             if (seg.TransitionOut != null) seg.TransitionOut.Frames = Scale(seg.TransitionOut.Frames);

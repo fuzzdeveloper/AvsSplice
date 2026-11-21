@@ -68,8 +68,74 @@ public sealed class Segment
     /// <summary>Audio volume factor (1 = unchanged, 0 = mute, 2 = twice as loud). Emitted as Amplify.</summary>
     public double Volume { get; set; } = 1.0;
 
+    /// <summary>
+    /// Playback speed (1 = normal, 2 = twice as fast, 0.5 = half speed). Emitted as
+    /// <c>AssumeFPS(fps × speed, sync_audio=true).ChangeFPS(fps)</c>: frames are dropped or
+    /// repeated and the audio is pitch-shifted. Kept to 1/1000 precision (<see cref="SpeedRatio"/>).
+    /// </summary>
+    public double Speed { get; set; } = 1.0;
+
+    /// <summary>How many times the segment plays (1 = once). A one-frame segment looped N times is a freeze frame.</summary>
+    public int Loops { get; set; } = 1;
+
+    /// <summary>Pixels cut off the source before it is fitted to the project (null = none).</summary>
+    public CropRect? Crop { get; set; }
+
+    /// <summary>Source frames used (<see cref="Out"/> - <see cref="In"/> + 1).</summary>
     [JsonIgnore]
-    public int Length => Out - In + 1;
+    public int SourceLength => Out - In + 1;
+
+    /// <summary>Frames the segment takes on the timeline, after speed and loops.</summary>
+    [JsonIgnore]
+    public int Length => SpeedLength(SourceLength) * Math.Max(1, Loops);
+
+    [JsonIgnore]
+    public bool HasSpeed => SpeedRatio != (1, 1);
+
+    /// <summary>The speed as an exact fraction (1/1000 precision), as used in the script.</summary>
+    [JsonIgnore]
+    public (int Num, int Den) SpeedRatio
+    {
+        get
+        {
+            if (!(Speed > 0) || double.IsInfinity(Speed)) return (1, 1);
+            int num = (int)Math.Clamp(Math.Round(Speed * 1000), 1, 1_000_000);
+            int den = 1000;
+            int a = num, b = den;
+            while (b != 0) (a, b) = (b, a % b);
+            return (num / a, den / a);
+        }
+    }
+
+    /// <summary>
+    /// Timeline frames for <paramref name="sourceFrames"/> at this speed, as ChangeFPS counts them:
+    /// n / speed rounded half up (may be 0 for a very short, very fast segment).
+    /// </summary>
+    public int SpeedLength(int sourceFrames)
+    {
+        var (num, den) = SpeedRatio;
+        if (num == den) return sourceFrames;
+        return (int)(((long)sourceFrames * den * 2 + num) / (2L * num));
+    }
+
+    /// <summary>Source frame offset shown at timeline offset <paramref name="k"/> within one loop (ChangeFPS picks floor(k × speed)).</summary>
+    public int SourceOffsetAt(int k)
+    {
+        var (num, den) = SpeedRatio;
+        return (int)((long)k * num / den);
+    }
+}
+
+/// <summary>Pixels removed from each edge of a source.</summary>
+public sealed record CropRect
+{
+    public int Left { get; init; }
+    public int Top { get; init; }
+    public int Right { get; init; }
+    public int Bottom { get; init; }
+
+    [JsonIgnore]
+    public bool IsEmpty => Left == 0 && Top == 0 && Right == 0 && Bottom == 0;
 }
 
 /// <summary>Text drawn with AviSynth's core Subtitle() over a range of the timeline.</summary>

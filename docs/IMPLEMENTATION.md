@@ -65,12 +65,14 @@ AvsEditor.slnx
     `FramesAt(fps)` = measured count if available else estimate.
   - `Timeline`: `Main` segments (`MediaId`, inclusive `In`/`Out` in **project frames of
     the normalized source**, `Fit?`, `TransitionOut` Cut/Dissolve/FadeThroughColor,
-    `Label`, `Volume`), `Texts` (`TextItem`), `Audio` (`AudioClip`),
+    `Label`, `Volume`, `Speed`, `Loops`, `Crop` (`CropRect`, source pixels)), `Texts`, `Audio`,
     `Overlays` (`OverlayItem`), global fade in/out + colour.
-    `LayoutMain()` gives segment start frames (dissolves overlap).
-  - `OverlayItem` (`Model/Overlay.cs`): `Kind` Media/Box, `MediaId`, `In`, `Start`,
+    `LayoutMain()` gives segment start frames (dissolves overlap). Segment `SourceLength` =
+    Out - In + 1; `Length` = timeline frames = round-half-up(SourceLength / speed) × loops
+    (what ChangeFPS produces); `SourceOffsetAt(k)` = floor(k × speed).
+  - `OverlayItem` (`Model/Overlay.cs`): `Kind` Media/Box/Blur, `MediaId`, `In`, `Start`,
     `Length`, `Lane` (stacking order, lane 0 first), `X`/`Y`, optional `Width`/`Height`
-    stretch, `BoxColor`, `Opacity`, `FadeIn`/`FadeOut`, `Mode` (blend/add/subtract/
+    stretch, `BoxColor`, `BlurStrength`, `Opacity`, `FadeIn`/`FadeOut`, `Mode` (blend/add/subtract/
     multiply/darken/lighten), `Mask` (None/Alpha/ColorKey/MaskClip), `KeyColor`,
     `KeyTolerance`, `MaskMediaId`, `Label`.
   - `TextItem`: text, `Start`/`Length` (timeline frames), `Lane`, font/size/colour/halo
@@ -85,9 +87,9 @@ AvsEditor.slnx
 - `Media/MediaProber`: runs `ffprobe -print_format json`; `Parse` (public for tests),
   `GuessKind`; detects VFR, full range (`pc`/`yuvj*`), alpha, bit depth; skips attached pictures.
 - `Edits`: model operations used by the UI and tests: `HitTest`, `AddSegment`,
-  `CanSplitAt`/`SplitAt`, `Move`, `RemoveMedia` (also audio clips + replacement refs),
+  `CanSplitAt`/`SplitAt` (not inside looped segments; sped segments split at the shown source frame), `Move`, `RemoveMedia` (also audio clips + replacement refs),
   `AddText`/`AddAudio` (first free lane; audio drops search from the dropped lane),
-  `AddOverlay`/`AddBox` (first free overlay lane; alpha-capable media default to the
+  `AddOverlay`/`AddBox`/`AddBlur` (first free overlay lane; alpha-capable media default to the
   alpha mask), `ApplySettings` (rescales **all** frame values when fps changes),
   `MatchMedia`. `UndoHistory`: whole-project JSON snapshots, 200 deep,
   checkpoints with the same coalesce key within 1.5 s merge.
@@ -97,9 +99,10 @@ AvsEditor.slnx
   Warnings, FrameCount }`; `GenerateMediaPreview(project, media, fit)` for the source
   viewer. Emitted order:
   1. header comment, `LoadPlugin(ffms2)` if any non-image media;
-  2. one variable per (media, fit) on the main track (`m1`, `m1_fill`): `FFVideoSource(path,
+  2. one variable per (media, fit, crop) on the main track (`m1`, `m1_fill`, `m1_crop`): `FFVideoSource(path,
      fpsnum, fpsden)` (converts fps/VFR by timestamp) or `ImageSource(..., pixel_type="RGB32")
      .AssumeFPS`; `ConvertBits(8)` for >8-bit; `ColorYUV(levels="PC->TV")` for full range;
+     `Crop(l, t, -r, -b)` (rounded to the chroma subsampling);
      fit (AddBorders / resize-with-crop / stretch); `ConvertTo{PixelType}` (Rec709 if
      height ≥ 720 else Rec601 when RGB is involved); audio `FFAudioSource` →
      `ConvertAudioToFloat` → `ResampleAudio` → channel fix (`ConvertToMono` /
@@ -109,7 +112,8 @@ AvsEditor.slnx
   4. overlay media (`ov_<id>` pictures, `ovm_<id>` masks): loaded at **native** size in
      their own format (images `ImageSource(pixel_type="RGB32")` / `"Y8"` for masks;
      video `FFVideoSource` + `ConvertToY()` + `ColorYUV(levels="TV->PC")` for masks);
-  5. segments `sN = mX.Trim(in, length=n)[.Amplify(vol)]`, joined with `Dissolve`,
+  5. segments `sN = mX.Trim(in, length=n)` + speed `.AssumeFPS(fps×speed, sync_audio=true)
+     .ChangeFPS(fps).ResampleAudio(rate).Trim(0, length=m)` + `.Loop(n)` + `.Amplify(vol)`, joined with `Dissolve`,
      `FadeOut0/FadeIn0(color)` or `++` (empty main track → `BlankClip` base sized to
      text/audio/overlays);
   6. main-audio levels: `d = last` then spliced `d.Trim(..).Amplify(level)` pieces;
@@ -119,7 +123,8 @@ AvsEditor.slnx
      `Loop`-held when the media runs out), `mN` = the mask (`ShowAlpha`/`ColorKeyMask`/
      mask clip/white `BlankClip`, faded with `FadeIn0`/`FadeOut0`), then
      `oN = Overlay(last.Trim(s, length=n), pN, x=, y=, mask=, opacity=, mode=, use444=true)`
-     and `last = last.Trim(0, length=s) ++ oN ++ last.Trim(e+1, …)`;
+     and `last = last.Trim(0, length=s) ++ oN ++ last.Trim(e+1, …)`; blur boxes use
+     `pN = oN.BilinearResize(w×2/strength, …, x, y, w, h).Blur(1.0).BilinearResize(w, h)`;
   9. text: `last.Subtitle(...)`; with fades `Animate(..., "Merge", t, 0.0, t, 1.0)`;
   10. global `FadeIn0`/`FadeOut0`; `return last`.
 - `Export/ExportPlan` + `ExportRunner`: the `encode64.bat` pipeline as process steps
@@ -180,7 +185,7 @@ AvsEditor.slnx
   `ExportDialog` (output, CRF slider, preset/tune, qaac or ffmpeg AAC, progress/ETA,
   log, Play / Show in folder).
 
-## Tests (`tests/AvsEditor.Tests`, 64 tests)
+## Tests (`tests/AvsEditor.Tests`, 86 tests, ~5 s + build)
 
 - `CoreTests.cs`: rationals, JSON round trip (including overlays), prober parsing,
   generator snapshots, `EditsTests` (add/split/move/rescale/lanes/undo, overlay lane
@@ -190,7 +195,9 @@ AvsEditor.slnx
   media: project format, exact lengths, A/V sync (VFR + delayed audio), audio
   replace/mix by comparing samples, replacement-audio alignment, text fade by pixel diffs,
   overlays (box ranges, alpha and luma masks, fades, lane stacking, text on top,
-  odd sizes, length/audio preservation, short-media hold).
+  odd sizes, length/audio preservation, short-media hold), speed/loop/crop lengths and A/V
+  sync, double-speed frame picking, freeze frames, crop, blur region/range/text-on-top.
+- `M3cTests.cs`: speed length formula (matches ChangeFPS), JSON, split, rescale, generator output.
 - `ExportTests.cs`: plan arguments, progress parsing, real exports (qaac and ffmpeg AAC)
   verified with ffprobe, failing-script error log.
 - Runtime tests return early (pass) when media/tools are missing. Never use

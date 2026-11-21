@@ -5,8 +5,8 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 ## Progress (keep updated)
 
-Last updated: M3b (overlay UI) done and tested by the user, including the in-point
-rework from the review; next up is M3c.
+Last updated: M3c-a (speed, loops, crop, blur box: model + generator + tests) done;
+next up is M3c-b (their UI).
 
 | Milestone | State | Commits |
 |---|---|---|
@@ -18,10 +18,11 @@ rework from the review; next up is M3c.
 | M2b Text/audio UI | ✅ done | |
 | M3a Overlay model + generator | ✅ done | `5fe55b7` + fixup `d5dbad0` |
 | M3b Overlay UI | ✅ done, tested by user | `cce34ae` + in-point rework |
-| M3c Blur box, crop/resize, speed, freeze | planned – next | |
+| M3c-a Speed/loop/crop/blur model + generator | ✅ done | |
+| M3c-b Speed/loop/crop/blur UI, "Add ▾" menu | planned – next | |
 | M4 custom code, M5 polish | planned | |
 
-64 tests pass, clean build, 0 warnings. Checked by the agent (UIA, no mouse):
+86 tests pass, clean build, 0 warnings. (M3b note:) Checked by the agent (UIA, no mouse):
 `vids/m2b-smoke.avsproj` opens and draws lanes/items; "Add text" picks a free
 lane, selects it and opens the text panel; multiline text with quotes, size and
 empty outline apply and render in the preview. Everything with the mouse
@@ -155,7 +156,48 @@ In points (user feedback round 2, after trying M3b):
   and `Edits.ApplySettings` rescales them when the frame rate changes (rounding that
   pushes `In` past the rescaled source is fixed up then).
 
-### Next: M3c (blur box, crop/resize, speed, freeze)
+### M3c-a (built) – speed, loops, crop, blur boxes in the model and the generator
+
+Agreed with the user before building:
+
+- **Speed** is a segment property (inspector): `AssumeFPS(fps × speed, sync_audio=true)
+  .ChangeFPS(fps)` – frames dropped/repeated, audio pitch-shifted (usually muted anyway with
+  volume 0). Then `ResampleAudio(project rate)` (so `++` works) and `Trim(0, length=n)`:
+  ChangeFPS leaves the audio slightly longer/shorter than the rounded video, and without the
+  Trim the difference built up through `Loop` and at the end of the timeline (found by the
+  runtime test, ~1/3 frame per segment).
+- **Loops** is a segment property: `Loop(n)` (n = total plays). A freeze frame = split out
+  one frame (or a few) and loop it. Looped segments can't be split.
+- **No "muted" checkbox**: `KillAudio()` can't be spliced with clips that have audio, so muting
+  is volume 0 (`Amplify(0)`), which already exists.
+- **Crop** is a segment property in source pixels (`CropRect`, null = none), emitted as
+  `Crop(l, t, -r, -b)` in the source variable *before* the fit (so fit letterboxes/fills the
+  cropped picture). One source variable per (media, fit, crop) (`m1_crop`, `m1_crop2`, …).
+  Subsampled sources round odd values down (4:2:0 → even) with a warning; a crop that
+  removes the whole picture is an error and ignored. Per-segment order is
+  trim → speed → loop → volume; crop/fit live in the shared source variable. AviSynth is
+  lazy (only requested frames are processed), so crop-before-trim costs the same as
+  crop-after-trim.
+- **Blur box** is a new overlay kind (`OverlayKind.Blur`, in the overlay lanes like boxes):
+  X/Y/W/H, `BlurStrength` (default 8 = scale to a quarter, as in the user's BlurBox scripts),
+  opacity, fades. It blurs what is beneath it at that lane (main track + lower lanes, never
+  text): `o = last.Trim(s, length=n)`, `p = o.BilinearResize(w*2/strength, …, x, y, w, h)
+  .Blur(1.0).BilinearResize(w, h)`, `Overlay(o, p, x, y)`. The region is clipped to the frame
+  and made even (YV12); Mask and blend mode are ignored for blurs.
+
+Model: `Segment.Speed` (double, kept to 1/1000: `SpeedRatio`), `Loops`, `Crop`;
+`Segment.SourceLength` (= Out - In + 1) vs `Segment.Length` (timeline frames =
+round-half-up(SourceLength / speed) × loops, exactly what ChangeFPS produces – verified with
+AviSynth). `SourceOffsetAt(k)` = floor(k × speed) is the source frame ChangeFPS shows at
+timeline offset k (used by `SplitAt`). `Edits.AddBlur`; `ApplySettings` rescales source
+frames (speed is fps-independent). 22 new tests (86 total).
+
+Not done yet (M3c-b, UI): inspector fields for speed/loops/crop/blur strength, "Add ▾"
+menu button replacing the separate add buttons, blur shortcut, timeline drawing of blur
+items, and timeline trim drags for sped/looped segments (they still move In/Out by
+timeline frames 1:1).
+
+### Next: M3c-b (UI for speed, loops, crop, blur)
 
 ### Known limitations / ideas noted
 
@@ -301,7 +343,7 @@ Tool paths and arguments are configurable; progress parsed from ffmpeg output.
 | M0 ✅ | Solution skeleton, C API wrapper, host process, **open any `.avs` and scrub/play it** (replaces MPC-HC preview immediately). |
 | M1 ✅ | Project model + generator, main track (sources, trims, dissolve/fade), script view, export. Split: **M1a ✅** Core model/generator/probing + tests; **M1b ✅** UI (media bin, source viewer, timeline, inspector, script view, undo); **M1c ✅** export (ffmpeg → qaac → x264, as encode64.bat; also exports a hand-written .avs). |
 | M2 | Split: **M2a ✅** model + generator + runtime tests; **M2b** UI (text/audio lanes, inspectors, media audio replacement). Text track using core `Subtitle()` only (font/size/colour/position/fade; no SRT/ASS – subtitles ship as separate files). Audio tracks: place/trim clips (e.g. narration), per-clip gain + fades, mixer ratios between tracks and the main-track audio, and **replace audio** of a main-track segment with an external file of the same length (`AudioDub`, for pre-processed audio). Borrow features from `examples/volcontrol64fix.avs` (user's most complex script). Test media: `vids/mono.wav` (48 kHz mono s16, 29.9 s), `vids/audio-only.m4a`. |
-| M3 | Split: **M3a ✅** overlay model + generator + runtime tests; **M3b** overlay UI (lanes, drag, media-bin drop, inspector); **M3c** remaining effects (blur box, crop/resize, speed, freeze). Overlay tracks: media/box items, x/y, optional size, opacity, fades, blend modes (blend/add/subtract/multiply/darken/lighten), transparency (none/alpha/colour key/mask clip). |
+| M3 | Split: **M3a ✅** overlay model + generator + runtime tests; **M3b** overlay UI (lanes, drag, media-bin drop, inspector); **M3c** remaining effects: speed + loop (freeze = split + loop) segment properties, crop (resize = the existing fit modes), blur box as an overlay kind; split into **M3c-a ✅** model/generator and **M3c-b** UI. Overlay tracks: media/box items, x/y, optional size, opacity, fades, blend modes (blend/add/subtract/multiply/darken/lighten), transparency (none/alpha/colour key/mask clip). |
 | M4 | Custom code (all four insertion points), plugin management, AVS syntax highlighting/autocomplete. |
 | M5 | Polish: thumbnails, waveforms, shortcuts, autosave. |
 

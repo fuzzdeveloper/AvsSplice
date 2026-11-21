@@ -565,4 +565,155 @@ public class GeneratorRuntimeTests(ITestOutputHelper output)
         Assert.True(Rms(ReadAudio(clip, 24000, 4800)) > 0.001);
         Assert.Equal(0, Rms(ReadAudio(clip, 60 * 1600 + 100, 1000)));
     }
+
+    // ---- M3c: speed, loops, crop, blur boxes ------------------------------------------
+
+    [Fact]
+    public async Task Speed_Loop_Crop_LengthsMatchTheModel_AndStayInProjectFormat()
+    {
+        if (!Available("essendon-simulated-kiosk.mp4", out string kiosk) ||
+            !Available("variableFPS-withAud.mkv", out string vfr)) return;
+        var p = new Project();
+        var a = await Import(p, kiosk);
+        var b = await Import(p, vfr);
+        var s1 = Core.Edits.AddSegment(p, a, 30, 129);
+        s1.Speed = 1.5;                                                  // 100 -> 67 frames
+        s1.TransitionOut = new Transition { Kind = TransitionKind.Dissolve, Frames = 10 };
+        var s2 = Core.Edits.AddSegment(p, a, 200, 200);
+        s2.Loops = 45;                                                   // freeze frame
+        s2.Volume = 0;
+        var s3 = Core.Edits.AddSegment(p, b, 0, 59);
+        s3.Speed = 0.5;                                                  // slow motion: 120 frames
+        s3.Crop = new CropRect { Left = 100, Top = 50, Right = 60, Bottom = 10 };
+        var s4 = Core.Edits.AddSegment(p, a, 300, 339);
+        s4.Speed = 0.75;
+        s4.Loops = 2;
+
+        var g = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = Ffms2Path });
+        output.WriteLine(g.Text);
+        Assert.Empty(g.Errors);
+        Assert.Equal(67 - 10 + 45 + 120 + 2 * 53, g.FrameCount);
+        Assert.Equal(p.Timeline.LayoutMain().Length, g.FrameCount);
+
+        using var env = new ScriptEnvironment();
+        using var clip = env.Eval(g.Text);
+        AssertProjectFormat(clip, p.Settings);
+        Assert.Equal(g.FrameCount, clip.Info.NumFrames);
+        long expectedSamples = (long)Math.Round(clip.Info.NumFrames * 48000.0 / 30);
+        Assert.InRange(clip.Info.NumAudioSamples, expectedSamples - 2, expectedSamples + 2);
+        // The freeze frame is silent, the sped-up and slowed-down parts still have sound.
+        Assert.Equal(0, Rms(ReadAudio(clip, (67 - 10 + 10) * 1600, 1600 * 30)));
+        Assert.True(Rms(ReadAudio(clip, 20 * 1600, 4800)) > 0.0005, "sped-up audio should be audible");
+        var buf = new byte[clip.Info.Width * clip.Info.Height * 4];
+        using var rgb = env.Invoke("ConvertToRGB32", clip, ("matrix", "Rec709"));
+        foreach (int n in new[] { 0, 60, 100, 150, 250, clip.Info.NumFrames - 1 })
+            rgb.CopyFrameBgra(n, buf, clip.Info.Width * 4);
+    }
+
+    [Fact]
+    public async Task Speed_ShowsEveryOtherSourceFrameAtDoubleSpeed()
+    {
+        if (!Available("noaudio-low-res-clip.mp4", out string small)) return;
+        var p = new Project();
+        p.Settings.Width = 640;
+        p.Settings.Height = 424;
+        var m = await Import(p, small);
+        var opts = new GeneratorOptions { Ffms2Path = Ffms2Path };
+        Core.Edits.AddSegment(p, m, 0, 99);
+        using var env = new ScriptEnvironment();
+        using var normal = new RgbClip(env, ScriptGenerator.Generate(p, opts).Text);
+        p.Timeline.Main[0].Speed = 2;
+        var g = ScriptGenerator.Generate(p, opts);
+        output.WriteLine(g.Text);
+        using var fast = new RgbClip(env, g.Text);
+        Assert.Equal(50, fast.NumFrames);
+        foreach (int k in new[] { 0, 7, 20, 49 })
+            for (int y = 50; y < 400; y += 70)
+                Assert.Equal(normal.At(2 * k, 320, y), fast.At(k, 320, y));
+    }
+
+    [Fact]
+    public async Task Loop_OfOneFrame_IsAFreezeFrame()
+    {
+        if (!Available("essendon-simulated-kiosk.mp4", out string kiosk)) return;
+        var p = new Project();
+        p.Settings.Width = 640;
+        p.Settings.Height = 360;
+        var m = await Import(p, kiosk);
+        Core.Edits.AddSegment(p, m, 0, 29);
+        var freeze = Core.Edits.AddSegment(p, m, 30, 30);
+        freeze.Loops = 20;
+        Core.Edits.AddSegment(p, m, 31, 60);
+        var g = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = Ffms2Path });
+        output.WriteLine(g.Text);
+        Assert.Equal(80, g.FrameCount);
+        using var env = new ScriptEnvironment();
+        using var rgb = new RgbClip(env, g.Text);
+        Assert.Equal(80, rgb.NumFrames);
+        foreach (int f in new[] { 31, 40, 49 })
+            for (int y = 20; y < 360; y += 60)
+                Assert.Equal(rgb.At(30, 300, y), rgb.At(f, 300, y));
+    }
+
+    [Fact]
+    public async Task Crop_RemovesTheEdgesBeforeFitting()
+    {
+        if (!Available("heart.png", out string heart)) return;
+        // heart.png is a white heart on black; crop the left half away and stretch the rest.
+        var p = OverlayProject(248, 252);
+        var m = await Import(p, heart);
+        var s = Core.Edits.AddSegment(p, m, 0, 9);
+        s.Fit = FitMode.Stretch;
+        var opts = new GeneratorOptions { Ffms2Path = Ffms2Path };
+        using var env = new ScriptEnvironment();
+        using var full = new RgbClip(env, ScriptGenerator.Generate(p, opts).Text);
+        s.Crop = new CropRect { Left = 124 };
+        var g = ScriptGenerator.Generate(p, opts);
+        output.WriteLine(g.Text);
+        Assert.Empty(g.Errors);
+        using var cropped = new RgbClip(env, g.Text);
+        Assert.Equal((248, 252), (cropped.Width, cropped.Height));
+        // Cropped column 0 = original column 124 (the middle of the heart, white at mid-height).
+        Assert.True(Dist(full.At(0, 124, 126), cropped.At(0, 1, 126)) < 40);
+        Assert.True(Dist(full.At(0, 2, 126), cropped.At(0, 1, 126)) > 200);
+    }
+
+    [Fact]
+    public void Blur_ChangesOnlyItsRegionAndFrames_AndTextStaysSharp()
+    {
+        // A base with detail: a box of stripes made from several small boxes.
+        var p = OverlayProject();
+        for (int i = 0; i < 8; i++)
+            Core.Edits.AddBox(p, 0, 40, 4, 240, 0xFFFFFF, lane: 0).X = 100 + i * 8;
+        var opts = new GeneratorOptions { Ffms2Path = Ffms2Path };
+        using var env = new ScriptEnvironment();
+        using var sharp = new RgbClip(env, ScriptGenerator.Generate(p, opts).Text);
+        var blur = Core.Edits.AddBlur(p, 10, 20, 61, 51, x: 91, y: 31, lane: 1);   // odd size and position on YV12
+        var g = ScriptGenerator.Generate(p, opts);
+        output.WriteLine(g.Text);
+        Assert.Empty(g.Errors);
+        using var blurred = new RgbClip(env, g.Text);
+        Assert.Equal(40, blurred.NumFrames);
+        Assert.Equal(sharp.At(9, 102, 50), blurred.At(9, 102, 50));        // before the blur
+        Assert.Equal(sharp.At(30, 102, 50), blurred.At(30, 102, 50));      // after it
+        Assert.Equal(sharp.At(20, 102, 150), blurred.At(20, 102, 150));    // below the region
+        Assert.Equal(sharp.At(20, 180, 50), blurred.At(20, 180, 50));      // right of it
+        int changed = 0;
+        for (int x = 96; x < 148; x++) if (Dist(sharp.At(20, x, 50), blurred.At(20, x, 50)) > 30) changed++;
+        output.WriteLine($"changed columns: {changed}");
+        Assert.True(changed > 20, "stripes inside the region should be smeared");
+
+        // Text is drawn after overlays, so a blur in a higher lane still leaves it sharp.
+        Core.Edits.AddText(p, 0, 40, "SHARP").Size = 30;
+        var withText = ScriptGenerator.Generate(p, opts);
+        var noBlur = new Project { Settings = p.Settings, Media = p.Media,
+            Timeline = new Timeline { Overlays = p.Timeline.Overlays.Where(o => o.Kind != OverlayKind.Blur).ToList(), Texts = p.Timeline.Texts } };
+        using var a = new RgbClip(env, withText.Text);
+        using var b = new RgbClip(env, ScriptGenerator.Generate(noBlur, opts).Text);
+        int textDiff = 0;
+        for (int y = 200; y < 240; y += 2)
+            for (int x = 100; x < 220; x += 2)
+                if (Dist(a.At(20, x, y), b.At(20, x, y)) > 0) textDiff++;
+        Assert.Equal(0, textDiff);
+    }
 }

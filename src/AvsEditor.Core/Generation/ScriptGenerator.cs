@@ -62,7 +62,7 @@ public sealed class ScriptGenerator
         Header();
 
         // Each (media, fit) pair is loaded once and shared by all segments that use it.
-        var sources = new List<(string Var, MediaItem Media, FitMode Fit, int Frames)>();
+        var sources = new List<(string Var, MediaItem Media, FitMode Fit, CropRect? Crop, int Frames)>();
         var segVars = new List<string>();
         var validSegments = new List<Segment>();
         foreach (var seg in main)
@@ -71,14 +71,23 @@ public sealed class ScriptGenerator
             if (media == null) { _errors.Add($"Segment {seg.Id} refers to missing media '{seg.MediaId}'."); continue; }
             if (media.Kind == MediaKind.Audio) { _errors.Add($"{media.FileName} is audio-only and can't be on the main track."); continue; }
             if (seg.In < 0 || seg.Out < seg.In) { _errors.Add($"Segment {seg.Id} ({media.FileName}) has an invalid range {seg.In}..{seg.Out}."); continue; }
+            if (!(seg.Speed > 0) || double.IsInfinity(seg.Speed)) { _errors.Add($"Segment {seg.Id} ({media.FileName}) has an invalid speed {seg.Speed}."); continue; }
+            if (seg.Loops < 1) { _errors.Add($"Segment {seg.Id} ({media.FileName}) has an invalid loop count {seg.Loops}."); continue; }
+            if (seg.Length <= 0) { _errors.Add($"Segment {seg.Id} ({media.FileName}) is too short for speed {Float(seg.Speed)} (no frames left)."); continue; }
+            if (seg.Crop is { } c && (c.Left < 0 || c.Top < 0 || c.Right < 0 || c.Bottom < 0)) { _errors.Add($"Segment {seg.Id} ({media.FileName}) has a negative crop."); continue; }
             validSegments.Add(seg);
 
             var fit = seg.Fit ?? _s.Fit;
-            int idx = sources.FindIndex(x => x.Media == media && x.Fit == fit);
+            var crop = NormCrop(seg.Crop);
+            int idx = sources.FindIndex(x => x.Media == media && x.Fit == fit && x.Crop == crop);
             if (idx < 0)
             {
-                string v = sources.Any(x => x.Media == media) ? $"{SafeId(media.Id)}_{fit.ToString().ToLowerInvariant()}" : SafeId(media.Id);
-                sources.Add((v, media, fit, seg.Out + 1));
+                string v = SafeId(media.Id);
+                if (sources.Any(x => x.Media == media && x.Fit != fit)) v += "_" + fit.ToString().ToLowerInvariant();
+                if (crop != null) v += "_crop";
+                string unique = v;
+                for (int k = 2; sources.Any(x => x.Var == unique); k++) unique = v + k;
+                sources.Add((unique, media, fit, crop, seg.Out + 1));
             }
             else if (sources[idx].Frames < seg.Out + 1)
             {
@@ -116,10 +125,10 @@ public sealed class ScriptGenerator
             }
             else if (o.Width is not > 0 || o.Height is not > 0)
             {
-                _errors.Add($"Overlay {OverlayLabel(o)} (box) needs a positive width and height.");
+                _errors.Add($"Overlay {OverlayLabel(o)} ({o.Kind.ToString().ToLowerInvariant()}) needs a positive width and height.");
                 continue;
             }
-            if (o.Mask == OverlayMask.MaskClip)
+            if (o.Mask == OverlayMask.MaskClip && o.Kind != OverlayKind.Blur)
             {
                 maskMedia = _project.FindMedia(o.MaskMediaId ?? "");
                 if (maskMedia == null) { _errors.Add($"Overlay {OverlayLabel(o)} has no mask media (or it is missing)."); continue; }
@@ -150,7 +159,7 @@ public sealed class ScriptGenerator
             Line("# ---- media (normalized to project format) ----");
             foreach (var src in sources)
             {
-                EmitMedia(src.Var, src.Media, src.Fit, src.Frames);
+                EmitMedia(src.Var, src.Media, src.Fit, src.Frames, src.Crop);
                 Line();
             }
         }
@@ -199,15 +208,34 @@ public sealed class ScriptGenerator
             var seg = validSegments[i];
             var media = _project.FindMedia(seg.MediaId)!;
             var fit = seg.Fit ?? _s.Fit;
-            string mv = sources.First(x => x.Media == media && x.Fit == fit).Var;
+            var crop = NormCrop(seg.Crop);
+            string mv = sources.First(x => x.Media == media && x.Fit == fit && x.Crop == crop).Var;
             string sv = "s" + (i + 1);
             segVars.Add(sv);
 
             string label = seg.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
             if (media.FramesAt(_s.Fps) is int total && seg.Out >= total)
                 _warnings.Add($"Segment {i + 1} ({media.FileName}) ends at frame {seg.Out}, past the end of the media ({(media.IsMeasured(_s.Fps) ? "" : "~")}{total} frames).");
-            string vol = Math.Abs(seg.Volume - 1) > 1e-9 ? $".Amplify({Float(Math.Max(0, seg.Volume))})" : "";
-            Line($"{sv} = {mv}.Trim({seg.In}, length={seg.Length}){vol}  # seg {i + 1}{label}: {Comment(media.FileName)} [{seg.In}..{seg.Out}]");
+            // Order: trim -> speed -> loop -> volume (crop and fit happen in the source variable).
+            var fx = new List<string>();
+            var notes = new List<string>();
+            if (seg.HasSpeed)
+            {
+                var (sn, sd) = seg.SpeedRatio;
+                var fast = new Rational(_s.Fps.Num * sn, _s.Fps.Den * sd);
+                // ChangeFPS keeps the audio as is (slightly longer/shorter than the rounded video):
+                // Trim cuts or pads it to the video, so ++ and Loop stay in sync.
+                fx.Add($".AssumeFPS({fast.Num}, {fast.Den}, sync_audio=true).ChangeFPS({_s.Fps.Num}, {_s.Fps.Den}).ResampleAudio({_s.AudioRate}).Trim(0, length={seg.SpeedLength(seg.SourceLength)})");
+                notes.Add($"speed {Float((double)sn / sd)}x");
+            }
+            if (seg.Loops > 1)
+            {
+                fx.Add($".Loop({seg.Loops})");
+                notes.Add($"plays {seg.Loops} times");
+            }
+            if (Math.Abs(seg.Volume - 1) > 1e-9) fx.Add($".Amplify({Float(Math.Max(0, seg.Volume))})");
+            string extra = notes.Count > 0 ? $" ({string.Join(", ", notes)}: {seg.Length} frames)" : "";
+            Line($"{sv} = {mv}.Trim({seg.In}, length={seg.SourceLength}){string.Concat(fx)}  # seg {i + 1}{label}: {Comment(media.FileName)} [{seg.In}..{seg.Out}]{extra}");
         }
         Line();
 
@@ -305,6 +333,12 @@ public sealed class ScriptGenerator
             if (n < o.Length)
                 _warnings.Add($"Overlay {OverlayLabel(o)} is cut off at the end of the video ({o.Length - n} frames).");
 
+            if (o.Kind == OverlayKind.Blur)
+            {
+                EmitBlur(k, o, s, e, n, length);
+                continue;
+            }
+
             string pic = "p" + k;
             var (pw, ph) = EmitOverlayPicture(pic, o, media, n);
             string? mask = EmitOverlayMask("m" + k, o, pic, maskMedia, n, pw, ph);
@@ -328,6 +362,46 @@ public sealed class ScriptGenerator
             string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
             Line($"last = {before}o{k}{after}");
         }
+    }
+
+    /// <summary>
+    /// A blur box: the region of the picture beneath it (main track and lower lanes, not text) is
+    /// scaled down to 2/strength of its size, blurred and scaled back up (as in the user's BlurBox
+    /// scripts), then overlaid in place. Opacity and fades work as for other overlays. The region
+    /// is clipped to the frame and its size made even so it works on 4:2:0 projects.
+    /// </summary>
+    private void EmitBlur(int k, OverlayItem o, int s, int e, int n, int length)
+    {
+        int W = _s.Width, H = _s.Height;
+        int x0 = Math.Max(0, o.X), y0 = Math.Max(0, o.Y);
+        int x1 = Math.Min(W, o.X + (o.Width ?? 0)), y1 = Math.Min(H, o.Y + (o.Height ?? 0));
+        // Even size (grow towards the frame edge when possible) for subsampled formats.
+        if ((x1 - x0) % 2 != 0) { if (x1 < W) x1++; else x0 = Math.Max(0, x0 - 1); }
+        if ((y1 - y0) % 2 != 0) { if (y1 < H) y1++; else y0 = Math.Max(0, y0 - 1); }
+        int w = x1 - x0, h = y1 - y0;
+        if (w < 2 || h < 2)
+        {
+            _warnings.Add($"Blur {OverlayLabel(o)} is outside the frame and has no effect.");
+            return;
+        }
+        int strength = Math.Clamp(o.BlurStrength, 2, 100);
+        int sw = Math.Clamp((int)Math.Round(w * 2.0 / strength / 2) * 2, 4, Math.Max(4, w));
+        int sh = Math.Clamp((int)Math.Round(h * 2.0 / strength / 2) * 2, 4, Math.Max(4, h));
+
+        string pic = "p" + k;
+        string label = o.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
+        Line($"# overlay {k}{label}: blur {w}x{h} at ({x0}, {y0}), frames {s}..{e} (strength {strength})");
+        Line($"o{k} = last.Trim({s}, length={n})");
+        Line($"{pic} = o{k}.BilinearResize({sw}, {sh}, {x0}, {y0}, {w}, {h}).Blur(1.0).BilinearResize({w}, {h})");
+        string? mask = EmitOverlayMask("m" + k, o, pic, null, n, w, h, ignoreMaskSetting: true);
+
+        var args = new List<string> { pic, $"x={x0}", $"y={y0}" };
+        if (mask != null) args.Add($"mask={mask}");
+        if (o.Opacity < 1) args.Add($"opacity={Float(Math.Clamp(o.Opacity, 0, 1))}");
+        Line($"o{k} = Overlay(o{k}, {string.Join(", ", args)})");
+        string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
+        string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
+        Line($"last = {before}o{k}{after}");
     }
 
     /// <summary>Emits the overlay picture clip and returns its size in pixels.</summary>
@@ -388,11 +462,11 @@ public sealed class ScriptGenerator
     /// none is needed. Fades are implemented by ramping this mask, so an overlay with a fade but
     /// no mask gets a plain white mask.
     /// </summary>
-    private string? EmitOverlayMask(string mask, OverlayItem o, string pic, MediaItem? maskMedia, int n, int pw, int ph)
+    private string? EmitOverlayMask(string mask, OverlayItem o, string pic, MediaItem? maskMedia, int n, int pw, int ph, bool ignoreMaskSetting = false)
     {
         bool fades = o.FadeIn > 0 || o.FadeOut > 0;
         bool defined = false;
-        switch (o.Mask)
+        switch (ignoreMaskSetting ? OverlayMask.None : o.Mask)
         {
             case OverlayMask.Alpha:
                 Line($"{mask} = {pic}.ConvertToRGB32().ShowAlpha(pixel_type=\"y\")  # alpha channel as mask");
@@ -661,7 +735,7 @@ public sealed class ScriptGenerator
     /// Emits <c>v = …</c> lines that load a media item and normalize it to the project format.
     /// <paramref name="frames"/> is the length needed (only used for still images).
     /// </summary>
-    private void EmitMedia(string v, MediaItem media, FitMode fit, int frames)
+    private void EmitMedia(string v, MediaItem media, FitMode fit, int frames, CropRect? crop = null)
     {
         var info = media.Info;
         string path = Quote(media.Path);
@@ -691,15 +765,50 @@ public sealed class ScriptGenerator
                 break;
         }
 
-        EmitFit(v, info, fit);
+        var (w, h) = EmitCrop(v, media, info, crop, isRgb);
+        EmitFit(v, w, h, fit);
         EmitPixelType(v, media, info, isRgb);
         EmitAudio(v, media, info, path);
     }
 
-    private void EmitFit(string v, MediaInfo? info, FitMode fit)
+    private static CropRect? NormCrop(CropRect? c) => c == null || c.IsEmpty ? null : c;
+
+    /// <summary>
+    /// Emits <c>Crop</c> (in source pixels, before fitting) and returns the size left. Subsampled
+    /// YUV sources can only be cropped by whole chroma samples (even values for 4:2:0), so odd
+    /// values are rounded down to fit, with a warning.
+    /// </summary>
+    private (int Width, int Height) EmitCrop(string v, MediaItem media, MediaInfo? info, CropRect? crop, bool isRgb)
     {
-        if (info == null || info.Width <= 0 || info.Height <= 0) return;
-        int w = info.Width, h = info.Height, W = _s.Width, H = _s.Height;
+        int w = info?.Width ?? 0, h = info?.Height ?? 0;
+        if (crop == null) return (w, h);
+
+        int mx = 1, my = 1;
+        if (!isRgb && media.Kind != MediaKind.Image)
+        {
+            string pf = info?.PixelFormat ?? "yuv420p";
+            if (pf.StartsWith("yuv411") || pf.StartsWith("yuvj411")) mx = 4;
+            else if (pf.StartsWith("yuv422") || pf.StartsWith("yuvj422")) mx = 2;
+            else if (!(pf.StartsWith("yuv444") || pf.StartsWith("yuvj444") || pf.StartsWith("gray") || pf.StartsWith("y8"))) (mx, my) = (2, 2);
+        }
+        int l = crop.Left / mx * mx, r = crop.Right / mx * mx, t = crop.Top / my * my, b = crop.Bottom / my * my;
+        if (l != crop.Left || r != crop.Right || t != crop.Top || b != crop.Bottom)
+            _warnings.Add($"Crop of {media.FileName} rounded to multiples of {mx}x{my} pixels for its chroma subsampling ({l}, {t}, {r}, {b}).");
+        if (w > 0 && h > 0 && (l + r >= w || t + b >= h))
+        {
+            _errors.Add($"Crop of {media.FileName} ({l}, {t}, {r}, {b}) removes the whole {w}x{h} picture; ignored.");
+            return (w, h);
+        }
+        if (l + r + t + b == 0) return (w, h);
+        string size = w > 0 && h > 0 ? $" -> {w - l - r}x{h - t - b}" : "";
+        Line($"{v} = {v}.Crop({l}, {t}, {-r}, {-b})  # crop left/top/right/bottom{size}");
+        return w > 0 && h > 0 ? (w - l - r, h - t - b) : (w, h);
+    }
+
+    private void EmitFit(string v, int w, int h, FitMode fit)
+    {
+        if (w <= 0 || h <= 0) return;
+        int W = _s.Width, H = _s.Height;
         if (w == W && h == H) return;
         string r = _s.Resizer;
 

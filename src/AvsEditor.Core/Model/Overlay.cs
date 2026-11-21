@@ -6,6 +6,11 @@ public enum OverlayKind
     Media,
     /// <summary>A solid colour rectangle (a "plate": darkening a region, a backing bar for text, …).</summary>
     Box,
+    /// <summary>
+    /// Blurs (pixelates and smooths) a rectangle of whatever is underneath: the main track and any
+    /// lower overlay lanes, but never the text. For hiding faces, names, screens, …
+    /// </summary>
+    Blur,
 }
 
 /// <summary>What makes the overlay transparent (besides opacity and fades).</summary>
@@ -62,7 +67,8 @@ public sealed class OverlayItem
     public int Y { get; set; }
 
     /// <summary>
-    /// Size in pixels: the box size for <see cref="OverlayKind.Box"/> (required), or an
+    /// Size in pixels: the box/blur size for <see cref="OverlayKind.Box"/> and
+    /// <see cref="OverlayKind.Blur"/> (required), or an
     /// optional stretch of the media for <see cref="OverlayKind.Media"/> (null = native size).
     /// </summary>
     public int? Width { get; set; }
@@ -70,6 +76,12 @@ public sealed class OverlayItem
 
     /// <summary>Fill colour of a box, 0xRRGGBB.</summary>
     public int BoxColor { get; set; }
+
+    /// <summary>
+    /// How strong a <see cref="OverlayKind.Blur"/> is: the region is scaled down to 2/strength of its
+    /// size, blurred and scaled back up (8 = a quarter size, like the user's BlurBox scripts). 2..100.
+    /// </summary>
+    public int BlurStrength { get; set; } = 8;
 
     /// <summary>0 = invisible, 1 = fully opaque (multiplied with the mask).</summary>
     public double Opacity { get; set; } = 1.0;
