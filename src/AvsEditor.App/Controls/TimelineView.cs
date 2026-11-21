@@ -498,8 +498,11 @@ public sealed class TimelineView : FrameworkElement
                     : o.Kind == OverlayKind.Blur ? $"blur {o.Width ?? 0}×{o.Height ?? 0}"
                     : _project.FindMedia(o.MediaId)?.FileName ?? "(missing media)";
                 dc.DrawText(Text(name, 11, dpi, Brushes.White, bold: true), new Point(r.X + 4, r.Y + 1));
+                // Second line like the main track's: source range (when there is one) and
+                // duration, then the settings that differ from the defaults.
                 var info = new List<string>();
-                if (o.In > 0 && Edits.OverlayHasSource(_project, o)) info.Add("in " + o.In);
+                if (Edits.OverlayHasSource(_project, o)) info.Add($"{o.In}–{o.Out}");
+                info.Add($"({FormatDuration(o.Length)})");
                 if (o.Opacity < 1) info.Add("op " + FormatNum(o.Opacity));
                 if (o.Kind == OverlayKind.Blur) info.Add("strength " + o.BlurStrength);
                 else
@@ -508,8 +511,7 @@ public sealed class TimelineView : FrameworkElement
                     if (o.Mask != OverlayMask.None) info.Add(o.Mask.ToString().ToLowerInvariant());
                     if (o.Mode != OverlayMode.Blend) info.Add(o.Mode.ToString().ToLowerInvariant());
                 }
-                if (info.Count == 0) info.Add(FormatDuration(o.Length));
-                dc.DrawText(Text(string.Join("  ", info), 10, dpi, TextBrush), new Point(r.X + 4, r.Y + 16));
+                dc.DrawText(Text(string.Join("  ", info), 11, dpi, TextBrush), new Point(r.X + 4, r.Y + 16));
                 dc.Pop();
             }
         }
@@ -550,10 +552,10 @@ public sealed class TimelineView : FrameworkElement
                 dc.PushClip(new RectangleGeometry(new Rect(r.X + 2, r.Y, r.Width - 4, r.Height)));
                 string name = a.Label is { Length: > 0 } l ? l : _project.FindMedia(a.MediaId)?.FileName ?? "(missing media)";
                 dc.DrawText(Text(name, 11, dpi, Brushes.White, bold: true), new Point(r.X + 4, r.Y + 1));
-                var info = new List<string>();
+                var info = new List<string> { $"{a.In}–{a.Out}", $"({FormatDuration(a.Length)})" };
                 if (Math.Abs(a.Volume - 1) > 1e-9) info.Add("vol " + FormatNum(a.Volume));
                 if (Math.Abs(a.MainVolume - 1) > 1e-9) info.Add(a.MainVolume <= 0 ? "replaces main" : "main " + FormatNum(a.MainVolume));
-                dc.DrawText(Text(info.Count > 0 ? string.Join("  ", info) : FormatDuration(a.Length), 10, dpi, TextBrush), new Point(r.X + 4, r.Y + 16));
+                dc.DrawText(Text(string.Join("  ", info), 11, dpi, TextBrush), new Point(r.X + 4, r.Y + 16));
                 dc.Pop();
             }
         }
