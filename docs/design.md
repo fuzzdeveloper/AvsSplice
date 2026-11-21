@@ -251,6 +251,15 @@ Open questions and next steps: [`next-steps.md`](next-steps.md).
   `Play()` created a new WASAPI output on the UI thread and `WasapiOut.Init` costs
   ~250–350 ms. The device is now prepared once in the background and kept across
   pauses (and across re-opens with the same audio format), so resume is one frame.
+- Scrub latency while paused (measured, not a queue): the engine keeps a single
+  "newest request wins" target and only ever has one frame fetch in flight, with
+  pooled buffers (~6 KB allocated per seek, no LOH churn), so there is no backlog to
+  drain. Request→display is 2–8 ms on their test clip when FFMS2 can walk forward
+  from the current position and 40–60 ms when it has to jump back to a keyframe;
+  heavy filter chains scale that up (that cost is per-frame script evaluation, not
+  queueing). The paused preview now also re-uses the frame that is already on screen
+  (`_shown`): pausing, pressing play again and seeking to the same frame no longer
+  decode it a second time, and a pause no longer re-serves the last drag target.
 - Generated helper variable names (`d`, `aN`, `tN`, `sN`, `mN`) may need namespacing
   when custom code arrives (M4).
 - Per-clip "convert to CFR with ffmpeg first" fallback for problem VFR files is planned

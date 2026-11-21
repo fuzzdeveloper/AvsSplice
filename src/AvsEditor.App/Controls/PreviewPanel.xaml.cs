@@ -234,7 +234,7 @@ public partial class PreviewPanel : UserControl
         if (frame != null)
         {
             try { Present(frame); }
-            finally { _engine.Recycle(frame); }
+            finally { _engine.Presented(frame); }
         }
 
         if (ended)

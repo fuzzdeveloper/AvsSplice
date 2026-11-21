@@ -36,6 +36,10 @@ internal sealed class PreviewEngine : IDisposable
     private volatile int _requestedFrame = -1;
     private int _lastFetched = -1;
     private int _lastFetchedGeneration = -1;
+    /// <summary>The frame currently on screen, kept out of the free pool (UI thread). Pressing
+    /// play while paused re-uses it instead of decoding the same frame again, and a seek to the
+    /// frame that is already displayed does not re-render it.</summary>
+    private FrameBuffer? _shown;
 
     // Playback state
     private volatile bool _playing;
@@ -97,9 +101,10 @@ internal sealed class PreviewEngine : IDisposable
         Stop();
         Interlocked.Increment(ref _generation);
         Interlocked.Increment(ref _audioGen);
-        _info = null;
         _frameError = null;
         DrainReady();
+        DropShown(); // the on-screen frame belongs to the previous script
+        _info = null;
 
         FrameServerClient? stale = null;
         lock (_clientLock)
@@ -165,6 +170,7 @@ internal sealed class PreviewEngine : IDisposable
         Interlocked.Increment(ref _audioGen);
         _info = null;
         DrainReady();
+        DropShown();
         _audioPending = false;
         DropAudio();
         lock (_clientLock)
@@ -179,6 +185,14 @@ internal sealed class PreviewEngine : IDisposable
     public void RequestFrame(int n)
     {
         _requestedFrame = n;
+        // Scrub position that is already on screen (e.g. pausing, or dragging within one frame):
+        // don't decode it a second time, it would only hold up the next request.
+        if (!_playing && _shown is { } shown && shown.Frame == n && shown.Generation == _generation)
+        {
+            _lastFetched = n;
+            _lastFetchedGeneration = _generation;
+            return;
+        }
         _wake.Set();
     }
 
@@ -198,8 +212,17 @@ internal sealed class PreviewEngine : IDisposable
         // _playing before the new generation: otherwise the worker can serve the last scrub
         // request under the play generation, and that frame blocks the head of the play queue.
         _playing = true;
+        int prevGen = _generation;
         Interlocked.Increment(ref _generation);
         DrainReady();
+        // The frame on screen is the one playback starts from (pause -> play, or play after a
+        // scrub): re-tag it as the first frame of this play instead of decoding it again.
+        if (_shown is { } shown && shown.Frame == fromFrame && shown.Generation == prevGen)
+        {
+            shown.Generation = _generation;
+            _shown = null;
+            _ready.Enqueue(shown);
+        }
 
         // The audio device is prepared when the script is opened; report a setup failure
         // once, when the user actually tries to play.
@@ -223,8 +246,14 @@ internal sealed class PreviewEngine : IDisposable
             try { _audio?.Pause(); } catch { /* device gone */ }
         if (!wasPlaying) return;
         _clock.Stop();
+        // Drop the last scrub target: after a pause the only frame that matters is the one
+        // the panel asks for, and re-serving the old one both wastes a decode and can make
+        // the preview jump back before that request arrives.
+        _requestedFrame = -1;
         Interlocked.Increment(ref _generation);
         DrainReady();
+        // The pixels on screen are still the frame they claim to be; only the queue is stale.
+        if (_shown != null) _shown.Generation = _generation;
         _wake.Set();
     }
 
@@ -402,6 +431,22 @@ internal sealed class PreviewEngine : IDisposable
         if (info != null && f.Data.Length == info.FrameBytes) _free.Add(f);
     }
 
+    /// <summary>Hands back a frame the UI has shown; the latest one is kept for an instant
+    /// resume (see <see cref="Play"/>), older ones go back to the pool.</summary>
+    public void Presented(FrameBuffer f)
+    {
+        var old = _shown;
+        _shown = f;
+        if (old != null) Recycle(old);
+    }
+
+    private void DropShown()
+    {
+        var shown = _shown;
+        _shown = null;
+        if (shown != null) Recycle(shown);
+    }
+
     private void DrainReady()
     {
         while (_ready.TryDequeue(out var f)) Recycle(f);
@@ -452,6 +497,13 @@ internal sealed class PreviewEngine : IDisposable
                     int target = _playTargetFrame;
                     if (playNext < target) playNext = target;
                     if (playNext >= info.FrameCount) continue;
+                    // Already queued (the frame the paused preview was showing, re-tagged by
+                    // Play): no need to decode it again.
+                    if (_ready.TryPeek(out var head) && head.Generation == gen && head.Frame == playNext)
+                    {
+                        playNext++;
+                        continue;
+                    }
 
                     var buf = RentBuffer(info, gen, playNext);
                     client.GetFrame(playNext, buf.Data);
@@ -502,6 +554,7 @@ internal sealed class PreviewEngine : IDisposable
         Interlocked.Increment(ref _generation);
         Interlocked.Increment(ref _audioGen); // invalidate a pending audio prepare
         _audioPending = false;
+        DropShown();
         DropAudio();
         _wake.Set();
         _worker.Join(2000);

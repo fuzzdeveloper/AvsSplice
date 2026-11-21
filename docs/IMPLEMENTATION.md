@@ -192,6 +192,13 @@ AvsEditor.slnx
   ~250–350 ms, so re-creating the output per `Play()` made every unpause wait. A
   format-matching device is rebound to the new script on re-open, and a silent script
   keeps it (paused).
+  Scrubbing holds no queue: `RequestFrame` sets one latest-wins target and the worker
+  has at most one fetch in flight (buffers pooled). The panel hands every shown frame
+  back via `Presented`; the engine keeps the newest one in `_shown` (out of the pool)
+  so `Play` re-tags it as the first frame instead of decoding it again, and
+  `RequestFrame` for the frame already on screen returns without work. `Stop` clears
+  the pending scrub target (a pause must not re-serve the last drag position) and the
+  play worker skips fetching a frame that is already queued.
   Frames are tagged with a generation; `Play` must set `_playing` *before* bumping it
   (else a scrub frame gets the play generation and blocks the queue).
 - `Preview/MediaMeasurer`: separate host used only to open a media-preview script and
