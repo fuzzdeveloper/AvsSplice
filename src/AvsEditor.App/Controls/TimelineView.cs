@@ -43,6 +43,12 @@ public sealed class TimelineView : FrameworkElement
     private double _ppf = 1;        // pixels per frame
     private double _scroll;         // first visible frame
     private bool _autoFit = true;
+    /// <summary>
+    /// Frames the last auto-fit made room for. While a drag is in progress auto-fit only
+    /// zooms out when the content grows past this, never in (a shrinking trim would
+    /// otherwise rescale the view under the mouse).
+    /// </summary>
+    private double _fitFrames;
 
     private enum DragKind { None, Scrub, TrimIn, TrimOut, MovePending, Move }
     private DragKind _drag;
@@ -173,7 +179,7 @@ public sealed class TimelineView : FrameworkElement
     {
         _sel = Validate(_sel);
         UpdateHeight();
-        if (_autoFit) FitAll(raise: false);
+        if (_autoFit && (_drag == DragKind.None || ContentEnd > _fitFrames)) FitAll(raise: false);
         InvalidateVisual();
         ViewChanged?.Invoke();
     }
@@ -182,6 +188,7 @@ public sealed class TimelineView : FrameworkElement
     {
         _autoFit = true;
         double frames = Math.Max(ContentEnd, 30 * 10);
+        _fitFrames = frames;
         _ppf = Math.Max(0.0005, (Math.Max(100, ActualWidth) - LeftPad - 20) / frames);
         _scroll = 0;
         InvalidateVisual();
@@ -966,6 +973,8 @@ public sealed class TimelineView : FrameworkElement
     private void EndDrag()
     {
         _insertMarker = -1;
+        // Auto-fit was held while dragging (only growing was allowed): fit the result now.
+        if (_autoFit) FitAll();
         UpdateHeight();
         InvalidateVisual();
         if (_editStarted) EditCompleted?.Invoke();

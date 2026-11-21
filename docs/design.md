@@ -214,6 +214,9 @@ Done in M3c-b (UI): see below.
   (the last two disabled with a tooltip when the bin selection can't supply them).
   Edit menu has "Add blur box at playhead" (U); shortcuts dialog updated.
 - Split on a looped segment says why it can't split.
+- From the user's todo: the auto-fitted timeline no longer zooms in while an edge is being
+  dragged shorter (no fixed point to drag towards); growing past the view still zooms out.
+  The view is refitted when the mouse is released.
 - Checked by the agent via UIA/keyboard (no mouse): Add ▾ → Blur box adds and selects it
   (strength 8, 160×106 centred); split, then speed 2 → 86 frames, plays 3 → 258, crop top
   41 → rounded to 40 with a warning in the Script tab; speed 500 refused; split of the
