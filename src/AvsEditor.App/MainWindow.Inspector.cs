@@ -350,7 +350,7 @@ public partial class MainWindow
                 break;
             }
             case nameof(SegLoops) when seg != null && Int(out int v) && v >= 1 && Math.Min(v, 100_000) != seg.Loops:
-                Apply("Change plays", () => seg.Loops = Math.Min(v, 100_000));
+                Apply("Change loop", () => seg.Loops = Math.Min(v, 100_000));
                 break;
             case nameof(SegCropLeft) or nameof(SegCropTop) or nameof(SegCropRight) or nameof(SegCropBottom)
                 when seg != null && CropValue(out int v):

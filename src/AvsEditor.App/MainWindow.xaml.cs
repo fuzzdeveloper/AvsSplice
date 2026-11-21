@@ -253,13 +253,14 @@ public partial class MainWindow : Window
         {
             switch (e.Key)
             {
-                case Key.I when _mode == PreviewMode.Source: SetMarkIn(); e.Handled = true; return;
-                case Key.O when _mode == PreviewMode.Source: SetMarkOut(); e.Handled = true; return;
                 case Key.S when _mode == PreviewMode.Timeline: Split(); e.Handled = true; return;
                 case Key.T: AddText(); e.Handled = true; return;
-                case Key.O: OnAddOverlay(this, new RoutedEventArgs()); e.Handled = true; return;
                 case Key.B: AddBox(); e.Handled = true; return;
                 case Key.U: AddBlur(); e.Handled = true; return;
+                // Up/Down select the previous/next segment (1-frame segments are hard to click),
+                // unless a list, combo box, slider or menu has the keys.
+                case Key.Up or Key.Down when Keyboard.FocusedElement is not (ListBoxItem or ListBox or ComboBox or ComboBoxItem or Slider or MenuItem):
+                    Timeline.SelectAdjacentSegment(e.Key == Key.Up ? -1 : 1); e.Handled = true; return;
                 case Key.Delete when Keyboard.FocusedElement is not ListBoxItem && Keyboard.FocusedElement != MediaList:
                     DeleteSelectedSegment(); e.Handled = true; return;
                 case Key.Delete:
@@ -372,18 +373,17 @@ public partial class MainWindow : Window
         "F2 / F3\tTimeline / source preview\n" +
         "F4\tGenerated script\n" +
         "F5\tReload preview\n" +
-        "I / O\tSet in / out (source preview)\n" +
         "S\tSplit segment at playhead\n" +
+        "Up / Down\tSelect the previous / next segment\n" +
         "T\tAdd text at the playhead\n" +
-        "O\tAdd the selected media as an overlay at the playhead\n" +
         "B\tAdd a colour box (plate) at the playhead\n" +
         "U\tAdd a blur box at the playhead\n" +
         "Del\tDelete the selected segment / overlay / text / audio clip\n" +
         "Ctrl+Z / Ctrl+Y\tUndo / redo\n\n" +
         "Ctrl+N / O / S\tNew / open / save project\n" +
         "Ctrl+I\tImport media\n\n" +
-        "Timeline: drag edges to trim (on a looped segment they change how many times it\n" +
-        "plays), drag segments to reorder, drag overlay/text/audio\n" +
+        "Timeline: drag edges to trim (on a looped segment they change the loop count),\n" +
+        "drag segments to reorder, drag overlay/text/audio\n" +
         "items to move them (also to another lane), drop media on an audio lane to add\n" +
         "its audio, or on an overlay lane to place a picture over the video (higher\n" +
         "lanes are drawn on top, text always on top of that), double-click a segment to\n" +

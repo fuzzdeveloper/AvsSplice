@@ -28,7 +28,7 @@ public sealed class TimelineView : FrameworkElement
     private const double RulerHeight = 22;
     private const double TrackTop = 30;
     private const double TrackHeight = 58;
-    private const double OverlayLaneHeight = 26;
+    private const double OverlayLaneHeight = 32; // as audio: both show a name + an info line
     private const double TextLaneHeight = 24;
     private const double AudioLaneHeight = 32;
     private const double LaneGap = 2;
@@ -497,7 +497,7 @@ public sealed class TimelineView : FrameworkElement
                     : o.Kind == OverlayKind.Box ? $"box {o.Width ?? 0}×{o.Height ?? 0}"
                     : o.Kind == OverlayKind.Blur ? $"blur {o.Width ?? 0}×{o.Height ?? 0}"
                     : _project.FindMedia(o.MediaId)?.FileName ?? "(missing media)";
-                dc.DrawText(Text(name, 11, dpi, Brushes.White, bold: true), new Point(r.X + 4, r.Y + 2));
+                dc.DrawText(Text(name, 11, dpi, Brushes.White, bold: true), new Point(r.X + 4, r.Y + 1));
                 var info = new List<string>();
                 if (o.In > 0 && Edits.OverlayHasSource(_project, o)) info.Add("in " + o.In);
                 if (o.Opacity < 1) info.Add("op " + FormatNum(o.Opacity));
@@ -509,7 +509,7 @@ public sealed class TimelineView : FrameworkElement
                     if (o.Mode != OverlayMode.Blend) info.Add(o.Mode.ToString().ToLowerInvariant());
                 }
                 if (info.Count == 0) info.Add(FormatDuration(o.Length));
-                dc.DrawText(Text(string.Join("  ", info), 10, dpi, TextBrush), new Point(r.X + 4, r.Y + 14));
+                dc.DrawText(Text(string.Join("  ", info), 10, dpi, TextBrush), new Point(r.X + 4, r.Y + 16));
                 dc.Pop();
             }
         }
@@ -1021,6 +1021,28 @@ public sealed class TimelineView : FrameworkElement
         _sel = s;
         InvalidateVisual();
         SelectionChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Keyboard selection on the main track (Up/Down): selects the previous/next segment, or
+    /// the one under the playhead when no segment is selected, and scrolls it into view.
+    /// </summary>
+    public void SelectAdjacentSegment(int direction)
+    {
+        if (_project == null || _project.Timeline.Main.Count == 0) return;
+        var (starts, _) = _project.Timeline.LayoutMain();
+        int count = starts.Length, index;
+        if (_sel.Kind == TimelineItemKind.Segment)
+            index = Math.Clamp(_sel.Index + direction, 0, count - 1);
+        else
+        {
+            index = 0;
+            for (int i = 0; i < count; i++) if (starts[i] <= _playhead) index = i;
+        }
+        SetSelected(new TimelineSel(TimelineItemKind.Segment, index));
+        int start = starts[index], end = start + _project.Timeline.Main[index].Length;
+        if (ActualWidth > 0 && (end < _scroll || start > _scroll + VisibleFrames))
+            ScrollFrames = Math.Max(0, start - VisibleFrames * 0.1);
     }
 
     // ---- Drop from media bin ----------------------------------------------------------------------

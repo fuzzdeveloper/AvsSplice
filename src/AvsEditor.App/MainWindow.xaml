@@ -71,7 +71,7 @@
                 <Separator />
                 <MenuItem Header="_Split at playhead" InputGestureText="S" Click="OnSplit" />
                 <MenuItem Header="Add _text at playhead" InputGestureText="T" Click="OnAddText" />
-                <MenuItem Header="Add _overlay from selected media" InputGestureText="O" Click="OnAddOverlay" />
+                <MenuItem Header="Add _overlay from selected media" Click="OnAddOverlay" />
                 <MenuItem Header="Add _box (plate) at playhead" InputGestureText="B" Click="OnAddBox" />
                 <MenuItem Header="Add b_lur box at playhead" InputGestureText="U" Click="OnAddBlur" />
                 <MenuItem Header="_Delete selected" InputGestureText="Del" Click="OnDeleteSegment" />
@@ -135,7 +135,7 @@
                                 <MenuItem Header="Show in source viewer" Click="OnMediaShowSource" />
                                 <MenuItem Header="Add to timeline" Click="OnAddSelectedMedia" />
                                 <MenuItem x:Name="AddAsAudioMenu" Header="Add audio only (at playhead)" Click="OnAddSelectedMediaAudio" />
-                                <MenuItem x:Name="AddAsOverlayMenu" Header="Add as overlay (at playhead)" InputGestureText="O" Click="OnAddSelectedMediaOverlay" />
+                                <MenuItem x:Name="AddAsOverlayMenu" Header="Add as overlay (at playhead)" Click="OnAddSelectedMediaOverlay" />
                                 <MenuItem x:Name="ReplaceAudioMenu" Header="Replace audio with" SubmenuOpened="OnReplaceAudioMenuOpened">
                                     <MenuItem Header="(none)" />
                                 </MenuItem>
@@ -178,8 +178,8 @@
                             </Border>
                             <Border x:Name="SourceBar" DockPanel.Dock="Bottom" Background="#FF303034" Padding="6,4" Visibility="Collapsed">
                                         <WrapPanel>
-                                            <Button Style="{StaticResource BarButton}" x:Name="MarkInButton" Content="Set in [I]" Click="OnMarkIn" />
-                                            <Button Style="{StaticResource BarButton}" x:Name="MarkOutButton" Content="Set out [O]" Click="OnMarkOut" />
+                                            <Button Style="{StaticResource BarButton}" x:Name="MarkInButton" Content="Set in" Click="OnMarkIn" />
+                                            <Button Style="{StaticResource BarButton}" x:Name="MarkOutButton" Content="Set out" Click="OnMarkOut" />
                                             <TextBlock x:Name="MarkText" Foreground="#FFDDDDDD" VerticalAlignment="Center" Margin="6,0,12,0" FontFamily="Consolas" />
                                             <Button Style="{StaticResource BarButton}" x:Name="SourceAddButton" Content="Add to timeline" Click="OnSourceAdd" ToolTip="Insert the in/out range after the selected segment (or at the end)" />
                                             <Button Style="{StaticResource BarButton}" x:Name="UpdateSegmentButton" Content="Update segment" Click="OnSourceUpdate" ToolTip="Apply this in/out range to the segment being edited" />
@@ -227,9 +227,9 @@
                                 <TextBlock Grid.Row="4" Style="{StaticResource InspectorLabel}" Text="Speed" />
                                 <TextBox Grid.Row="4" Grid.Column="1" x:Name="SegSpeed" Style="{StaticResource InspectorBox}"
                                          ToolTip="1 = normal, 2 = twice as fast, 0.5 = half speed (frames are dropped or repeated; the audio pitch changes – set the volume to 0 to mute it)" />
-                                <TextBlock Grid.Row="5" Style="{StaticResource InspectorLabel}" Text="Plays" />
+                                <TextBlock Grid.Row="5" Style="{StaticResource InspectorLabel}" Text="Loop" />
                                 <TextBox Grid.Row="5" Grid.Column="1" x:Name="SegLoops" Style="{StaticResource InspectorBox}"
-                                         ToolTip="How many times the segment plays (1 = once). For a freeze frame, split out one frame and set this, e.g. 60 = 2 s at 30 fps" />
+                                         ToolTip="How many times the segment plays (1 = once, no loop). For a freeze frame, split out one frame and set this, e.g. 60 = 2 s at 30 fps. Dragging the edges of a looped segment changes this" />
                                 <TextBlock Grid.Row="6" Style="{StaticResource InspectorLabel}" Text="Crop" />
                                 <Grid Grid.Row="6" Grid.Column="1">
                                     <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
@@ -436,8 +436,6 @@
             <!-- Timeline -->
             <DockPanel Grid.Row="2" Background="#FF252526">
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4">
-                    <Button Style="{StaticResource BarButton}" x:Name="SplitButton" Content="Split [S]" Click="OnSplit" ToolTip="Split the segment under the playhead" />
-                    <Button Style="{StaticResource BarButton}" x:Name="DeleteButton" Content="Delete [Del]" Click="OnDeleteSegment" ToolTip="Delete the selected segment, text or audio clip" />
                     <Button Style="{StaticResource BarButton}" x:Name="AddButton" Content="Add ▾" Click="OnAddButtonClick" ToolTip="Add text, a box, a blur box, or the selected media as an overlay or audio, at the playhead">
                         <Button.ContextMenu>
                             <ContextMenu x:Name="AddMenu" Opened="OnAddMenuOpened">
@@ -445,11 +443,13 @@
                                 <MenuItem Header="_Box (colour plate)" InputGestureText="B" Click="OnAddBox" />
                                 <MenuItem Header="B_lur box" InputGestureText="U" Click="OnAddBlur" />
                                 <Separator />
-                                <MenuItem x:Name="AddMenuOverlay" Header="_Overlay from selected media" InputGestureText="O" Click="OnAddOverlay" />
+                                <MenuItem x:Name="AddMenuOverlay" Header="_Overlay from selected media" Click="OnAddOverlay" />
                                 <MenuItem x:Name="AddMenuAudio" Header="_Audio from selected media" Click="OnAddSelectedMediaAudio" />
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
+                    <Button Style="{StaticResource BarButton}" x:Name="DeleteButton" Content="Delete [Del]" Click="OnDeleteSegment" ToolTip="Delete the selected segment, overlay, text or audio clip" />
+                    <Button Style="{StaticResource BarButton}" x:Name="SplitButton" Content="Split [S]" Click="OnSplit" ToolTip="Split the segment under the playhead" />
                     <Button Style="{StaticResource BarButton}" Content="Zoom to fit" Click="OnZoomTimelineFit" ToolTip="Ctrl+wheel zooms, wheel scrolls" />
                     <Button x:Name="ExportButton" Style="{StaticResource BarButton}" Content="Export video…" Command="{StaticResource ExportCommand}" ToolTip="Render to MP4 with x264 + AAC (Ctrl+E)" />
                     <TextBlock x:Name="TimelineInfo" Foreground="#FFAAAAAA" VerticalAlignment="Center" Margin="10,0" />

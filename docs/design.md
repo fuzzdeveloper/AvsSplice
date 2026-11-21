@@ -197,7 +197,7 @@ Done in M3c-b (UI): see below.
 ### M3c-b (built, waiting for the user's test) – UI for speed, loops, crop, blur
 
 - Segment inspector: **Speed** (refused with a status message when it would leave no
-  frames), **Plays** (= loop count; tooltip explains freeze frames), **Crop** (four boxes
+  frames), **Loop** (number of plays, 1 = once; tooltip explains freeze frames), **Crop** (four boxes
   left/top/right/bottom in source pixels, empty = 0; all 0 = no crop), and the Length line
   shows "N frames on the timeline (…), from M source frames" when they differ. All undoable
   like the other inspector fields.
@@ -210,10 +210,17 @@ Done in M3c-b (UI): see below.
   range unchanged) – the natural way to lengthen a freeze frame. Not mouse-tested by the
   agent (as agreed); for the user to check.
 - "Add ▾" button (timeline bar) replaces Add text / Add overlay / Add box: Text (T),
-  Box (B), Blur box (**U**), Overlay from selected media (O), Audio from selected media
+  Box (B), Blur box (**U**), Overlay from selected media, Audio from selected media
   (the last two disabled with a tooltip when the bin selection can't supply them).
   Edit menu has "Add blur box at playhead" (U); shortcuts dialog updated.
 - Split on a looped segment says why it can't split.
+- After the user's first test: Add ▾ is the first timeline-bar button (then Delete, Split);
+  "Plays" renamed **Loop**; **Up/Down select the previous/next segment** (or the one under
+  the playhead; not when a list/combo/slider/menu has focus) – 1-frame segments are hard to
+  click, and Up/Down used to end up in the File menu; the I/O (source in/out) and O
+  (overlay from media) shortcuts were removed (buttons/menus remain); Delete tooltip
+  mentions overlays; overlay lanes are as tall as audio lanes (32 px) with the same
+  name/info text layout.
 - From the user's todo: **no hidden auto-fit mode any more**. The timeline is fitted only by
   "Zoom to fit" and when a project is opened/created. The only automatic rescale is zooming
   out when the content grows past the right edge of the view while it used to fit (adding

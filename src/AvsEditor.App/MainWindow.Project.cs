@@ -736,7 +736,7 @@ public partial class MainWindow
         {
             int at = Edits.HitTest(_project, frame);
             SetStatus(at >= 0 && _project.Timeline.Main[at].Loops > 1
-                ? "A segment that plays more than once can't be split: set its plays back to 1 first."
+                ? "A looped segment can't be split: set its Loop back to 1 first."
                 : "Nothing to split here (the playhead is on a segment boundary or outside the timeline).");
             return;
         }
