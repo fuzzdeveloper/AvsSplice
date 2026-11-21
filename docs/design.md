@@ -260,6 +260,8 @@ Done in M3c-b (UI): see below.
   (the user's most complex script) is slow to start: manual checks only.
 - Git identity `fuzzdeveloper` / `fuzzdeveloper`.
 - OK to force-close the user's running instance of the app to rebuild.
+- Never test mouse drags; the user tests UI that needs them. The user may be using the
+  computer while the agent tests via UIA/keys – stop if asked.
 
 AvsPmod and VirtualDub2 (GPLv2) are **reference only** – no code is copied.
 
