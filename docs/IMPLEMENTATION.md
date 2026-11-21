@@ -152,6 +152,11 @@ AvsEditor.slnx
     and shows `ExportDialog`.
 - `Controls/PreviewPanel`: wraps `PreviewEngine` + transport (play, step, frame box,
   scrubber with in/out marks, volume, zoom). Also `Timecode.Format`.
+- Overlay in points: `In` is source frames, only the inspector changes it (timeline drags
+  never do); `Edits.OverlayHasSource` / `OverlayMaxLength` / `SetOverlayIn` hold the rules
+  (clamp to the last frame, shorten the length only when it would over-run, leave it alone
+  when `In` goes down). Drags clamp to `OverlayMaxLength` and keep the current value as a
+  floor so an already-too-long item doesn't jump.
 - `Controls/TimelineView`: custom-drawn `FrameworkElement`: header gutter, ruler, main
   track (segments, dissolve/fade wedges, global fades), overlay lanes, text lanes, audio
   lanes (each group = used lanes, min 1; dragging below the last lane adds one only if the
@@ -175,11 +180,11 @@ AvsEditor.slnx
   `ExportDialog` (output, CRF slider, preset/tune, qaac or ffmpeg AAC, progress/ETA,
   log, Play / Show in folder).
 
-## Tests (`tests/AvsEditor.Tests`, 61 tests)
+## Tests (`tests/AvsEditor.Tests`, 64 tests)
 
 - `CoreTests.cs`: rationals, JSON round trip (including overlays), prober parsing,
   generator snapshots, `EditsTests` (add/split/move/rescale/lanes/undo, overlay lane
-  allocation and frame-rate rescale).
+  allocation and frame-rate rescale, `SetOverlayIn` clamping and length fix-ups).
 - `AvsRuntimeTests.cs`, `FrameServerTests.cs`: C API wrapper and host protocol with synthetic scripts.
 - `GeneratorRuntimeTests.cs`: evaluates generated scripts with real AviSynth on `vids/`
   media: project format, exact lengths, A/V sync (VFR + delayed audio), audio

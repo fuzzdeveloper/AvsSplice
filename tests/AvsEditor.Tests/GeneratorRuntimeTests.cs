@@ -473,6 +473,9 @@ public class GeneratorRuntimeTests(ITestOutputHelper output)
         var over = await Import(p, small);
         Core.Edits.AddSegment(p, main, 0, 249);
         var o = Core.Edits.AddOverlay(p, over, 200, 100);
+        // Set directly: the inspector clamps this (so the length shrinks), but projects made
+        // before that rule – or edited by hand – can still over-run the file. The generator
+        // must keep working then, holding the last frame.
         o.In = 150;                                     // only ~31 frames left in the file
         var opts = new GeneratorOptions { Ffms2Path = Ffms2Path };
         var g = ScriptGenerator.Generate(p, opts);
@@ -489,6 +492,40 @@ public class GeneratorRuntimeTests(ITestOutputHelper output)
         Assert.Equal(250, withOverlay.NumFrames);
         Assert.Equal(withoutOverlay.NumFrames, withOverlay.NumFrames);
         Assert.NotEqual(withoutOverlay.At(249, 320, 180), withOverlay.At(249, 320, 180));  // still covered
+    }
+
+    [Fact]
+    public async Task Overlay_VideoIn_StartsAtTheSourceFrameWithoutMovingTheOverlay()
+    {
+        if (!Available("essendon-simulated-kiosk.mp4", out string kiosk) ||
+            !Available("noaudio-low-res-clip.mp4", out string small)) return;
+        var p = new Project();
+        p.Settings.Width = 640;
+        p.Settings.Height = 360;
+        var main = await Import(p, kiosk);
+        var over = await Import(p, small);
+        Core.Edits.AddSegment(p, main, 0, 249);
+        var o = Core.Edits.AddOverlay(p, over, 50, 20);
+        Assert.True(Core.Edits.SetOverlayIn(p, o, 100));
+        Assert.Equal((100, 20), (o.In, o.Length)); // the source moved, the length did not
+
+        var opts = new GeneratorOptions { Ffms2Path = Ffms2Path };
+        var g = ScriptGenerator.Generate(p, opts);
+        output.WriteLine(g.Text);
+        Assert.Empty(g.Errors);
+        Assert.Contains(".Trim(100, length=20)", g.Text);
+        Assert.DoesNotContain(".Loop(-1", g.Text);
+        Assert.DoesNotContain(g.Warnings, w => w.Contains("last frame is held"));
+
+        var plain = new Project { Settings = p.Settings, Media = p.Media, Timeline = new Timeline { Main = p.Timeline.Main } };
+        using var env = new ScriptEnvironment();
+        using var withOverlay = new RgbClip(env, g.Text);
+        using var withoutOverlay = new RgbClip(env, ScriptGenerator.Generate(plain, opts).Text);
+        // The in point changes which source frame is shown, not where the overlay sits.
+        Assert.Equal(withoutOverlay.At(49, 320, 300), withOverlay.At(49, 320, 300));
+        Assert.NotEqual(withoutOverlay.At(50, 320, 300), withOverlay.At(50, 320, 300));
+        Assert.NotEqual(withoutOverlay.At(69, 320, 300), withOverlay.At(69, 320, 300));
+        Assert.Equal(withoutOverlay.At(70, 320, 300), withOverlay.At(70, 320, 300));
     }
 
     [Fact]

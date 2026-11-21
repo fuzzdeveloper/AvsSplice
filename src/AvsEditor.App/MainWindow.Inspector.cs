@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using AvsEditor.App.Controls;
+using AvsEditor.Core;
 using AvsEditor.Core.Model;
 
 namespace AvsEditor.App;
@@ -34,7 +35,7 @@ public partial class MainWindow
         TextBox[] boxes =
         [
             SegIn, SegOut, SegLabel, SegVolume, TransFrames, TransColor, FadeInBox, FadeOutBox, FadeColorBox,
-            OverlayStart, OverlayLength, OverlayLane, OverlayOpacity, OverlayX, OverlayY, OverlayWidth, OverlayHeight,
+            OverlayStart, OverlayLength, OverlayIn, OverlayOpacity, OverlayX, OverlayY, OverlayWidth, OverlayHeight,
             OverlayColor, OverlayLabel, OverlayKeyColor, OverlayKeyTolerance, OverlayFadeIn, OverlayFadeOut,
             TextBody, TextStart, TextLength, TextFont, TextSize, TextColor, TextHalo, TextX, TextY, TextFadeIn, TextFadeOut,
             AudioStart, AudioIn, AudioOut, AudioVolume, AudioMainVolume, AudioFadeIn, AudioFadeOut, AudioLabel,
@@ -123,7 +124,7 @@ public partial class MainWindow
         OverlayMedia.ToolTip = media?.Path;
         SetBox(OverlayStart, Int(o.Start));
         SetBox(OverlayLength, Int(o.Length));
-        SetBox(OverlayLane, Int(o.Lane));
+        SetBox(OverlayIn, Int(o.In));
         SetBox(OverlayOpacity, Num(o.Opacity));
         SetBox(OverlayX, Int(o.X));
         SetBox(OverlayY, Int(o.Y));
@@ -139,6 +140,11 @@ public partial class MainWindow
         SelectTag(OverlayMaskBox, o.Mask.ToString());
 
         bool box = o.Kind == OverlayKind.Box;
+        // The in point only means something for video: a still or a box always shows the same picture.
+        bool source = Edits.OverlayHasSource(_project, o);
+        OverlayIn.IsEnabled = source;
+        OverlayIn.ToolTip = source ? "First source frame shown; the length only shrinks when in + length runs past the clip"
+            : "Not used: a still image or box always shows the same picture";
         OverlayColor.IsEnabled = box;
         OverlayWidth.ToolTip = box ? "Box width in pixels (required)" : "Pixels; empty = native width (a size stretches the overlay)";
         OverlayHeight.ToolTip = box ? "Box height in pixels (required)" : "Pixels; empty = native height";
@@ -312,10 +318,10 @@ public partial class MainWindow
                 Apply("Move overlay", () => ovl.Start = v);
                 break;
             case nameof(OverlayLength) when ovl != null && Int(out int v) && v > 0 && v != ovl.Length:
-                Apply("Change overlay length", () => ovl.Length = v);
+                Apply("Change overlay length", () => ovl.Length = Math.Min(v, Edits.OverlayMaxLength(_project, ovl)));
                 break;
-            case nameof(OverlayLane) when ovl != null && Int(out int v) && v != ovl.Lane:
-                Apply("Change overlay lane", () => ovl.Lane = v);
+            case nameof(OverlayIn) when ovl != null && Edits.OverlayHasSource(_project, ovl) && Int(out int v) && v != ovl.In:
+                Apply("Change overlay in point", () => Edits.SetOverlayIn(_project, ovl, v));
                 break;
             case nameof(OverlayOpacity) when ovl != null && Unit(out double v) && Math.Abs(v - ovl.Opacity) > 1e-9:
                 Apply("Change overlay opacity", () => ovl.Opacity = v);

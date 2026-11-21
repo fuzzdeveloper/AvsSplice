@@ -5,8 +5,8 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 ## Progress (keep updated)
 
-Last updated: M3b (overlay UI) implemented and awaiting the user's test pass; M3a is
-committed (`640f9f4`).
+Last updated: M3b (overlay UI) done and tested by the user, including the in-point
+rework from the review; next up is M3c.
 
 | Milestone | State | Commits |
 |---|---|---|
@@ -16,12 +16,12 @@ committed (`640f9f4`).
 | M1c Export | ✅ done | `93748b9` |
 | M2a Text + audio model/generator | ✅ done (no UI yet) | `2a4b037` + MainVolume>1 fix |
 | M2b Text/audio UI | ✅ done | |
-| M3a Overlay model + generator | ✅ done | `640f9f4` |
-| M3b Overlay UI | ✅ done, awaiting user test | |
-| M3c Blur box, crop/resize, speed, freeze | planned | |
+| M3a Overlay model + generator | ✅ done | `5fe55b7` + fixup `d5dbad0` |
+| M3b Overlay UI | ✅ done, tested by user | `cce34ae` + in-point rework |
+| M3c Blur box, crop/resize, speed, freeze | planned – next | |
 | M4 custom code, M5 polish | planned | |
 
-61 tests pass, clean build, 0 warnings. Checked by the agent (UIA, no mouse):
+64 tests pass, clean build, 0 warnings. Checked by the agent (UIA, no mouse):
 `vids/m2b-smoke.avsproj` opens and draws lanes/items; "Add text" picks a free
 lane, selects it and opens the text panel; multiline text with quotes, size and
 empty outline apply and render in the preview. Everything with the mouse
@@ -104,7 +104,7 @@ AviSynth gotchas found while building this (all verified in runtime tests):
   `heart-transparency.png` is the inverse – a heart-shaped hole in an opaque
   black plate (alpha 0 where the heart is).
 
-### M3b (built) – overlay UI
+### M3b (built, tested) – overlay UI
 
 1. `TimelineView`: a new `TimelineItemKind.Overlay` and an overlay lane group drawn
    **between the video track and the text lanes** (user's rule: overlays are picture
@@ -112,8 +112,10 @@ AviSynth gotchas found while building this (all verified in runtime tests):
    Like the other groups it shows the used lanes but never fewer than one, so there is
    always one lane to drop onto. Items show the label / file name (`box W×H` for boxes)
    plus opacity, mask and blend mode, and their fade wedges. Items move by drag
-   (frame + lane within the group, one new lane past the last) and trim by their edges;
-   trimming the start edge also shifts `In`, so the picture doesn't slide.
+   (frame + lane within the group, one new lane past the last) and trim by their edges.
+   Drags never touch `In` (see "In points" below): the start edge moves the start with
+   the end fixed (so the length follows), the end edge changes the length only, and both
+   stop at the frames the source has left after `In`.
 2. Media dropped on an overlay lane → `Edits.AddOverlay` at that frame and lane, then
    centred in the frame (ghost outline while dragging, like audio). Audio-only media is
    refused there.
@@ -121,15 +123,37 @@ AviSynth gotchas found while building this (all verified in runtime tests):
    selected media at the playhead; `B` / "Add box [B]" adds a semi-transparent box
    (half the project width, 1/6 the height, at 72% down, opacity 0.7) – a backing plate
    for text or a dimmed region.
-4. Inspector overlay panel: kind/media, start, length, lane, opacity, X/Y (negatives
+4. Inspector overlay panel: kind/media, start, length, in, opacity, X/Y (negatives
    allowed), width/height (empty = native; required for boxes), colour (boxes), label,
    blend mode, mask (none / image alpha / colour key / mask clip), key colour +
    tolerance (enabled for colour keys), mask media (enabled for mask clips, defaults to
    the overlay's own media), fades, delete. All undoable; each box commits only when the
-   value actually changed.
+   value actually changed. The lane is drag-only, like the text lane – the inspector has
+   no lane field.
 5. Delete (`Del`) removes a selected overlay; "Remove media" counts overlays and mask
    clips as uses before warning.
 6. The shortcut list (Help) documents `O`, `B` and overlay dragging.
+
+In points (user feedback round 2, after trying M3b):
+
+- `In` is the first source frame the overlay shows. It is **only** changed in the
+  inspector – timeline drags never change it. Before this, dragging the start edge
+  shifted `In` as well, which made the picture slide and the item's length hard to
+  reason about.
+- Still images and boxes have no meaningful `In`: they always show the same picture, so
+  the field is disabled and the generator ignores it (still 0).
+- Setting `In` clamps to the source's last frame (too far reverts to the last frame, like
+  a video-lane segment's in point) and rejects negatives. The length is shortened only
+  when `In + Length` would run past the end; lowering `In` leaves the length alone.
+- The inspector's `Length` is clamped to the frames left from `In`, so a video overlay
+  can't silently hold its last frame for longer than intended. The generator's `Loop`
+  hold stays as a safety net for older projects and hand-edited values.
+- Drags are limited the same way (end edge: `Length ≤ total - In`; start edge: the end
+  stays put and the start can only move left while the source has frames left). An
+  already-too-long overlay doesn't jump when you grab it.
+- `In`, `Start`, `Length` and the fades are in project frames after the fps conversion,
+  and `Edits.ApplySettings` rescales them when the frame rate changes (rounding that
+  pushes `In` past the rescaled source is fixed up then).
 
 ### Next: M3c (blur box, crop/resize, speed, freeze)
 
@@ -141,7 +165,8 @@ AviSynth gotchas found while building this (all verified in runtime tests):
   around in the preview is deferred to the M5 polish milestone. Overlays still
   don't auto-scale when the project size changes (only the frame-rate rescale in
   `Edits.ApplySettings`).
-- Text lane is set only by dragging (not in the inspector) – accepted by the user.
+- Text and overlay lanes are set only by dragging (not in the inspector) – accepted by
+  the user.
 - The audio drop ghost shows the lane under the mouse even if the clip ends up on a lower free lane.
 - Main-audio level changes under audio clips are abrupt (as in the user's scripts);
   short ramps could be added.
@@ -336,6 +361,10 @@ Tool paths and arguments are configurable; progress parsed from ffmpeg output.
 - A mask clip is trimmed from the same source frame as the overlay's `In`
   (so a mask video runs in sync with the overlay video), and is resized to the
   overlay's size when the sizes differ (with a warning).
+- An overlay's in point is edited only in the inspector; timeline drags never change
+  it (the start edge moves the start with the end fixed, the end edge changes the
+  length). Lengths are capped at the frames the source has left after the in point,
+  so an overlay can't hold its last frame longer than intended.
 - Timeline fade wedges build their `LinearGradientBrush` from explicit
   `StartPoint`/`EndPoint`, not the `(colour, colour, angle)` constructor: WPF anchors
   the angle form at the bounding box origin, so angle 180 puts the gradient axis

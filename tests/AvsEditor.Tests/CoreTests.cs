@@ -115,6 +115,7 @@ public class CoreModelTests
             Assert.Equal(OverlayMask.MaskClip, a.Mask);
             Assert.Equal("m2", a.MaskMediaId);
             Assert.Equal("logo", a.Label);
+            Assert.Equal(46, a.Out); // computed, not stored
             var b = q.Timeline.Overlays[1];
             Assert.Equal(OverlayKind.Box, b.Kind);
             Assert.Equal(0x112233, b.BoxColor);
@@ -156,6 +157,57 @@ public class CoreModelTests
         Assert.Equal(60, a.Length);
         Assert.Equal(20, b.Start);
         Assert.Equal(60, c.Start);
+    }
+
+    [Fact]
+    public void OverlayIn_IsClampedToTheSourceAndOnlyShrinksTheLengthWhenNeeded()
+    {
+        var p = new Project();
+        p.Media.Add(new MediaItem
+        {
+            Id = "m1", Path = "clip.mp4", Kind = MediaKind.Video,
+            FrameCount = 100, FrameCountFps = p.Settings.Fps,
+        });
+        var o = Edits.AddOverlay(p, p.Media[0], 0);
+        Assert.Equal((0, 100), (o.In, o.Length));
+        Assert.Equal(100, Edits.OverlayMaxLength(p, o));
+        Assert.True(Edits.OverlayHasSource(p, o));
+
+        Assert.False(Edits.SetOverlayIn(p, o, 0)); // no change
+        Assert.True(Edits.SetOverlayIn(p, o, 40));
+        Assert.Equal((40, 60), (o.In, o.Length)); // in + length ran past the clip, so length shrank
+        Assert.Equal(99, o.Out);
+
+        Assert.True(Edits.SetOverlayIn(p, o, 20)); // in decreased: the length stays
+        Assert.Equal((20, 60), (o.In, o.Length));
+
+        Assert.True(Edits.SetOverlayIn(p, o, 999)); // past the end reverts to the last frame
+        Assert.Equal((99, 1), (o.In, o.Length));
+
+        Assert.True(Edits.SetOverlayIn(p, o, -5)); // negatives clamp to 0
+        Assert.Equal((0, 1), (o.In, o.Length));
+        Assert.Equal(100, Edits.OverlayMaxLength(p, o));
+    }
+
+    [Fact]
+    public void OverlayIn_IsIgnoredForStillsAndBoxes()
+    {
+        var p = new Project();
+        p.Media.Add(new MediaItem
+        {
+            Id = "i1", Path = "a.png", Kind = MediaKind.Image,
+            Info = new MediaInfo { HasVideo = true, Width = 10, Height = 10 },
+        });
+        var img = Edits.AddOverlay(p, p.Media[0], 0, 60);
+        Assert.False(Edits.OverlayHasSource(p, img));
+        Assert.False(Edits.SetOverlayIn(p, img, 5));
+        Assert.Equal(0, img.In);
+        Assert.Equal(int.MaxValue, Edits.OverlayMaxLength(p, img));
+
+        var box = Edits.AddBox(p, 0, 30, 40, 10);
+        Assert.False(Edits.OverlayHasSource(p, box));
+        Assert.False(Edits.SetOverlayIn(p, box, 5));
+        Assert.Equal(int.MaxValue, Edits.OverlayMaxLength(p, box));
     }
 
     [Fact]

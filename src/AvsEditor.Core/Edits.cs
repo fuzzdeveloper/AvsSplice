@@ -139,6 +139,48 @@ public static class Edits
         return o;
     }
 
+    /// <summary>
+    /// True when the overlay's in/out points refer to real source frames, i.e. it is a video
+    /// clip. Still images and boxes always show the same picture, so they have no in point.
+    /// </summary>
+    public static bool OverlayHasSource(Project p, OverlayItem o) =>
+        o.Kind == OverlayKind.Media && p.FindMedia(o.MediaId) is { Kind: not MediaKind.Image };
+
+    /// <summary>
+    /// Frames the overlay's source can still supply from its in point (so the longest sensible
+    /// length). Unbounded (<see cref="int.MaxValue"/>) for stills, boxes and media whose frame
+    /// count is unknown – the generator then holds the last frame.
+    /// </summary>
+    public static int OverlayMaxLength(Project p, OverlayItem o)
+    {
+        if (!OverlayHasSource(p, o)) return int.MaxValue;
+        return p.FindMedia(o.MediaId)!.FramesAt(p.Settings.Fps) is int total
+            ? Math.Max(1, total - o.In)
+            : int.MaxValue;
+    }
+
+    /// <summary>
+    /// Sets an overlay's in point. Only the inspector does this; dragging in the timeline never
+    /// changes it. The value is clamped to the source's last frame (so "too far" reverts to the
+    /// last frame, like a video-lane segment's in point), and the length is shortened only when
+    /// <see cref="OverlayItem.In"/> + <see cref="OverlayItem.Length"/> would run past the end.
+    /// Returns false when nothing changed or the overlay has no source frames (still or box).
+    /// </summary>
+    public static bool SetOverlayIn(Project p, OverlayItem o, int value)
+    {
+        if (!OverlayHasSource(p, o)) return false;
+        int max = p.FindMedia(o.MediaId)!.FramesAt(p.Settings.Fps) is int total ? Math.Max(0, total - 1) : int.MaxValue;
+        int newIn = Math.Clamp(value, 0, max);
+        bool changed = newIn != o.In;
+        o.In = newIn;
+        if (max != int.MaxValue && (long)o.In + o.Length - 1 > max)
+        {
+            o.Length = Math.Max(1, max - o.In + 1);
+            changed = true;
+        }
+        return changed;
+    }
+
     private static int FreeLane(IEnumerable<(int Lane, int Start, int End)> items, int start, int end, int from = 0)
     {
         var list = items.ToList();
@@ -191,6 +233,13 @@ public static class Edits
             o.In = Scale(o.In);
             o.FadeIn = Scale(o.FadeIn);
             o.FadeOut = Scale(o.FadeOut);
+            // Rounding can push the in point past the rescaled source: fix it only if needed.
+            if (OverlayHasSource(p, o) && p.FindMedia(o.MediaId) is { } om &&
+                om.FramesAt(s.Fps) is int total && om.IsMeasured(s.Fps))
+            {
+                o.In = Math.Min(o.In, Math.Max(0, total - 1));
+                if ((long)o.In + o.Length - 1 > total - 1) o.Length = Math.Max(1, total - o.In);
+            }
         }
         p.Timeline.FadeInFrames = Scale(p.Timeline.FadeInFrames);
         p.Timeline.FadeOutFrames = Scale(p.Timeline.FadeOutFrames);

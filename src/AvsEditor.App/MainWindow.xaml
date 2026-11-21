@@ -265,8 +265,8 @@
                                 <TextBox Grid.Row="2" Grid.Column="1" x:Name="OverlayStart" Style="{StaticResource InspectorBox}" ToolTip="First timeline frame" />
                                 <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Length" />
                                 <TextBox Grid.Row="2" Grid.Column="3" x:Name="OverlayLength" Style="{StaticResource InspectorBox}" ToolTip="Frames" />
-                                <TextBlock Grid.Row="3" Style="{StaticResource InspectorLabel}" Text="Lane" />
-                                <TextBox Grid.Row="3" Grid.Column="1" x:Name="OverlayLane" Style="{StaticResource InspectorBox}" ToolTip="Higher lanes are drawn on top of lower ones (the text is always above them)" />
+                                <TextBlock Grid.Row="3" Style="{StaticResource InspectorLabel}" Text="In" />
+                                <TextBox Grid.Row="3" Grid.Column="1" x:Name="OverlayIn" Style="{StaticResource InspectorBox}" ToolTip="First source frame shown (video overlays only; drag in the timeline to change when it starts)" />
                                 <TextBlock Grid.Row="3" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Opacity" />
                                 <TextBox Grid.Row="3" Grid.Column="3" x:Name="OverlayOpacity" Style="{StaticResource InspectorBox}" ToolTip="0 = invisible, 1 = fully opaque" />
                                 <TextBlock Grid.Row="4" Style="{StaticResource InspectorLabel}" Text="X" />

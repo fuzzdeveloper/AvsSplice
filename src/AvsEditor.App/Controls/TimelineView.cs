@@ -468,6 +468,7 @@ public sealed class TimelineView : FrameworkElement
                     : _project.FindMedia(o.MediaId)?.FileName ?? "(missing media)";
                 dc.DrawText(Text(name, 11, dpi, Brushes.White, bold: true), new Point(r.X + 4, r.Y + 2));
                 var info = new List<string>();
+                if (o.In > 0 && Edits.OverlayHasSource(_project, o)) info.Add("in " + o.In);
                 if (o.Opacity < 1) info.Add("op " + FormatNum(o.Opacity));
                 if (o.Mask != OverlayMask.None) info.Add(o.Mask.ToString().ToLowerInvariant());
                 if (o.Mode != OverlayMode.Blend) info.Add(o.Mode.ToString().ToLowerInvariant());
@@ -780,15 +781,27 @@ public sealed class TimelineView : FrameworkElement
             }
             case TimelineItemKind.Overlay:
             {
+                // The in point is never touched by a drag (the inspector owns it). The start edge
+                // only moves the start (the end stays put, so the length follows); the end edge
+                // only changes the length. Both are limited by the source left after the in point.
                 var o = tl.Overlays[_dragItem.Index];
                 int end = _origStart + _origLength - 1;
-                int newStart = startEdge ? Math.Clamp(_origStart + d, 0, end) : o.Start;
-                int newLength = startEdge ? end - newStart + 1 : Math.Max(1, _origLength + d);
-                // Trimming the start edge moves the source in point too, so the picture stays put.
-                int newIn = startEdge ? Math.Max(0, _origIn + (newStart - _origStart)) : o.In;
-                if (newStart == o.Start && newLength == o.Length && newIn == o.In) return;
+                int avail = Edits.OverlayMaxLength(_project, o);
+                int newStart, newLength;
+                if (startEdge)
+                {
+                    int minStart = Math.Min(_origStart, Math.Max(0, end - avail + 1));
+                    newStart = Math.Clamp(_origStart + d, minStart, end);
+                    newLength = end - newStart + 1;
+                }
+                else
+                {
+                    newStart = o.Start;
+                    newLength = Math.Clamp(_origLength + d, 1, Math.Max(_origLength, avail));
+                }
+                if (newStart == o.Start && newLength == o.Length) return;
                 StartEdit("Trim overlay");
-                (o.Start, o.Length, o.In) = (newStart, newLength, newIn);
+                (o.Start, o.Length) = (newStart, newLength);
                 break;
             }
             case TimelineItemKind.Text:

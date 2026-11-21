@@ -43,7 +43,12 @@ public sealed class OverlayItem
 
     /// <summary>Media used when <see cref="Kind"/> is <see cref="OverlayKind.Media"/>.</summary>
     public string MediaId { get; set; } = "";
-    /// <summary>First source frame used (project frames); images ignore it.</summary>
+
+    /// <summary>
+    /// First source frame used (project frames). Only the inspector changes it – dragging the
+    /// item in the timeline never does. Still images and boxes ignore it (they always show the
+    /// same picture), so it stays 0 for them.
+    /// </summary>
     public int In { get; set; }
 
     /// <summary>First timeline frame.</summary>
@@ -86,4 +91,8 @@ public sealed class OverlayItem
 
     [System.Text.Json.Serialization.JsonIgnore]
     public int End => Start + Length - 1;
+
+    /// <summary>Last source frame used (project frames); <see cref="In"/> + <see cref="Length"/> - 1.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int Out => In + Length - 1;
 }
