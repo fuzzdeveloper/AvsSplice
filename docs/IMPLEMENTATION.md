@@ -172,10 +172,10 @@ AvsEditor.slnx
   looped segments: either edge changes `Loops` in whole plays), segment reorder (insert marker), overlay/text/audio
   move (frame + lane). Drop from media bin (`"AvsEditor.MediaId"`): main track →
   `MediaDropped(id, index)`, overlay lane → `OverlayDropped(id, lane, frame)`, audio lane
-  → `AudioDropped(id, lane, frame)`. Ctrl+wheel zoom; manual scroll/zoom disables auto-fit.
-  While a drag is in progress auto-fit only zooms out when the content grows past the last
-  fit (`_fitFrames`), never in, so shortening a trim doesn't rescale under the mouse; the
-  view is refitted when the drag ends.
+  → `AudioDropped(id, lane, frame)`. Ctrl+wheel zoom. No auto-fit mode: `FitAll` runs on
+  "Zoom to fit" and project open (deferred via `_fitPending` until the control has a width);
+  `Refresh` only zooms out (fits) when the content end grew past the view's right edge
+  while the previous end was visible (`_lastContentEnd`). Shrinking never rescales.
 - `Preview/PreviewEngine`: open on a background thread (kills a stuck host), scrubbing =
   latest request wins, playback = decode-ahead queue (6 frames) presented against
   the audio clock (`AudioOutput`, WASAPI shared mode via NAudio) or a stopwatch when

@@ -42,13 +42,8 @@ public sealed class TimelineView : FrameworkElement
     private TimelineSel _sel = TimelineSel.None;
     private double _ppf = 1;        // pixels per frame
     private double _scroll;         // first visible frame
-    private bool _autoFit = true;
-    /// <summary>
-    /// Frames the last auto-fit made room for. While a drag is in progress auto-fit only
-    /// zooms out when the content grows past this, never in (a shrinking trim would
-    /// otherwise rescale the view under the mouse).
-    /// </summary>
-    private double _fitFrames;
+    private bool _fitPending = true;  // fit once the control has a width (first layout)
+    private int _lastContentEnd;      // content end at the last refresh (to detect growth)
 
     private enum DragKind { None, Scrub, TrimIn, TrimOut, MovePending, Move }
     private DragKind _drag;
@@ -167,30 +162,42 @@ public sealed class TimelineView : FrameworkElement
         get => _scroll;
         set
         {
-            _autoFit = false;
             _scroll = Math.Clamp(value, 0, Math.Max(0, ExtentFrames - VisibleFrames));
             InvalidateVisual();
             ViewChanged?.Invoke();
         }
     }
 
-    /// <summary>Call after the project changed.</summary>
+    /// <summary>
+    /// Call after the project changed. The scale is only changed here when the content grew
+    /// past the right edge of the view while it used to fit (adding media, dragging an edge
+    /// out): then the view zooms out to show everything. Shrinking never rescales – fitting is
+    /// otherwise only done by <see cref="FitAll"/> (the "Zoom to fit" button, opening a project).
+    /// </summary>
     public void Refresh()
     {
         _sel = Validate(_sel);
         UpdateHeight();
-        if (_autoFit && (_drag == DragKind.None || ContentEnd > _fitFrames)) FitAll(raise: false);
+        int end = ContentEnd;
+        if (ActualWidth > 0 && !_fitPending)
+        {
+            double viewEnd = _scroll + VisibleFrames;
+            if (end > _lastContentEnd && _lastContentEnd <= viewEnd && end > viewEnd) FitAll(raise: false);
+        }
+        _lastContentEnd = end;
         InvalidateVisual();
         ViewChanged?.Invoke();
     }
 
+    /// <summary>Zooms so that everything on the timeline is visible.</summary>
     public void FitAll(bool raise = true)
     {
-        _autoFit = true;
+        // Before the first layout there is no width to fit into: fit once it is known.
+        _fitPending = ActualWidth <= 0;
         double frames = Math.Max(ContentEnd, 30 * 10);
-        _fitFrames = frames;
         _ppf = Math.Max(0.0005, (Math.Max(100, ActualWidth) - LeftPad - 20) / frames);
         _scroll = 0;
+        _lastContentEnd = ContentEnd;
         InvalidateVisual();
         if (raise) ViewChanged?.Invoke();
     }
@@ -199,12 +206,12 @@ public sealed class TimelineView : FrameworkElement
     {
         double f = FrameAt(aroundX);
         _ppf = Math.Clamp(_ppf * factor, 0.0005, 40);
-        ScrollFrames = f - (aroundX - LeftPad) / _ppf; // clamps, stops auto-fit, raises
+        ScrollFrames = f - (aroundX - LeftPad) / _ppf; // clamps, raises
     }
 
     private void EnsureVisible(int frame)
     {
-        if (ActualWidth <= 0 || _autoFit) return;
+        if (ActualWidth <= 0) return;
         if (frame < _scroll || frame > _scroll + VisibleFrames * 0.98)
             ScrollFrames = Math.Max(0, frame - VisibleFrames * 0.1);
     }
@@ -212,7 +219,8 @@ public sealed class TimelineView : FrameworkElement
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
     {
         base.OnRenderSizeChanged(sizeInfo);
-        if (_autoFit) FitAll();
+        if (_fitPending) FitAll();
+        else ViewChanged?.Invoke();
     }
 
     // ---- Geometry -----------------------------------------------------------------------------
@@ -973,8 +981,6 @@ public sealed class TimelineView : FrameworkElement
     private void EndDrag()
     {
         _insertMarker = -1;
-        // Auto-fit was held while dragging (only growing was allowed): fit the result now.
-        if (_autoFit) FitAll();
         UpdateHeight();
         InvalidateVisual();
         if (_editStarted) EditCompleted?.Invoke();

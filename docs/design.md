@@ -51,7 +51,7 @@ don't reach WPF, so the agent can't drive it.
    media, or the file's own audio); the bin row shows "audio from X". "Add audio
    only (at playhead)" for videos with audio (first free audio lane).
 5. `T` / "Add text [T]" / Edit menu; Delete removes any selected item; all undoable.
-6. Manual scroll/zoom stop the auto-fit (inspector edits no longer reset the view).
+6. (Later replaced: no auto-fit mode, see M3c-b.) Inspector edits don't reset the view.
    Preview shows text/audio-only timelines (blank clip) instead of the placeholder.
 7. Per-lane master volume: not wanted (user: too many ways to adjust volume).
 8. Playback fixes (pre-existing M0 bugs, found with `vids/user.avsproj`):
@@ -214,9 +214,11 @@ Done in M3c-b (UI): see below.
   (the last two disabled with a tooltip when the bin selection can't supply them).
   Edit menu has "Add blur box at playhead" (U); shortcuts dialog updated.
 - Split on a looped segment says why it can't split.
-- From the user's todo: the auto-fitted timeline no longer zooms in while an edge is being
-  dragged shorter (no fixed point to drag towards); growing past the view still zooms out.
-  The view is refitted when the mouse is released.
+- From the user's todo: **no hidden auto-fit mode any more**. The timeline is fitted only by
+  "Zoom to fit" and when a project is opened/created. The only automatic rescale is zooming
+  out when the content grows past the right edge of the view while it used to fit (adding
+  media, dragging an edge out); shrinking (e.g. trimming the end) never rescales, and
+  window resizes keep the scale.
 - Checked by the agent via UIA/keyboard (no mouse): Add ▾ → Blur box adds and selects it
   (strength 8, 160×106 centred); split, then speed 2 → 86 frames, plays 3 → 258, crop top
   41 → rounded to 40 with a warning in the Script tab; speed 500 refused; split of the

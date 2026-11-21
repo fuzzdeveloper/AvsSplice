@@ -50,6 +50,7 @@ public partial class MainWindow
         _modeFrames[PreviewMode.Timeline] = 0;
         _modeFrames[PreviewMode.Source] = 0;
         RefreshAll();
+        Timeline.FitAll();
         ShowTimeline(0);
         MeasureUnmeasured();
     }
