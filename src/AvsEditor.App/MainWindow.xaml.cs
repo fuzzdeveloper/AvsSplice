@@ -259,6 +259,7 @@ public partial class MainWindow : Window
                 case Key.T: AddText(); e.Handled = true; return;
                 case Key.O: OnAddOverlay(this, new RoutedEventArgs()); e.Handled = true; return;
                 case Key.B: AddBox(); e.Handled = true; return;
+                case Key.U: AddBlur(); e.Handled = true; return;
                 case Key.Delete when Keyboard.FocusedElement is not ListBoxItem && Keyboard.FocusedElement != MediaList:
                     DeleteSelectedSegment(); e.Handled = true; return;
                 case Key.Delete:
@@ -376,11 +377,13 @@ public partial class MainWindow : Window
         "T\tAdd text at the playhead\n" +
         "O\tAdd the selected media as an overlay at the playhead\n" +
         "B\tAdd a colour box (plate) at the playhead\n" +
+        "U\tAdd a blur box at the playhead\n" +
         "Del\tDelete the selected segment / overlay / text / audio clip\n" +
         "Ctrl+Z / Ctrl+Y\tUndo / redo\n\n" +
         "Ctrl+N / O / S\tNew / open / save project\n" +
         "Ctrl+I\tImport media\n\n" +
-        "Timeline: drag edges to trim, drag segments to reorder, drag overlay/text/audio\n" +
+        "Timeline: drag edges to trim (on a looped segment they change how many times it\n" +
+        "plays), drag segments to reorder, drag overlay/text/audio\n" +
         "items to move them (also to another lane), drop media on an audio lane to add\n" +
         "its audio, or on an overlay lane to place a picture over the video (higher\n" +
         "lanes are drawn on top, text always on top of that), double-click a segment to\n" +

@@ -73,6 +73,7 @@
                 <MenuItem Header="Add _text at playhead" InputGestureText="T" Click="OnAddText" />
                 <MenuItem Header="Add _overlay from selected media" InputGestureText="O" Click="OnAddOverlay" />
                 <MenuItem Header="Add _box (plate) at playhead" InputGestureText="B" Click="OnAddBox" />
+                <MenuItem Header="Add b_lur box at playhead" InputGestureText="U" Click="OnAddBlur" />
                 <MenuItem Header="_Delete selected" InputGestureText="Del" Click="OnDeleteSegment" />
             </MenuItem>
             <MenuItem Header="_View">
@@ -213,6 +214,7 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
                                     <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                                    <RowDefinition /><RowDefinition /><RowDefinition />
                                 </Grid.RowDefinitions>
                                 <TextBlock Grid.Row="0" Style="{StaticResource InspectorLabel}" Text="Media" />
                                 <TextBlock Grid.Row="0" Grid.Column="1" x:Name="SegMedia" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -221,30 +223,44 @@
                                 <TextBlock Grid.Row="2" Style="{StaticResource InspectorLabel}" Text="Out frame" />
                                 <TextBox Grid.Row="2" Grid.Column="1" x:Name="SegOut" Style="{StaticResource InspectorBox}" />
                                 <TextBlock Grid.Row="3" Style="{StaticResource InspectorLabel}" Text="Length" />
-                                <TextBlock Grid.Row="3" Grid.Column="1" x:Name="SegLength" VerticalAlignment="Center" />
-                                <TextBlock Grid.Row="4" Style="{StaticResource InspectorLabel}" Text="Shape" />
-                                <ComboBox Grid.Row="4" Grid.Column="1" x:Name="SegFit" Margin="0,3" SelectionChanged="OnSegFitChanged">
+                                <TextBlock Grid.Row="3" Grid.Column="1" x:Name="SegLength" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="4" Style="{StaticResource InspectorLabel}" Text="Speed" />
+                                <TextBox Grid.Row="4" Grid.Column="1" x:Name="SegSpeed" Style="{StaticResource InspectorBox}"
+                                         ToolTip="1 = normal, 2 = twice as fast, 0.5 = half speed (frames are dropped or repeated; the audio pitch changes – set the volume to 0 to mute it)" />
+                                <TextBlock Grid.Row="5" Style="{StaticResource InspectorLabel}" Text="Plays" />
+                                <TextBox Grid.Row="5" Grid.Column="1" x:Name="SegLoops" Style="{StaticResource InspectorBox}"
+                                         ToolTip="How many times the segment plays (1 = once). For a freeze frame, split out one frame and set this, e.g. 60 = 2 s at 30 fps" />
+                                <TextBlock Grid.Row="6" Style="{StaticResource InspectorLabel}" Text="Crop" />
+                                <Grid Grid.Row="6" Grid.Column="1">
+                                    <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0" x:Name="SegCropLeft" Style="{StaticResource InspectorBox}" Margin="0,3,2,3" ToolTip="Crop left: source pixels removed before the shape is applied" />
+                                    <TextBox Grid.Column="1" x:Name="SegCropTop" Style="{StaticResource InspectorBox}" Margin="0,3,2,3" ToolTip="Crop top (source pixels)" />
+                                    <TextBox Grid.Column="2" x:Name="SegCropRight" Style="{StaticResource InspectorBox}" Margin="0,3,2,3" ToolTip="Crop right (source pixels)" />
+                                    <TextBox Grid.Column="3" x:Name="SegCropBottom" Style="{StaticResource InspectorBox}" ToolTip="Crop bottom (source pixels)" />
+                                </Grid>
+                                <TextBlock Grid.Row="7" Style="{StaticResource InspectorLabel}" Text="Shape" />
+                                <ComboBox Grid.Row="7" Grid.Column="1" x:Name="SegFit" Margin="0,3" SelectionChanged="OnSegFitChanged">
                                     <ComboBoxItem Content="Project default" Tag="" />
                                     <ComboBoxItem Content="Fit (black bars)" Tag="Fit" />
                                     <ComboBoxItem Content="Fill (crop)" Tag="Fill" />
                                     <ComboBoxItem Content="Stretch" Tag="Stretch" />
                                 </ComboBox>
-                                <TextBlock Grid.Row="5" Style="{StaticResource InspectorLabel}" Text="Label" />
-                                <TextBox Grid.Row="5" Grid.Column="1" x:Name="SegLabel" Style="{StaticResource InspectorBox}" />
-                                <TextBlock Grid.Row="6" Style="{StaticResource InspectorLabel}" Text="Audio volume" />
-                                <TextBox Grid.Row="6" Grid.Column="1" x:Name="SegVolume" Style="{StaticResource InspectorBox}" ToolTip="1 = unchanged, 0 = mute, 2 = twice as loud" />
-                                <TextBlock Grid.Row="7" Grid.ColumnSpan="2" Text="Transition to next segment" FontWeight="SemiBold" Margin="0,8,0,2" />
-                                <TextBlock Grid.Row="8" Style="{StaticResource InspectorLabel}" Text="Type" />
-                                <ComboBox Grid.Row="8" Grid.Column="1" x:Name="TransKind" Margin="0,3" SelectionChanged="OnTransKindChanged">
+                                <TextBlock Grid.Row="8" Style="{StaticResource InspectorLabel}" Text="Label" />
+                                <TextBox Grid.Row="8" Grid.Column="1" x:Name="SegLabel" Style="{StaticResource InspectorBox}" />
+                                <TextBlock Grid.Row="9" Style="{StaticResource InspectorLabel}" Text="Audio volume" />
+                                <TextBox Grid.Row="9" Grid.Column="1" x:Name="SegVolume" Style="{StaticResource InspectorBox}" ToolTip="1 = unchanged, 0 = mute, 2 = twice as loud" />
+                                <TextBlock Grid.Row="10" Grid.ColumnSpan="2" Text="Transition to next segment" FontWeight="SemiBold" Margin="0,8,0,2" />
+                                <TextBlock Grid.Row="11" Style="{StaticResource InspectorLabel}" Text="Type" />
+                                <ComboBox Grid.Row="11" Grid.Column="1" x:Name="TransKind" Margin="0,3" SelectionChanged="OnTransKindChanged">
                                     <ComboBoxItem Content="Cut" Tag="Cut" />
                                     <ComboBoxItem Content="Dissolve (overlap)" Tag="Dissolve" />
                                     <ComboBoxItem Content="Fade through colour" Tag="FadeThroughColor" />
                                 </ComboBox>
-                                <TextBlock Grid.Row="9" Style="{StaticResource InspectorLabel}" Text="Frames" />
-                                <TextBox Grid.Row="9" Grid.Column="1" x:Name="TransFrames" Style="{StaticResource InspectorBox}" />
-                                <TextBlock Grid.Row="10" Style="{StaticResource InspectorLabel}" Text="Colour" />
-                                <TextBox Grid.Row="10" Grid.Column="1" x:Name="TransColor" Style="{StaticResource InspectorBox}" ToolTip="Hex colour, e.g. 000000 (black) or FFFFFF (white)" />
-                                <StackPanel Grid.Row="11" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,8,0,0">
+                                <TextBlock Grid.Row="12" Style="{StaticResource InspectorLabel}" Text="Frames" />
+                                <TextBox Grid.Row="12" Grid.Column="1" x:Name="TransFrames" Style="{StaticResource InspectorBox}" />
+                                <TextBlock Grid.Row="13" Style="{StaticResource InspectorLabel}" Text="Colour" />
+                                <TextBox Grid.Row="13" Grid.Column="1" x:Name="TransColor" Style="{StaticResource InspectorBox}" ToolTip="Hex colour, e.g. 000000 (black) or FFFFFF (white)" />
+                                <StackPanel Grid.Row="14" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,8,0,0">
                                     <Button Style="{StaticResource BarButton}" x:Name="EditInSourceButton" Content="Edit in source viewer" Click="OnEditSegmentInSource" />
                                     <Button Style="{StaticResource BarButton}" Content="Delete" Click="OnDeleteSegment" />
                                 </StackPanel>
@@ -277,8 +293,11 @@
                                 <TextBox Grid.Row="5" Grid.Column="1" x:Name="OverlayWidth" Style="{StaticResource InspectorBox}" ToolTip="Pixels; empty = native width" />
                                 <TextBlock Grid.Row="5" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Height" />
                                 <TextBox Grid.Row="5" Grid.Column="3" x:Name="OverlayHeight" Style="{StaticResource InspectorBox}" ToolTip="Pixels; empty = native height (a size stretches the overlay)" />
-                                <TextBlock Grid.Row="6" Style="{StaticResource InspectorLabel}" Text="Colour" />
+                                <TextBlock Grid.Row="6" x:Name="OverlayColorLabel" Style="{StaticResource InspectorLabel}" Text="Colour" />
                                 <TextBox Grid.Row="6" Grid.Column="1" x:Name="OverlayColor" Style="{StaticResource InspectorBox}" ToolTip="Box fill colour, hex (boxes only)" />
+                                <TextBlock Grid.Row="6" x:Name="OverlayStrengthLabel" Style="{StaticResource InspectorLabel}" Text="Strength" Visibility="Collapsed" />
+                                <TextBox Grid.Row="6" Grid.Column="1" x:Name="OverlayStrength" Style="{StaticResource InspectorBox}" Visibility="Collapsed"
+                                         ToolTip="Blur strength 2..100: the region is shrunk to 2/strength of its size, blurred and enlarged again (8 = default)" />
                                 <TextBlock Grid.Row="6" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Label" />
                                 <TextBox Grid.Row="6" Grid.Column="3" x:Name="OverlayLabel" Style="{StaticResource InspectorBox}" />
                                 <TextBlock Grid.Row="7" Style="{StaticResource InspectorLabel}" Text="Blend" />
@@ -419,9 +438,18 @@
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4">
                     <Button Style="{StaticResource BarButton}" x:Name="SplitButton" Content="Split [S]" Click="OnSplit" ToolTip="Split the segment under the playhead" />
                     <Button Style="{StaticResource BarButton}" x:Name="DeleteButton" Content="Delete [Del]" Click="OnDeleteSegment" ToolTip="Delete the selected segment, text or audio clip" />
-                    <Button Style="{StaticResource BarButton}" x:Name="AddTextButton" Content="Add text [T]" Click="OnAddText" ToolTip="Add a text item at the playhead" />
-                    <Button Style="{StaticResource BarButton}" x:Name="AddOverlayButton" Content="Add overlay [O]" Click="OnAddOverlay" ToolTip="Place the media selected in the bin over the video, at the playhead" />
-                    <Button Style="{StaticResource BarButton}" x:Name="AddBoxButton" Content="Add box [B]" Click="OnAddBox" ToolTip="Add a semi-transparent colour box (a backing plate or a dimmed region) at the playhead" />
+                    <Button Style="{StaticResource BarButton}" x:Name="AddButton" Content="Add ▾" Click="OnAddButtonClick" ToolTip="Add text, a box, a blur box, or the selected media as an overlay or audio, at the playhead">
+                        <Button.ContextMenu>
+                            <ContextMenu x:Name="AddMenu" Opened="OnAddMenuOpened">
+                                <MenuItem Header="_Text" InputGestureText="T" Click="OnAddText" />
+                                <MenuItem Header="_Box (colour plate)" InputGestureText="B" Click="OnAddBox" />
+                                <MenuItem Header="B_lur box" InputGestureText="U" Click="OnAddBlur" />
+                                <Separator />
+                                <MenuItem x:Name="AddMenuOverlay" Header="_Overlay from selected media" InputGestureText="O" Click="OnAddOverlay" />
+                                <MenuItem x:Name="AddMenuAudio" Header="_Audio from selected media" Click="OnAddSelectedMediaAudio" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
                     <Button Style="{StaticResource BarButton}" Content="Zoom to fit" Click="OnZoomTimelineFit" ToolTip="Ctrl+wheel zooms, wheel scrolls" />
                     <Button x:Name="ExportButton" Style="{StaticResource BarButton}" Content="Export video…" Command="{StaticResource ExportCommand}" ToolTip="Render to MP4 with x264 + AAC (Ctrl+E)" />
                     <TextBlock x:Name="TimelineInfo" Foreground="#FFAAAAAA" VerticalAlignment="Center" Margin="10,0" />

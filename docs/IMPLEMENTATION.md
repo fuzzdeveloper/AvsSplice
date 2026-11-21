@@ -151,7 +151,8 @@ AvsEditor.slnx
     panels; commits on Enter (Ctrl+Enter for the multiline text) / lost focus with
     coalesced undo checkpoints. Empty X/Y/outline boxes mean null.
   - `MainWindow.Project.cs` also has: audio-only import, "Replace audio with" bin
-    submenu, `AddAudioClip`, `AddOverlay` (+`CentreOverlay`), `AddBox`, `AddText`,
+    submenu, `AddAudioClip`, `AddOverlay` (+`CentreOverlay`), `AddBox`, `AddBlur`, `AddText`,
+    the "Add ▾" timeline-bar menu (`OnAddButtonClick`/`OnAddMenuOpened`),
     delete of any selected timeline item.
   - `MainWindow.Export.cs`: builds the timeline or opened-script `ExportSource`
     and shows `ExportDialog`.
@@ -167,7 +168,8 @@ AvsEditor.slnx
   lanes (each group = used lanes, min 1; dragging below the last lane adds one only if the
   item's lane keeps other items; height follows), playhead. Row order top to bottom:
   video, overlays, text, audio. Selection `TimelineSel(Kind, Index)`; `HitItem` → item +
-  edge; drags: scrub, trim in/out, segment reorder (insert marker), overlay/text/audio
+  edge; drags: scrub, trim in/out (sped segments: source frames = timeline frames × speed;
+  looped segments: either edge changes `Loops` in whole plays), segment reorder (insert marker), overlay/text/audio
   move (frame + lane). Drop from media bin (`"AvsEditor.MediaId"`): main track →
   `MediaDropped(id, index)`, overlay lane → `OverlayDropped(id, lane, frame)`, audio lane
   → `AudioDropped(id, lane, frame)`. Ctrl+wheel zoom; manual scroll/zoom disables auto-fit.

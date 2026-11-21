@@ -5,8 +5,8 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 ## Progress (keep updated)
 
-Last updated: M3c-a (speed, loops, crop, blur box: model + generator + tests) done;
-next up is M3c-b (their UI).
+Last updated: M3c-a (model + generator + tests) and M3c-b (UI) built; M3c-b waits for
+the user's test (mouse drags/trims are not tested by the agent, as agreed).
 
 | Milestone | State | Commits |
 |---|---|---|
@@ -18,8 +18,8 @@ next up is M3c-b (their UI).
 | M2b Text/audio UI | ✅ done | |
 | M3a Overlay model + generator | ✅ done | `5fe55b7` + fixup `d5dbad0` |
 | M3b Overlay UI | ✅ done, tested by user | `cce34ae` + in-point rework |
-| M3c-a Speed/loop/crop/blur model + generator | ✅ done | |
-| M3c-b Speed/loop/crop/blur UI, "Add ▾" menu | planned – next | |
+| M3c-a Speed/loop/crop/blur model + generator | ✅ done | `a5bd089` |
+| M3c-b Speed/loop/crop/blur UI, "Add ▾" menu | built – waiting for user test | |
 | M4 custom code, M5 polish | planned | |
 
 86 tests pass, clean build, 0 warnings. (M3b note:) Checked by the agent (UIA, no mouse):
@@ -192,12 +192,33 @@ AviSynth). `SourceOffsetAt(k)` = floor(k × speed) is the source frame ChangeFPS
 timeline offset k (used by `SplitAt`). `Edits.AddBlur`; `ApplySettings` rescales source
 frames (speed is fps-independent). 22 new tests (86 total).
 
-Not done yet (M3c-b, UI): inspector fields for speed/loops/crop/blur strength, "Add ▾"
-menu button replacing the separate add buttons, blur shortcut, timeline drawing of blur
-items, and timeline trim drags for sped/looped segments (they still move In/Out by
-timeline frames 1:1).
+Done in M3c-b (UI): see below.
 
-### Next: M3c-b (UI for speed, loops, crop, blur)
+### M3c-b (built, waiting for the user's test) – UI for speed, loops, crop, blur
+
+- Segment inspector: **Speed** (refused with a status message when it would leave no
+  frames), **Plays** (= loop count; tooltip explains freeze frames), **Crop** (four boxes
+  left/top/right/bottom in source pixels, empty = 0; all 0 = no crop), and the Length line
+  shows "N frames on the timeline (…), from M source frames" when they differ. All undoable
+  like the other inspector fields.
+- Overlay inspector for blur boxes: kind text, media "(blur)", **Strength** (2..100)
+  replaces the Colour box; In, Blend, Mask, Key, Tolerance and Mask clip are disabled.
+- Timeline: blur items in their own colour, named "blur W×H", info "strength N";
+  segments show "2×", "loop ×3" / "freeze ×45" (1 source frame), "crop".
+- Trim drags: sped segments move In/Out by timeline frames × speed (the edge follows the
+  mouse); **looped segments' edges change the number of plays** in whole steps (source
+  range unchanged) – the natural way to lengthen a freeze frame. Not mouse-tested by the
+  agent (as agreed); for the user to check.
+- "Add ▾" button (timeline bar) replaces Add text / Add overlay / Add box: Text (T),
+  Box (B), Blur box (**U**), Overlay from selected media (O), Audio from selected media
+  (the last two disabled with a tooltip when the bin selection can't supply them).
+  Edit menu has "Add blur box at playhead" (U); shortcuts dialog updated.
+- Split on a looped segment says why it can't split.
+- Checked by the agent via UIA/keyboard (no mouse): Add ▾ → Blur box adds and selects it
+  (strength 8, 160×106 centred); split, then speed 2 → 86 frames, plays 3 → 258, crop top
+  41 → rounded to 40 with a warning in the Script tab; speed 500 refused; split of the
+  looped segment refused; script shows the expected chain.
+### Next: user test of M3c-b, then M4
 
 ### Known limitations / ideas noted
 

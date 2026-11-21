@@ -524,6 +524,39 @@ public partial class MainWindow
 
     private void OnAddBox(object sender, RoutedEventArgs e) => AddBox();
 
+    /// <summary>Adds a blur box (blurs the picture beneath it, not the text) at the playhead, centred.</summary>
+    private void AddBlur()
+    {
+        var s = _project.Settings;
+        int start = Timeline.Playhead;
+        Checkpoint("Add blur box");
+        var o = Edits.AddBlur(_project, start, Math.Max(1, s.Fps.FramesFor(3)));
+        Timeline.Selection = new TimelineSel(TimelineItemKind.Overlay, _project.Timeline.Overlays.IndexOf(o));
+        ProjectChanged();
+        SetStatus($"Added a {o.Width}×{o.Height} blur box on overlay lane {o.Lane + 1} at {Timecode.Format(s.Fps.SecondsFor(start))}.");
+    }
+
+    private void OnAddBlur(object sender, RoutedEventArgs e) => AddBlur();
+
+    /// <summary>The "Add ▾" button opens its menu below itself.</summary>
+    private void OnAddButtonClick(object sender, RoutedEventArgs e)
+    {
+        AddMenu.PlacementTarget = AddButton;
+        AddMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        AddMenu.IsOpen = true;
+    }
+
+    private void OnAddMenuOpened(object sender, RoutedEventArgs e)
+    {
+        var m = SelectedMedia;
+        AddMenuOverlay.IsEnabled = m is { Kind: MediaKind.Video or MediaKind.Image };
+        AddMenuAudio.IsEnabled = m is { CanProvideAudio: true };
+        AddMenuOverlay.ToolTip = AddMenuOverlay.IsEnabled ? null : "Select a video or image in the media bin first";
+        AddMenuAudio.ToolTip = AddMenuAudio.IsEnabled ? null : "Select media with audio in the media bin first";
+        ToolTipService.SetShowOnDisabled(AddMenuOverlay, true);
+        ToolTipService.SetShowOnDisabled(AddMenuAudio, true);
+    }
+
     private void OnAddSelectedMediaOverlay(object sender, RoutedEventArgs e)
     {
         if (SelectedMedia is { } m) AddOverlay(m, Timeline.Playhead);
@@ -700,7 +733,10 @@ public partial class MainWindow
         int frame = Timeline.Playhead;
         if (!Edits.CanSplitAt(_project, frame))
         {
-            SetStatus("Nothing to split here (the playhead is on a segment boundary or outside the timeline).");
+            int at = Edits.HitTest(_project, frame);
+            SetStatus(at >= 0 && _project.Timeline.Main[at].Loops > 1
+                ? "A segment that plays more than once can't be split: set its plays back to 1 first."
+                : "Nothing to split here (the playhead is on a segment boundary or outside the timeline).");
             return;
         }
         Checkpoint("Split");

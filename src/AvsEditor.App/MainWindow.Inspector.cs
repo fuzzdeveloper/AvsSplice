@@ -34,9 +34,10 @@ public partial class MainWindow
     {
         TextBox[] boxes =
         [
-            SegIn, SegOut, SegLabel, SegVolume, TransFrames, TransColor, FadeInBox, FadeOutBox, FadeColorBox,
+            SegIn, SegOut, SegSpeed, SegLoops, SegCropLeft, SegCropTop, SegCropRight, SegCropBottom,
+            SegLabel, SegVolume, TransFrames, TransColor, FadeInBox, FadeOutBox, FadeColorBox,
             OverlayStart, OverlayLength, OverlayIn, OverlayOpacity, OverlayX, OverlayY, OverlayWidth, OverlayHeight,
-            OverlayColor, OverlayLabel, OverlayKeyColor, OverlayKeyTolerance, OverlayFadeIn, OverlayFadeOut,
+            OverlayColor, OverlayStrength, OverlayLabel, OverlayKeyColor, OverlayKeyTolerance, OverlayFadeIn, OverlayFadeOut,
             TextBody, TextStart, TextLength, TextFont, TextSize, TextColor, TextHalo, TextX, TextY, TextFadeIn, TextFadeOut,
             AudioStart, AudioIn, AudioOut, AudioVolume, AudioMainVolume, AudioFadeIn, AudioFadeOut, AudioLabel,
         ];
@@ -96,7 +97,16 @@ public partial class MainWindow
         SegMedia.ToolTip = media?.Path;
         SetBox(SegIn, Int(seg.In));
         SetBox(SegOut, Int(seg.Out));
-        SegLength.Text = $"{seg.Length} frames ({Duration(seg.Length)})";
+        SegLength.Text = seg.Length == seg.SourceLength
+            ? $"{seg.Length} frames ({Duration(seg.Length)})"
+            : $"{seg.Length} frames on the timeline ({Duration(seg.Length)}), from {seg.SourceLength} source frames";
+        SetBox(SegSpeed, Num(seg.Speed));
+        SetBox(SegLoops, Int(seg.Loops));
+        var crop = seg.Crop ?? new CropRect();
+        SetBox(SegCropLeft, Int(crop.Left));
+        SetBox(SegCropTop, Int(crop.Top));
+        SetBox(SegCropRight, Int(crop.Right));
+        SetBox(SegCropBottom, Int(crop.Bottom));
         SelectTag(SegFit, seg.Fit?.ToString() ?? "");
         SetBox(SegLabel, seg.Label ?? "");
         SetBox(SegVolume, Num(seg.Volume));
@@ -117,10 +127,18 @@ public partial class MainWindow
     {
         var media = o.Kind == OverlayKind.Media ? _project.FindMedia(o.MediaId) : null;
         OverlayGroup.Header = $"Overlay (lane {o.Lane + 1}, frames {o.Start}–{o.End}, {Duration(o.Length)})";
-        OverlayKindText.Text = o.Kind == OverlayKind.Box
-            ? "Box – a solid colour plate drawn over the video."
-            : "Picture – media drawn over the video (above the video, below the text).";
-        OverlayMedia.Text = o.Kind == OverlayKind.Box ? "(colour box)" : media?.FileName ?? "(missing media)";
+        OverlayKindText.Text = o.Kind switch
+        {
+            OverlayKind.Box => "Box – a solid colour plate drawn over the video.",
+            OverlayKind.Blur => "Blur box – blurs the picture beneath it (the video and lower overlay lanes; text stays sharp).",
+            _ => "Picture – media drawn over the video (above the video, below the text).",
+        };
+        OverlayMedia.Text = o.Kind switch
+        {
+            OverlayKind.Box => "(colour box)",
+            OverlayKind.Blur => "(blur)",
+            _ => media?.FileName ?? "(missing media)",
+        };
         OverlayMedia.ToolTip = media?.Path;
         SetBox(OverlayStart, Int(o.Start));
         SetBox(OverlayLength, Int(o.Length));
@@ -131,6 +149,7 @@ public partial class MainWindow
         SetBox(OverlayWidth, o.Width is int w ? Int(w) : "");
         SetBox(OverlayHeight, o.Height is int h ? Int(h) : "");
         SetBox(OverlayColor, Hex(o.BoxColor));
+        SetBox(OverlayStrength, Int(o.BlurStrength));
         SetBox(OverlayLabel, o.Label ?? "");
         SetBox(OverlayKeyColor, Hex(o.KeyColor));
         SetBox(OverlayKeyTolerance, Int(o.KeyTolerance));
@@ -140,18 +159,28 @@ public partial class MainWindow
         SelectTag(OverlayMaskBox, o.Mask.ToString());
 
         bool box = o.Kind == OverlayKind.Box;
+        bool blur = o.Kind == OverlayKind.Blur;
+        bool sized = box || blur;
         // The in point only means something for video: a still or a box always shows the same picture.
         bool source = Edits.OverlayHasSource(_project, o);
         OverlayIn.IsEnabled = source;
         OverlayIn.ToolTip = source ? "First source frame shown; the length only shrinks when in + length runs past the clip"
-            : "Not used: a still image or box always shows the same picture";
+            : "Not used: a still image, box or blur always shows the same picture";
         OverlayColor.IsEnabled = box;
-        OverlayWidth.ToolTip = box ? "Box width in pixels (required)" : "Pixels; empty = native width (a size stretches the overlay)";
-        OverlayHeight.ToolTip = box ? "Box height in pixels (required)" : "Pixels; empty = native height";
-        bool key = o.Mask == OverlayMask.ColorKey;
+        // A blur has a strength where the others have a colour.
+        OverlayColor.Visibility = OverlayColorLabel.Visibility = blur ? Visibility.Collapsed : Visibility.Visible;
+        OverlayStrength.Visibility = OverlayStrengthLabel.Visibility = blur ? Visibility.Visible : Visibility.Collapsed;
+        OverlayWidth.ToolTip = sized ? "Width in pixels (required)" : "Pixels; empty = native width (a size stretches the overlay)";
+        OverlayHeight.ToolTip = sized ? "Height in pixels (required)" : "Pixels; empty = native height";
+        // Blurs always replace the region with its blurred copy: no blend mode or mask.
+        OverlayModeBox.IsEnabled = !blur;
+        OverlayMaskBox.IsEnabled = !blur;
+        OverlayModeBox.ToolTip = blur ? "Not used by blur boxes" : null;
+        OverlayMaskBox.ToolTip = blur ? "Not used by blur boxes" : null;
+        bool key = !blur && o.Mask == OverlayMask.ColorKey;
         OverlayKeyColor.IsEnabled = key;
         OverlayKeyTolerance.IsEnabled = key;
-        OverlayMaskMediaBox.IsEnabled = o.Mask == OverlayMask.MaskClip;
+        OverlayMaskMediaBox.IsEnabled = !blur && o.Mask == OverlayMask.MaskClip;
 
         // Rebuilt every refresh: the list of media that can supply a mask.
         OverlayMaskMediaBox.Items.Clear();
@@ -258,6 +287,8 @@ public partial class MainWindow
         var tl = _project.Timeline;
 
         bool Int(out int v) => int.TryParse(text, NumberStyles.Integer, Inv, out v) && v >= 0;
+        // Crop: empty = 0.
+        bool CropValue(out int v) { v = 0; return text.Length == 0 || Int(out v); }
         // X/Y may be negative (an overlay can sit partly off screen).
         bool SignedInt(out int v) => int.TryParse(text, NumberStyles.Integer, Inv, out v);
         bool OptInt(out int? v)
@@ -306,6 +337,36 @@ public partial class MainWindow
             case nameof(SegVolume) when seg != null && Number(out double v) && v != seg.Volume:
                 Apply("Change segment volume", () => seg.Volume = v);
                 break;
+            case nameof(SegSpeed) when seg != null && Number(out double v) && v > 0 && Math.Abs(v - seg.Speed) > 1e-9:
+            {
+                var trial = new Segment { In = seg.In, Out = seg.Out, Speed = Math.Clamp(v, 0.001, 1000) };
+                if (trial.Length < 1)
+                {
+                    SetStatus($"Speed {Num(v)} is too fast for a {seg.SourceLength}-frame segment (no frames left).");
+                    RefreshInspectorForce();
+                    break;
+                }
+                Apply("Change speed", () => seg.Speed = trial.Speed);
+                break;
+            }
+            case nameof(SegLoops) when seg != null && Int(out int v) && v >= 1 && Math.Min(v, 100_000) != seg.Loops:
+                Apply("Change plays", () => seg.Loops = Math.Min(v, 100_000));
+                break;
+            case nameof(SegCropLeft) or nameof(SegCropTop) or nameof(SegCropRight) or nameof(SegCropBottom)
+                when seg != null && CropValue(out int v):
+            {
+                var c = seg.Crop ?? new CropRect();
+                var nc = box.Name switch
+                {
+                    nameof(SegCropLeft) => c with { Left = v },
+                    nameof(SegCropTop) => c with { Top = v },
+                    nameof(SegCropRight) => c with { Right = v },
+                    _ => c with { Bottom = v },
+                };
+                if (nc == c) { RefreshInspectorForce(); break; }
+                Apply("Change crop", () => seg.Crop = nc.IsEmpty ? null : nc);
+                break;
+            }
             case nameof(TransFrames) when seg?.TransitionOut != null && Int(out int v) && v != seg.TransitionOut.Frames:
                 Apply("Change transition length", () => seg.TransitionOut!.Frames = Math.Max(1, v));
                 break;
@@ -340,6 +401,9 @@ public partial class MainWindow
                 break;
             case nameof(OverlayColor) when ovl != null && ovl.Kind == OverlayKind.Box && Color(out int c) && c != ovl.BoxColor:
                 Apply("Change box colour", () => ovl.BoxColor = c);
+                break;
+            case nameof(OverlayStrength) when ovl != null && ovl.Kind == OverlayKind.Blur && Int(out int v) && Math.Clamp(v, 2, 100) != ovl.BlurStrength:
+                Apply("Change blur strength", () => ovl.BlurStrength = Math.Clamp(v, 2, 100));
                 break;
             case nameof(OverlayLabel) when ovl != null && text != (ovl.Label ?? ""):
                 Apply("Change label", () => ovl.Label = text.Length == 0 ? null : text);

@@ -48,7 +48,7 @@ public sealed class TimelineView : FrameworkElement
     private DragKind _drag;
     private TimelineSel _dragItem;
     private Point _downPos;
-    private int _origStart, _origIn, _origOut, _origLength;
+    private int _origStart, _origIn, _origOut, _origLength, _origLoops;
     private bool _editStarted;
     private int _insertMarker = -1;           // main-track insertion index while moving/dropping
     private (int Lane, int Frame, int Length)? _audioDropMarker;
@@ -307,6 +307,7 @@ public sealed class TimelineView : FrameworkElement
     private static readonly Brush TextItemBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x9A, 0x74, 0x2C)));
     private static readonly Brush OverlayItemBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x8C, 0x3A, 0x5A)));
     private static readonly Brush BoxItemBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x5D, 0x45, 0x60)));
+    private static readonly Brush BlurItemBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x4A, 0x55, 0x6E)));
     private static readonly Brush AudioItemBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x3A, 0x7D, 0x5A)));
     private static readonly Pen TickPen = Frozen(new Pen(new SolidColorBrush(Color.FromRgb(0x77, 0x77, 0x77)), 1));
     private static readonly Pen PlayheadPen = Frozen(new Pen(Brushes.Red, 1.5));
@@ -415,6 +416,9 @@ public sealed class TimelineView : FrameworkElement
                 dc.DrawText(Text($"{seg.In}–{seg.Out}  ({FormatDuration(seg.Length)})", 11, dpi, TextBrush), new Point(rect.X + 5, rect.Y + 22));
                 var extra = new List<string>();
                 if (seg.Fit is { } fit) extra.Add(fit.ToString().ToLowerInvariant());
+                if (seg.HasSpeed) extra.Add(FormatNum(seg.Speed) + "×");
+                if (seg.Loops > 1) extra.Add(seg.SourceLength == 1 ? $"freeze ×{seg.Loops}" : $"loop ×{seg.Loops}");
+                if (seg.Crop is { IsEmpty: false }) extra.Add("crop");
                 if (Math.Abs(seg.Volume - 1) > 1e-9) extra.Add("vol " + FormatNum(seg.Volume));
                 if (extra.Count > 0) dc.DrawText(Text(string.Join("  ", extra), 10, dpi, TextBrush), new Point(rect.X + 5, rect.Y + 39));
                 dc.Pop();
@@ -458,20 +462,26 @@ public sealed class TimelineView : FrameworkElement
             var o = overlays[i];
             var r = SpanRect(o.Start, o.Length, OverlayTop(o.Lane), OverlayLaneHeight);
             if (r.Right < 0 || r.X > w) continue;
-            dc.DrawRectangle(o.Kind == OverlayKind.Box ? BoxItemBrush : OverlayItemBrush, SegPen, r);
+            dc.DrawRectangle(o.Kind switch { OverlayKind.Box => BoxItemBrush, OverlayKind.Blur => BlurItemBrush, _ => OverlayItemBrush }, SegPen, r);
             DrawItemFades(dc, r, o.FadeIn, o.FadeOut);
             if (r.Width > 16)
             {
                 dc.PushClip(new RectangleGeometry(new Rect(r.X + 2, r.Y, r.Width - 4, r.Height)));
                 string name = o.Label is { Length: > 0 } l ? l
                     : o.Kind == OverlayKind.Box ? $"box {o.Width ?? 0}×{o.Height ?? 0}"
+                    : o.Kind == OverlayKind.Blur ? $"blur {o.Width ?? 0}×{o.Height ?? 0}"
                     : _project.FindMedia(o.MediaId)?.FileName ?? "(missing media)";
                 dc.DrawText(Text(name, 11, dpi, Brushes.White, bold: true), new Point(r.X + 4, r.Y + 2));
                 var info = new List<string>();
                 if (o.In > 0 && Edits.OverlayHasSource(_project, o)) info.Add("in " + o.In);
                 if (o.Opacity < 1) info.Add("op " + FormatNum(o.Opacity));
-                if (o.Mask != OverlayMask.None) info.Add(o.Mask.ToString().ToLowerInvariant());
-                if (o.Mode != OverlayMode.Blend) info.Add(o.Mode.ToString().ToLowerInvariant());
+                if (o.Kind == OverlayKind.Blur) info.Add("strength " + o.BlurStrength);
+                else
+                {
+                    // Mask and blend mode are not used by blurs.
+                    if (o.Mask != OverlayMask.None) info.Add(o.Mask.ToString().ToLowerInvariant());
+                    if (o.Mode != OverlayMode.Blend) info.Add(o.Mode.ToString().ToLowerInvariant());
+                }
                 if (info.Count == 0) info.Add(FormatDuration(o.Length));
                 dc.DrawText(Text(string.Join("  ", info), 10, dpi, TextBrush), new Point(r.X + 4, r.Y + 14));
                 dc.Pop();
@@ -703,7 +713,7 @@ public sealed class TimelineView : FrameworkElement
         var tl = _project!.Timeline;
         switch (s.Kind)
         {
-            case TimelineItemKind.Segment: (_origIn, _origOut) = (tl.Main[s.Index].In, tl.Main[s.Index].Out); break;
+            case TimelineItemKind.Segment: (_origIn, _origOut, _origLoops) = (tl.Main[s.Index].In, tl.Main[s.Index].Out, tl.Main[s.Index].Loops); break;
             case TimelineItemKind.Text: (_origStart, _origLength) = (tl.Texts[s.Index].Start, tl.Texts[s.Index].Length); break;
             case TimelineItemKind.Overlay:
             {
@@ -771,9 +781,24 @@ public sealed class TimelineView : FrameworkElement
             case TimelineItemKind.Segment:
             {
                 var seg = tl.Main[_dragItem.Index];
+                if (_origLoops > 1)
+                {
+                    // A looped segment (e.g. a freeze frame): either edge changes the number of
+                    // plays in whole steps; the source range stays as it is.
+                    int per = Math.Max(1, seg.SpeedLength(seg.SourceLength));
+                    int newLoops = Math.Max(1, (int)Math.Round((double)(_origLoops * per + (startEdge ? -d : d)) / per));
+                    if (newLoops == seg.Loops) return;
+                    StartEdit("Change loop count");
+                    seg.Loops = newLoops;
+                    break;
+                }
+                // Timeline frames to source frames: a sped-up segment moves its in/out faster.
+                int sd = (int)Math.Round(d * (seg.Speed > 0 ? seg.Speed : 1));
                 int max = _project.FindMedia(seg.MediaId)?.FramesAt(Fps) is int total ? total - 1 : int.MaxValue;
-                int newIn = startEdge ? Math.Clamp(_origIn + d, 0, _origOut) : seg.In;
-                int newOut = startEdge ? seg.Out : Math.Clamp(_origOut + d, _origIn, max);
+                int newIn = startEdge ? Math.Clamp(_origIn + sd, 0, _origOut) : seg.In;
+                int newOut = startEdge ? seg.Out : Math.Clamp(_origOut + sd, _origIn, max);
+                // Keep at least one timeline frame (very high speeds can round a short range to 0).
+                if (seg.SpeedLength(newOut - newIn + 1) < 1) return;
                 if (newIn == seg.In && newOut == seg.Out) return;
                 StartEdit("Trim segment");
                 (seg.In, seg.Out) = (newIn, newOut);
