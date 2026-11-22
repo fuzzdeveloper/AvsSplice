@@ -13,3 +13,9 @@ avisynthplus.readthedocs.io/
 AGENTS.md
 vids/
 *.ffindex
+
+deps/
+
+pi-session*.html
+user-todo*.txt
+make*.bat
