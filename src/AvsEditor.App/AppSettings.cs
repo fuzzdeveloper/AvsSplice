@@ -9,7 +9,6 @@ internal sealed class AppSettings
     public List<string> RecentFiles { get; set; } = [];
     public string PreviewMatrix { get; set; } = "Auto";
     public double Volume { get; set; } = 1.0;
-    public bool AutoReload { get; set; } = true;
 
     /// <summary>Explicit tool paths; empty = auto-detect (see <see cref="Tools"/>).</summary>
     public string FfprobePath { get; set; } = "";

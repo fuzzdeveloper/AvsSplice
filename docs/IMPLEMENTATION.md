@@ -11,7 +11,8 @@ progress, see [`design.md`](design.md). Keep both files current when changing th
     `bin\x64\Debug`, leaving a stale DLL).
   - `dotnet test -nologo` (optionally `--filter "FullyQualifiedName~Name"`).
   - Set `DOTNET_CLI_TELEMETRY_OPTOUT=1`.
-- App: `src\AvsEditor.App\bin\x64\Debug\net10.0-windows\AvsEditor.App.exe [file.avsproj | file.avs | media file]`.
+- App: `src\AvsEditor.App\bin\x64\Debug\net10.0-windows\AvsEditor.App.exe [file.avsproj | media file]`.
+  A project argument opens the project; a media argument (including `.avs`) imports it.
   A running app locks its DLLs (build "errors" MSB3026). Close it first or
   `taskkill //F //IM AvsEditor.App.exe //IM AvsEditor.Host.exe`.
 - Runtime dependencies: AviSynth+ 3.7.4 x64 (`C:\Windows\System32\AviSynth.dll`,
@@ -160,18 +161,17 @@ AvsEditor.slnx
   media-bin status colours; Script tab secondary/warning text uses the shared palette.
 - `MainWindow` is split into partial files:
   - `MainWindow.xaml(.cs)`: layout (menus; media bin left; centre tabs Preview/Script;
-    inspector right; timeline bottom), preview modes **Timeline / Source / Script**
-    (each remembers its frame), timeline regeneration to
-    `%TEMP%\AvsEditor\<pid>\timeline.avs` with a 250 ms debounce, external `.avs`
-    viewing with a `FileSystemWatcher` auto-reload, keyboard shortcuts.
+    inspector right; timeline bottom), preview modes **Timeline / Source** (each
+    remembers its frame), timeline regeneration to `%TEMP%\AvsEditor\<pid>\timeline.avs`
+    with a 250 ms debounce, keyboard shortcuts. The Script tab displays the generated script.
   - `MainWindow.Project.cs`: New/Open/Save (also writes `<name>.avs` next to the
     `.avsproj`), import, media bin, source viewer (in/out marks, add / update segment),
     split/delete, undo/redo. Import uses ffprobe for regular media and `MediaMeasurer`
     for exact normalized counts. `.avs` files (drop or Ctrl+I) get their metadata from
     `MediaMeasurer` instead of ffprobe and must return video. When the FPS matches, the
-    native count is exact; otherwise the normalized source is measured. Ctrl+O still
-    opens a standalone script. Direct self-import and saving generated scripts over
-    imported inputs are blocked.
+    native count is exact; otherwise the normalized source is measured. Ctrl+O and
+    the Recent menu only open projects. Direct self-import and saving generated scripts
+    over imported inputs are blocked.
   - `MainWindow.Inspector.cs`: segment, overlay, text, audio clip, project fades and media info
     panels; commits on Enter (Ctrl+Enter for the multiline text) / lost focus with
     coalesced undo checkpoints. Empty X/Y/outline boxes mean null. Item panels use paired
@@ -196,8 +196,7 @@ AvsEditor.slnx
   - `MainWindow.Theme.cs`: requests a dark native title bar via DwmSetWindowAttribute
     (DWMWA_USE_IMMERSIVE_DARK_MODE) on source initialization; unsupported Windows
     versions can retain their native caption. Only affects the main window.
-  - `MainWindow.Export.cs`: builds the timeline or opened-script `ExportSource`
-    and shows `ExportDialog`.
+  - `MainWindow.Export.cs`: builds the timeline's `ExportSource` and shows `ExportDialog`.
 - `Controls/PreviewPanel`: wraps `PreviewEngine` + transport (play, step, frame box,
   scrubber with in/out marks, volume, zoom). Also `Timecode.Format`.
 - Audio trimming: `Edits.TrimPinnedIn` is shared by audio and overlay edge drags;

@@ -141,17 +141,16 @@ public partial class MainWindow
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Filter = "Projects and scripts (*.avsproj;*.avs;*.avsi)|*.avsproj;*.avs;*.avsi|AvsEditor projects (*.avsproj)|*.avsproj|AviSynth scripts (*.avs;*.avsi)|*.avs;*.avsi|All files (*.*)|*.*",
+            Filter = "AvsEditor projects (*.avsproj)|*.avsproj",
             InitialDirectory = _projectPath != null ? Path.GetDirectoryName(_projectPath) : null,
         };
-        if (dlg.ShowDialog(this) == true) OpenAny(dlg.FileName);
+        if (dlg.ShowDialog(this) != true) return;
+        if (IsProjectPath(dlg.FileName)) OpenProject(dlg.FileName);
+        else SetStatus("Open expects an .avsproj file. Use File → Import media (Ctrl+I) for clips.");
     }
 
     private static bool IsProjectPath(string path) =>
         Path.GetExtension(path).Equals(ProjectFile.Extension, StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsScriptLibraryPath(string path) =>
-        Path.GetExtension(path).Equals(".avsi", StringComparison.OrdinalIgnoreCase);
 
     private static bool SamePath(string a, string b) =>
         string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
@@ -167,37 +166,26 @@ public partial class MainWindow
         return false;
     }
 
-    private void OpenAny(string path)
+    private void OpenProject(string path)
     {
-        if (IsProjectPath(path))
+        if (!ConfirmDiscard()) return;
+        try
         {
-            if (!ConfirmDiscard()) return;
-            try
-            {
-                var p = ProjectFile.Load(path);
-                SetProject(p, Path.GetFullPath(path));
-                _settings.AddRecent(_projectPath!);
-                _settings.Save();
-                RebuildRecentMenu();
-                var missing = p.Media.Where(m => !File.Exists(m.Path)).ToList();
-                foreach (var m in missing) _mediaStatus[m.Id] = ("File not found", true);
-                if (missing.Count > 0) RefreshBin();
-                SetStatus(missing.Count > 0 ? $"Opened {Path.GetFileName(path)} – {missing.Count} media file(s) missing." : $"Opened {Path.GetFileName(path)}.");
-            }
-            catch (Exception ex)
-            {
-                App.Log($"Open project {path}: {ex}");
-                if (Timeline.Project == null) SetProject(new Project(), null);
-                MessageBox.Show(this, $"Could not open the project:\n\n{ex.Message}", "AvsEditor", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            var p = ProjectFile.Load(path);
+            SetProject(p, Path.GetFullPath(path));
+            _settings.AddRecent(_projectPath!);
+            _settings.Save();
+            RebuildRecentMenu();
+            var missing = p.Media.Where(m => !File.Exists(m.Path)).ToList();
+            foreach (var m in missing) _mediaStatus[m.Id] = ("File not found", true);
+            if (missing.Count > 0) RefreshBin();
+            SetStatus(missing.Count > 0 ? $"Opened {Path.GetFileName(path)} – {missing.Count} media file(s) missing." : $"Opened {Path.GetFileName(path)}.");
         }
-        else if (MediaItem.IsScriptPath(path) || IsScriptLibraryPath(path))
+        catch (Exception ex)
         {
-            OpenScript(path);
-        }
-        else
-        {
-            ImportMedia([path]);
+            App.Log($"Open project {path}: {ex}");
+            if (Timeline.Project == null) SetProject(new Project(), null);
+            MessageBox.Show(this, $"Could not open the project:\n\n{ex.Message}", "AvsEditor", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -283,6 +271,11 @@ public partial class MainWindow
         foreach (var raw in paths)
         {
             string path = Path.GetFullPath(raw);
+            if (Path.GetExtension(path).Equals(".avsi", StringComparison.OrdinalIgnoreCase))
+            {
+                SetStatus($"{Path.GetFileName(path)} is a script library. Import an .avs file that returns a video clip instead.");
+                continue;
+            }
             if (_project.Media.Any(m => string.Equals(m.Path, path, StringComparison.OrdinalIgnoreCase)))
             {
                 SetStatus($"{Path.GetFileName(path)} is already in the project.");

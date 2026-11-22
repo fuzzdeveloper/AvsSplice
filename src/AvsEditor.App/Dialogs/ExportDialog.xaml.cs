@@ -6,37 +6,25 @@ using AvsEditor.Core.Export;
 
 namespace AvsEditor.App.Dialogs;
 
-/// <summary>What the dialog can export: the timeline (script generated on demand) or an existing .avs.</summary>
-public sealed record ExportSource(string Label, Func<(string? ScriptPath, string? Error)> PrepareScript, double DurationSeconds, string DefaultOutput);
+/// <summary>The timeline to export (script generated on demand).</summary>
+internal sealed record ExportSource(Func<(string? ScriptPath, string? Error)> PrepareScript, double DurationSeconds, string DefaultOutput);
 
 public partial class ExportDialog : Window
 {
     private readonly AppSettings _settings;
     private readonly ExportSource _timeline;
-    private readonly ExportSource? _script;
     private readonly string _tempDir;
     private CancellationTokenSource? _cts;
     private string? _outputPath;
     private readonly Stopwatch _clock = new();
 
-    internal ExportDialog(AppSettings settings, ExportSource timeline, ExportSource? script, bool preferScript, string tempDir)
+    internal ExportDialog(AppSettings settings, ExportSource timeline, string tempDir)
     {
         InitializeComponent();
         _settings = settings;
         _timeline = timeline;
-        _script = script;
         _tempDir = tempDir;
-
-        SourceTimeline.Content = timeline.Label;
-        if (script != null)
-        {
-            SourceScript.Content = script.Label;
-            SourceScript.IsChecked = preferScript;
-        }
-        else
-        {
-            SourceGroup.Visibility = Visibility.Collapsed;
-        }
+        OutputBox.Text = timeline.DefaultOutput;
 
         var s = settings.Export;
         foreach (var p in ExportSettings.Presets) PresetBox.Items.Add(p);
@@ -50,16 +38,7 @@ public partial class ExportDialog : Window
         AudioQaac.IsEnabled = haveQaac;
         if (!haveQaac) AudioQaac.Content += " – not found (set it in Options)";
         (s.Audio == AudioEncoder.Qaac && haveQaac ? AudioQaac : AudioFfmpeg).IsChecked = true;
-        OnSourceChanged(this, new RoutedEventArgs());
         UpdateCrfHint();
-    }
-
-    private ExportSource Current => SourceScript.IsChecked == true && _script != null ? _script : _timeline;
-
-    private void OnSourceChanged(object sender, RoutedEventArgs e)
-    {
-        if (OutputBox == null) return; // during InitializeComponent
-        OutputBox.Text = Current.DefaultOutput;
     }
 
     private void OnCrfChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdateCrfHint();
@@ -114,7 +93,7 @@ public partial class ExportDialog : Window
             MessageBox.Show(this, $"{Path.GetFileName(s.OutputPath)} already exists. Replace it?", "Export",
                 MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
 
-        var (script, error) = Current.PrepareScript();
+        var (script, error) = _timeline.PrepareScript();
         if (script == null) { ErrorText.Text = error ?? "Nothing to export."; return; }
 
         // Remember choices (not the output path).
@@ -144,7 +123,7 @@ public partial class ExportDialog : Window
         runner.LogLine += line => Dispatcher.BeginInvoke(() => AppendLog(line));
         try
         {
-            await runner.RunAsync(steps, Current.DurationSeconds, _cts.Token);
+            await runner.RunAsync(steps, _timeline.DurationSeconds, _cts.Token);
             _outputPath = s.OutputPath;
             StepText.Text = $"Finished in {FormatSpan(_clock.Elapsed)} – {Path.GetFileName(s.OutputPath)} ({new FileInfo(s.OutputPath).Length / 1048576.0:0.0} MB)";
             EtaText.Text = "";

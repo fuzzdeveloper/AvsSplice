@@ -11,26 +11,21 @@ using AvsEditor.FrameServer;
 
 namespace AvsEditor.App;
 
-public enum PreviewMode { Timeline, Source, Script }
+public enum PreviewMode { Timeline, Source }
 
 public partial class MainWindow : Window
 {
     private readonly AppSettings _settings = AppSettings.Load();
     private readonly MediaMeasurer _measurer = new();
     private readonly DispatcherTimer _regenTimer;
-    private readonly DispatcherTimer _scriptReloadDebounce;
     private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "AvsEditor", Environment.ProcessId.ToString());
 
     private PreviewMode _mode = PreviewMode.Timeline;
-    private readonly Dictionary<PreviewMode, int> _modeFrames = new() { [PreviewMode.Timeline] = 0, [PreviewMode.Source] = 0, [PreviewMode.Script] = 0 };
+    private readonly Dictionary<PreviewMode, int> _modeFrames = new() { [PreviewMode.Timeline] = 0, [PreviewMode.Source] = 0 };
 
     // Timeline preview state.
     private string? _openTimelineScript;   // script text currently loaded in the preview
     private GeneratedScript? _lastGenerated;
-
-    // External script ("Script" mode, the M0 player).
-    private string? _scriptPath;
-    private FileSystemWatcher? _watcher;
 
     public MainWindow()
     {
@@ -40,15 +35,12 @@ public partial class MainWindow : Window
 
         _regenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _regenTimer.Tick += (_, _) => { _regenTimer.Stop(); RegenerateTimeline(); };
-        _scriptReloadDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
-        _scriptReloadDebounce.Tick += (_, _) => { _scriptReloadDebounce.Stop(); if (_mode == PreviewMode.Script) OpenScript(_scriptPath!, Preview.CurrentFrame); };
 
         if (Enum.TryParse<PreviewMatrix>(_settings.PreviewMatrix, out var m)) Preview.Matrix = m;
         SyncMatrixMenu();
         Preview.Volume = _settings.Volume;
         Preview.VolumeChanged += v => _settings.Volume = v;
         Preview.FrameChanged += OnPreviewFrameChanged;
-        AutoReloadItem.IsChecked = _settings.AutoReload;
         RebuildRecentMenu();
 
         Timeline.SeekRequested += OnTimelineSeek;
@@ -70,7 +62,11 @@ public partial class MainWindow : Window
         {
             SetProject(new Project(), null);
             var args = Environment.GetCommandLineArgs();
-            if (args.Length > 1 && File.Exists(args[1])) OpenAny(args[1]);
+            if (args.Length > 1 && File.Exists(args[1]))
+            {
+                if (IsProjectPath(args[1])) OpenProject(args[1]);
+                else ImportMedia([args[1]]);
+            }
         };
     }
 
@@ -83,9 +79,7 @@ public partial class MainWindow : Window
         _syncingModeButtons = true;
         ModeTimeline.IsChecked = mode == PreviewMode.Timeline;
         ModeSource.IsChecked = mode == PreviewMode.Source;
-        ModeScript.IsChecked = mode == PreviewMode.Script;
         _syncingModeButtons = false;
-        ModeScript.Visibility = _scriptPath != null ? Visibility.Visible : Visibility.Collapsed;
         SourceBar.Visibility = mode == PreviewMode.Source ? Visibility.Visible : Visibility.Collapsed;
         if (mode != PreviewMode.Source) Preview.SetMarks(null, null);
         CenterTabs.SelectedItem = PreviewTab;
@@ -173,60 +167,12 @@ public partial class MainWindow : Window
         }
     }
 
-    // ---- External scripts (Script mode) ---------------------------------------------------
-
-    private async void OpenScript(string path, int keepFrame = -1)
-    {
-        path = Path.GetFullPath(path);
-        _scriptPath = path;
-        SetMode(PreviewMode.Script);
-        Preview.Badge = "Script: " + Path.GetFileName(path);
-        WatchFile(path);
-        bool same = Preview.Info != null && keepFrame >= 0;
-        string? err = await Preview.OpenAsync(path, keepFrame,
-            same ? "Reloading…" : $"Loading {Path.GetFileName(path)}… (first open may index sources)");
-        if (_mode != PreviewMode.Script) return;
-        if (err == null)
-        {
-            _settings.AddRecent(path);
-            _settings.Save();
-            RebuildRecentMenu();
-            if (Preview.Info is { } info)
-                SetStatus($"{Path.GetFileName(path)}: {info.SourceFormat}  •  {info.Fps:0.###} fps  •  {info.FrameCount} frames");
-        }
-        else SetStatus("Script error – fix the script and save (auto-reload) or press F5");
-    }
-
-    private void WatchFile(string path)
-    {
-        if (_watcher != null && string.Equals(Path.Combine(_watcher.Path, _watcher.Filter), path, StringComparison.OrdinalIgnoreCase))
-            return;
-        _watcher?.Dispose();
-        _watcher = new FileSystemWatcher(Path.GetDirectoryName(path)!, Path.GetFileName(path))
-        {
-            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
-        };
-        FileSystemEventHandler h = (_, _) => Dispatcher.BeginInvoke(ScheduleScriptReload);
-        _watcher.Changed += h;
-        _watcher.Created += h;
-        _watcher.Renamed += (_, _) => Dispatcher.BeginInvoke(ScheduleScriptReload);
-        _watcher.EnableRaisingEvents = true;
-    }
-
-    private void ScheduleScriptReload()
-    {
-        if (AutoReloadItem.IsChecked != true || _mode != PreviewMode.Script) return;
-        _scriptReloadDebounce.Stop();
-        _scriptReloadDebounce.Start();
-    }
-
     private void ReloadPreview()
     {
         switch (_mode)
         {
             case PreviewMode.Timeline: _openTimelineScript = null; RegenerateTimeline(); break;
             case PreviewMode.Source when _sourceMedia != null: ShowSource(_sourceMedia, _sourceSegment, keepFrame: Preview.CurrentFrame); break;
-            case PreviewMode.Script when _scriptPath != null: OpenScript(_scriptPath, Preview.CurrentFrame); break;
         }
     }
 
@@ -278,10 +224,10 @@ public partial class MainWindow : Window
     private void RebuildRecentMenu()
     {
         RecentMenu.Items.Clear();
-        foreach (var path in _settings.RecentFiles)
+        foreach (var path in _settings.RecentFiles.Where(IsProjectPath))
         {
             var item = new MenuItem { Header = path.Replace("_", "__") };
-            item.Click += (_, _) => OpenAny(path);
+            item.Click += (_, _) => OpenProject(path);
             RecentMenu.Items.Add(item);
         }
         RecentMenu.IsEnabled = RecentMenu.Items.Count > 0;
@@ -334,8 +280,6 @@ public partial class MainWindow : Window
         if (_syncingModeButtons) return;
         if (sender == ModeTimeline) ShowTimeline();
         else if (sender == ModeSource) ShowSelectedSource();
-        else if (_scriptPath != null) OpenScript(_scriptPath, _modeFrames[PreviewMode.Script]);
-        else SetMode(_mode);
     }
 
     /// <summary>Clicking the active mode button keeps it active.</summary>
@@ -404,17 +348,14 @@ public partial class MainWindow : Window
         if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files)
         {
             e.Handled = true;
-            if (files.FirstOrDefault(IsProjectPath) is { } projectPath) OpenAny(projectPath);
-            else if (files.Length == 1 && IsScriptLibraryPath(files[0])) OpenAny(files[0]);
+            if (files.FirstOrDefault(IsProjectPath) is { } projectPath) OpenProject(projectPath);
             else ImportMedia(files);
         }
     }
 
     private void OnClosed(object? sender, EventArgs e)
     {
-        _settings.AutoReload = AutoReloadItem.IsChecked;
         _settings.Save();
-        _watcher?.Dispose();
         Preview.Shutdown();
         _measurer.Dispose();
         try { Directory.Delete(_tempDir, true); } catch { /* ignore */ }

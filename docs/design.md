@@ -24,8 +24,10 @@ the user. Next: M4 (custom code), to be planned.
 
 116 tests pass, clean build, 0 warnings. `.avs` files that return video can now
 be imported with Ctrl+I or by dropping them on the window, then used from the media
-bin like other video sources. Ctrl+O still opens standalone script playback.
-Imported scripts remain external dependencies (not editable sub-timelines); keep
+bin like other video sources. The standalone `.avs` player and its auto-reload
+option were removed: Ctrl+O opens projects only, and video export uses the timeline.
+The generated Script tab is unchanged. Imported scripts remain external dependencies
+(not editable sub-timelines); keep
 their files and plugins available and import only scripts you trust. If a script
 changes its output format or duration, remove and reimport it to refresh metadata.
 Runtime tests cover nesting; drag/drop is left for the user's UI check.
@@ -496,7 +498,7 @@ Tool paths and arguments are configurable; progress parsed from ffmpeg output.
 | # | Deliverable |
 |---|---|
 | M0 ✅ | Solution skeleton, C API wrapper, host process, **open any `.avs` and scrub/play it** (replaces MPC-HC preview immediately). |
-| M1 ✅ | Project model + generator, main track (sources, trims, dissolve/fade), script view, export. Split: **M1a ✅** Core model/generator/probing + tests; **M1b ✅** UI (media bin, source viewer, timeline, inspector, script view, undo); **M1c ✅** export (ffmpeg → qaac → x264, as encode64.bat; also exports a hand-written .avs). |
+| M1 ✅ | Project model + generator, main track (sources, trims, dissolve/fade), script view, export. Split: **M1a ✅** Core model/generator/probing + tests; **M1b ✅** UI (media bin, source viewer, timeline, inspector, script view, undo); **M1c ✅** export (ffmpeg → qaac → x264, as encode64.bat; direct export of standalone `.avs` was later replaced by import-to-timeline). |
 | M2 | Split: **M2a ✅** model + generator + runtime tests; **M2b** UI (text/audio lanes, inspectors, media audio replacement). Text track using core `Subtitle()` only (font/size/colour/position/fade; no SRT/ASS – subtitles ship as separate files). Audio tracks: place/trim clips (e.g. narration), per-clip gain + fades, mixer ratios between tracks and the main-track audio, and **replace audio** of a main-track segment with an external file of the same length (`AudioDub`, for pre-processed audio). Borrow features from `examples/volcontrol64fix.avs` (user's most complex script). Test media: `vids/mono.wav` (48 kHz mono s16, 29.9 s), `vids/audio-only.m4a`. |
 | M3 | Split: **M3a ✅** overlay model + generator + runtime tests; **M3b** overlay UI (lanes, drag, media-bin drop, inspector); **M3c** remaining effects: speed + loop (freeze = split + loop) segment properties, crop (resize = the existing fit modes), blur box as an overlay kind; split into **M3c-a ✅** model/generator and **M3c-b** UI. Overlay tracks: media/box items, x/y, optional size, opacity, fades, blend modes (blend/add/subtract/multiply/darken/lighten), transparency (none/alpha/colour key/mask clip). |
 | M4 | Custom code (all four insertion points), plugin management. Code boxes are plain text for now (see *Possible future changes*). |

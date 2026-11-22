@@ -69,7 +69,7 @@
         <Menu DockPanel.Dock="Top">
             <MenuItem Header="_File">
                 <MenuItem Header="_New project…" InputGestureText="Ctrl+N" Command="New" />
-                <MenuItem Header="_Open project or script…" InputGestureText="Ctrl+O" Command="Open" />
+                <MenuItem Header="_Open project…" InputGestureText="Ctrl+O" Command="Open" />
                 <MenuItem Header="_Save project" InputGestureText="Ctrl+S" Command="Save" />
                 <MenuItem Header="Save project _as…" InputGestureText="Ctrl+Shift+S" Command="SaveAs" />
                 <MenuItem x:Name="RecentMenu" Header="Recent" />
@@ -79,7 +79,6 @@
                 <Separator />
                 <MenuItem Header="Project _settings…" Click="OnProjectSettings" />
                 <Separator />
-                <MenuItem x:Name="AutoReloadItem" Header="_Auto-reload opened scripts on save" IsCheckable="True" IsChecked="True" />
                 <MenuItem Header="_Options…" Click="OnOptions" />
                 <Separator />
                 <MenuItem Header="E_xit" Click="OnExit" />
@@ -192,7 +191,6 @@
                                 <StackPanel Orientation="Horizontal">
                                     <ToggleButton x:Name="ModeTimeline" Style="{StaticResource ModeButton}" Content="Timeline" Checked="OnModeChecked" Unchecked="OnModeUnchecked" ToolTip="Preview the edited timeline (F2)" />
                                     <ToggleButton x:Name="ModeSource" Style="{StaticResource ModeButton}" Content="Source" Checked="OnModeChecked" Unchecked="OnModeUnchecked" ToolTip="Preview the selected media to choose in/out points (F3)" />
-                                    <ToggleButton x:Name="ModeScript" Style="{StaticResource ModeButton}" Content="Script" Checked="OnModeChecked" Unchecked="OnModeUnchecked" ToolTip="Preview an .avs file opened with Ctrl+O (auto-reloads on save)" />
                                 </StackPanel>
                             </Border>
                             <Border x:Name="SourceBar" DockPanel.Dock="Bottom" Background="#FF303034" Padding="6,4" Visibility="Collapsed">
