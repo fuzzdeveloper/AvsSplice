@@ -163,10 +163,11 @@ AvsEditor.slnx
   - `MainWindow.xaml(.cs)`: layout (menus; media bin left; centre tabs **Preview / Script / Source**;
     inspector right; timeline bottom), timeline regeneration to `%TEMP%\AvsEditor\<pid>\timeline.avs`
     with a 250 ms debounce, keyboard shortcuts. Preview always shows the timeline; Source
-    appears when an existing video or image is selected in the bin (double-clicking a
+    appears when an available media file is selected in the bin (double-clicking a
     segment selects its media and opens Source for in/out editing). The two tabs share one
-    `PreviewPanel`/frame server and remember their positions separately. Selecting audio-only
-    media hides Source and returns to Preview if Source was active. Script shows generated code.
+    `PreviewPanel`/frame server and remember their positions separately. Audio-only Source
+    uses a small blank clip timed from the decoded audio sample count, with normal transport
+    and no video in/out controls. Script shows generated code.
   - `MainWindow.Project.cs`: New/Open/Save (also writes `<name>.avs` next to the
     `.avsproj`), import, media bin, source viewer (in/out marks, add / update segment),
     split/delete, undo/redo. Import uses ffprobe for regular media and `MediaMeasurer`

@@ -48,8 +48,8 @@ public sealed class ScriptGenerator
         new ScriptGenerator(project, options ?? new()).GenerateTimeline();
 
     /// <summary>
-    /// Script that shows one media item normalized exactly as the main track would use it
-    /// (full length). Used by the source viewer to pick in/out points.
+    /// Full-length source preview: normalized video for picking in/out points, or audio over
+    /// a blank picture for the player transport.
     /// </summary>
     public static GeneratedScript GenerateMediaPreview(Project project, MediaItem media, FitMode? fit = null, GeneratorOptions? options = null) =>
         new ScriptGenerator(project, options ?? new()).GenerateSingleMedia(media, fit);
@@ -691,9 +691,13 @@ public sealed class ScriptGenerator
         Header();
         if (media.Kind == MediaKind.Audio)
         {
-            _errors.Add("Audio-only media has no picture to preview.");
-            EmitEmpty();
-            return Result(0);
+            EmitSourcePreamble([media]);
+            EmitAudioLoad("a", media);
+            // Use decoded sample count, not the container estimate. Round up to play the last partial frame.
+            Line($"n = Max(1, Ceil(AudioLengthF(a) / AudioRate(a) * {_s.Fps.Num} / {_s.Fps.Den}))");
+            Line($"v = BlankClip(length=n, width=64, height=64, pixel_type=\"RGB32\", fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, audio_rate=0, color=$000000)");
+            Line("return AudioDub(v, a)");
+            return Result(media.Info is { } info ? Math.Max(1, (int)Math.Ceiling(info.DurationSeconds * _s.Fps.Value)) : 0);
         }
         EmitSourcePreamble(AudioReplacement(media) is { } rep ? [media, rep] : [media]);
         int frames = media.Kind == MediaKind.Image ? _s.DefaultImageFrames : 0;

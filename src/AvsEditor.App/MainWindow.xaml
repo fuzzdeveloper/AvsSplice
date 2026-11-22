@@ -198,9 +198,9 @@
                                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
                         </DockPanel>
                     </TabItem>
-                    <TabItem Header="Source" x:Name="SourceTab" Visibility="Collapsed" ToolTip="Preview the selected media to choose in/out points (F3)">
+                    <TabItem Header="Source" x:Name="SourceTab" Visibility="Collapsed" ToolTip="Preview the selected media on its own (F3)">
                         <DockPanel>
-                            <Border DockPanel.Dock="Bottom" Background="#FF303034" Padding="6,4">
+                            <Border x:Name="SourceRangeBar" DockPanel.Dock="Bottom" Background="#FF303034" Padding="6,4">
                                 <WrapPanel>
                                     <Button Style="{StaticResource BarButton}" x:Name="MarkInButton" Content="Set in" Click="OnMarkIn" />
                                     <Button Style="{StaticResource BarButton}" x:Name="MarkOutButton" Content="Set out" Click="OnMarkOut" />

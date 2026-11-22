@@ -68,7 +68,7 @@ public partial class PreviewPanel : UserControl
     // ---- Opening ----------------------------------------------------------------
 
     /// <summary>Opens a script. Returns null on success, otherwise the error message (also shown in the panel).</summary>
-    public async Task<string?> OpenAsync(string path, int keepFrame, string busyText, bool clearPrevious = false)
+    public async Task<string?> OpenAsync(string path, int keepFrame, string busyText, bool clearPrevious = false, string? pictureNote = null)
     {
         int seq = ++_openSequence;
         if (clearPrevious)
@@ -91,6 +91,11 @@ public partial class PreviewPanel : UserControl
             {
                 PreviewImage.Source = null;
                 ShowError("This script has no video.");
+            }
+            else if (pictureNote != null)
+            {
+                Placeholder.Text = pictureNote;
+                Placeholder.Visibility = Visibility.Visible;
             }
             _suppressScrub = true;
             Scrubber.Maximum = Math.Max(0, info.FrameCount - 1);

@@ -98,6 +98,34 @@ public class GeneratorRuntimeTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task AudioOnlySourcePreview_CoversDecodedAudioWithoutUsingTheDurationEstimate()
+    {
+        if (!Available("mono.wav", out string path)) return;
+        var p = new Project { Settings = new() { Fps = new(30000, 1001), AudioRate = 48000, AudioChannels = 1 } };
+        var m = await Import(p, path);
+        Assert.Equal(MediaKind.Audio, m.Kind);
+        m.Info!.DurationSeconds = 0.1; // deliberately wrong container estimate
+        var g = ScriptGenerator.GenerateMediaPreview(p, m, options: new() { Ffms2Path = Ffms2Path });
+        Assert.Empty(g.Errors);
+
+        using var env = new ScriptEnvironment();
+        using var preview = env.Eval(g.Text);
+        using var source = env.Eval($"FFAudioSource({AvsSyntax.Quote(path)}).ConvertAudioToFloat()");
+        var vi = preview.Info;
+        Assert.True(vi.HasVideo && vi.HasAudio && preview.IsFloatAudio);
+        Assert.Equal(source.Info.NumAudioSamples, vi.NumAudioSamples);
+        long denominator = vi.AudioSamplesPerSecond * p.Settings.Fps.Den;
+        Assert.Equal((vi.NumAudioSamples * p.Settings.Fps.Num + denominator - 1) / denominator, vi.NumFrames);
+        Assert.NotEqual(g.FrameCount, vi.NumFrames);
+        var expected = new byte[128 * source.BytesPerAudioFrame];
+        var actual = new byte[expected.Length];
+        long start = vi.NumAudioSamples - 128;
+        source.GetAudio(start, 128, expected);
+        preview.GetAudio(start, 128, actual);
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
     public async Task Timeline_WithMixedSources_EvaluatesToExpectedLength()
     {
         if (!Available("essendon-simulated-kiosk.mp4", out string kiosk) ||

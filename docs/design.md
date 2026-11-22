@@ -22,13 +22,14 @@ the user. Next: M4 (custom code), to be planned.
 | M3c-b Speed/loop/crop/blur UI, "Add ▾" menu | ✅ done, tested by user | `9c5e3fe` … `02e033a` |
 | M4 custom code, M5 polish | planned | |
 
-116 tests pass, clean build, 0 warnings. `.avs` files that return video can now
+117 tests pass, clean build, 0 warnings. `.avs` files that return video can now
 be imported with Ctrl+I or by dropping them on the window, then used from the media
 bin like other video sources. The standalone `.avs` player and its auto-reload
 option were removed: Ctrl+O opens projects only, and video export uses the timeline.
 The centre tabs are now **Preview** (always the timeline), **Script** (generated code),
-and **Source** (only for a selected video/image that's available). Source follows bin selection
-while active and returns to Preview if no viewable selection remains. F2/F3 and double-click
+and **Source** (only when an available media file is selected). Source follows bin selection
+while active and returns to Preview if no available media is selected. Audio-only files can
+be played in isolation with the usual transport and without video in/out controls. F2/F3 and double-click
 still work. Imported scripts remain external dependencies
 (not editable sub-timelines); keep
 their files and plugins available and import only scripts you trust. If a script
@@ -47,8 +48,8 @@ don't reach WPF, so the agent can't drive it.
 ### M2b (built)
 
 1. Audio-only files import (bin shows `~N frames` from ffprobe; no `MediaMeasurer`).
-   Double-click/F3 on them explains where they go; "Add to timeline" puts them
-   on the first free audio lane at the playhead.
+   "Add to timeline" puts them on the first free audio lane at the playhead.
+   Double-click/F3 now opens audio-only Source preview.
 2. `TimelineView`: header gutter; under the main track, text lanes and audio
    lanes, each group showing only its used lanes (min 1, no empty spare lane – user's
    request). Dragging an item below the last lane creates one new lane, only if the

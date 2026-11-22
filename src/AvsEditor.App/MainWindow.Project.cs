@@ -82,7 +82,7 @@ public partial class MainWindow
     private void UpdateTitle()
     {
         string name = _projectPath != null ? Path.GetFileNameWithoutExtension(_projectPath) : "Untitled";
-        Title = $"{(_dirty ? "• " : "")}{name} – AvsEditor";
+        Title = $"{(_dirty ? "*" : "")}{name} – AvsEditor";
         UndoItem.Header = _history.UndoLabel is { } u ? $"_Undo {u}" : "_Undo";
         RedoItem.Header = _history.RedoLabel is { } r ? $"_Redo {r}" : "_Redo";
         var s = _project.Settings;
@@ -696,7 +696,7 @@ public partial class MainWindow
 
     // ---- Source viewer ---------------------------------------------------------------------------------
 
-    private static bool CanShowSource(MediaItem? media) => media is { Kind: MediaKind.Video or MediaKind.Image } && File.Exists(media.Path);
+    private static bool CanShowSource(MediaItem? media) => media != null && File.Exists(media.Path);
 
     private void UpdateSourceTab()
     {
@@ -720,7 +720,7 @@ public partial class MainWindow
     {
         if (SelectedMedia is { } media)
             ShowSource(media, media == _sourceMedia && _sourceSegment != null && _project.Timeline.Main.Contains(_sourceSegment) ? _sourceSegment : null);
-        else SetStatus("Select video or an image in the media bin to view its source.");
+        else SetStatus("Select a file in the media bin to preview it on its own.");
     }
 
     private void EditSegmentInSource(int idx)
@@ -734,9 +734,7 @@ public partial class MainWindow
     {
         if (!CanShowSource(m))
         {
-            SetStatus(m.Kind == MediaKind.Audio
-                ? $"{m.FileName} is audio-only. Add it to the timeline to hear it."
-                : $"{m.FileName}: file not found.");
+            SetStatus($"{m.FileName}: file not found.");
             UpdateSourceTab();
             return;
         }
@@ -764,12 +762,13 @@ public partial class MainWindow
         File.WriteAllText(path, g.Text);
         int frame = keepFrame >= 0 ? keepFrame : editSegment && segment != null ? segment.In : sameMedia ? _modeFrames[PreviewMode.Source] : 0;
         int loadId = ++_previewLoadId;
-        var open = Preview.OpenAsync(path, frame, $"Loading {m.FileName}… (first open may index the file)", clearPrevious: true);
+        var open = Preview.OpenAsync(path, frame, $"Loading {m.FileName}… (first open may index the file)",
+            clearPrevious: true, pictureNote: m.Kind == MediaKind.Audio ? "Audio-only preview" : null);
         UpdateMarks();
         string? err = await open;
         if (loadId != _previewLoadId || _sourceMedia != m) return;
         if (err != null) SetStatus($"{m.FileName}: {FirstLine(err.Replace("Script error:", "").Trim())}");
-        else if (Preview.Info is { } info && !m.IsMeasured(_project.Settings.Fps) && m.Kind != MediaKind.Image)
+        else if (Preview.Info is { } info && m.Kind == MediaKind.Video && !m.IsMeasured(_project.Settings.Fps))
         {
             m.FrameCount = info.FrameCount;
             m.FrameCountFps = _project.Settings.Fps;
@@ -780,7 +779,9 @@ public partial class MainWindow
 
     private void UpdateMarks()
     {
-        Preview.SetMarks(_markIn, _markOut);
+        bool audioOnly = _sourceMedia?.Kind == MediaKind.Audio;
+        SourceRangeBar.Visibility = audioOnly ? Visibility.Collapsed : Visibility.Visible;
+        Preview.SetMarks(audioOnly ? null : _markIn, audioOnly ? null : _markOut);
         int? len = _markIn != null || _markOut != null
             ? (_markOut ?? (Preview.Info?.FrameCount - 1 ?? 0)) - (_markIn ?? 0) + 1 : null;
         MarkText.Text = $"in {(_markIn?.ToString() ?? "start")}  out {(_markOut?.ToString() ?? "end")}" +
@@ -809,7 +810,7 @@ public partial class MainWindow
 
     private (int In, int Out)? SourceRange()
     {
-        if (Preview.Info is not { FrameCount: > 0 } || !SourceTab.IsSelected) return null;
+        if (_sourceMedia?.Kind == MediaKind.Audio || Preview.Info is not { FrameCount: > 0 } || !SourceTab.IsSelected) return null;
         int last = Preview.Info.FrameCount - 1;
         int a = Math.Clamp(_markIn ?? 0, 0, last), b = Math.Clamp(_markOut ?? last, 0, last);
         return a <= b ? (a, b) : (b, a);
