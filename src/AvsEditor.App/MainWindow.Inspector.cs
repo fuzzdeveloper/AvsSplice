@@ -230,7 +230,7 @@ public partial class MainWindow
     private static string Hex(int v) => v.ToString("X6", Inv);
     private static string Num(double v) => v.ToString("0.###", Inv);
     private string ProjectRange(int start, int length) =>
-        $"Project frames {start}–{start + length - 1} · {length} frames · {_project.Settings.Fps.SecondsFor(length).ToString("0.###", Inv)} s";
+        $"Position: {start}–{start + length - 1} · Length: {length}/{_project.Settings.Fps.SecondsFor(length).ToString("0.###", Inv)}s";
 
     /// <summary>Doesn't overwrite a box the user is typing in.</summary>
     private void SetBox(TextBox box, string text)

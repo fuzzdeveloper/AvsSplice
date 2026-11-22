@@ -441,9 +441,9 @@
                                 <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
                                 <TextBlock Grid.Row="0" Grid.ColumnSpan="2" x:Name="ProjectFormatText" TextWrapping="Wrap" Margin="0,0,0,4" />
                                 <Button Grid.Row="1" Grid.ColumnSpan="2" HorizontalAlignment="Left" x:Name="ProjectSettingsButton" Style="{StaticResource BarButton}" Content="Settings…" Click="OnProjectSettings" />
-                                <TextBlock Grid.Row="2" Style="{StaticResource InspectorLabel}" Text="Fade in (frames)" />
+                                <TextBlock Grid.Row="2" Style="{StaticResource InspectorLabel}" Text="Fade in" />
                                 <TextBox Grid.Row="2" Grid.Column="1" x:Name="FadeInBox" Style="{StaticResource InspectorBox}" ToolTip="Fade in from the fade colour at the start" />
-                                <TextBlock Grid.Row="3" Style="{StaticResource InspectorLabel}" Text="Fade out (frames)" />
+                                <TextBlock Grid.Row="3" Style="{StaticResource InspectorLabel}" Text="Fade out" />
                                 <TextBox Grid.Row="3" Grid.Column="1" x:Name="FadeOutBox" Style="{StaticResource InspectorBox}" ToolTip="Fade out to the fade colour at the end" />
                                 <TextBlock Grid.Row="4" Style="{StaticResource InspectorLabel}" Text="Fade colour" />
                                 <TextBox Grid.Row="4" Grid.Column="1" x:Name="FadeColorBox" Style="{StaticResource InspectorBox}" ToolTip="Hex colour, e.g. 000000" />
