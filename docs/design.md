@@ -26,7 +26,10 @@ the user. Next: M4 (custom code), to be planned.
 be imported with Ctrl+I or by dropping them on the window, then used from the media
 bin like other video sources. The standalone `.avs` player and its auto-reload
 option were removed: Ctrl+O opens projects only, and video export uses the timeline.
-The generated Script tab is unchanged. Imported scripts remain external dependencies
+The centre tabs are now **Preview** (always the timeline), **Script** (generated code),
+and **Source** (only for a selected video/image that's available). Source follows bin selection
+while active and returns to Preview if no viewable selection remains. F2/F3 and double-click
+still work. Imported scripts remain external dependencies
 (not editable sub-timelines); keep
 their files and plugins available and import only scripts you trust. If a script
 changes its output format or duration, remove and reimport it to refresh metadata.

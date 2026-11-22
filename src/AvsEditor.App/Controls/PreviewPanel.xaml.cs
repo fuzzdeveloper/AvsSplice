@@ -68,9 +68,17 @@ public partial class PreviewPanel : UserControl
     // ---- Opening ----------------------------------------------------------------
 
     /// <summary>Opens a script. Returns null on success, otherwise the error message (also shown in the panel).</summary>
-    public async Task<string?> OpenAsync(string path, int keepFrame, string busyText)
+    public async Task<string?> OpenAsync(string path, int keepFrame, string busyText, bool clearPrevious = false)
     {
         int seq = ++_openSequence;
+        if (clearPrevious)
+        {
+            _info = null;
+            PreviewImage.Source = null;
+            _bitmap = null;
+            UpdateTransport();
+            UpdateMarks();
+        }
         ShowBusy(busyText);
         HideError();
         Placeholder.Visibility = Visibility.Collapsed;

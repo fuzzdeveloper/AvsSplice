@@ -21,6 +21,8 @@ public partial class MainWindow : Window
     private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "AvsEditor", Environment.ProcessId.ToString());
 
     private PreviewMode _mode = PreviewMode.Timeline;
+    private bool _selectingPreviewTab;
+    private int _previewLoadId;
     private readonly Dictionary<PreviewMode, int> _modeFrames = new() { [PreviewMode.Timeline] = 0, [PreviewMode.Source] = 0 };
 
     // Timeline preview state.
@@ -41,6 +43,7 @@ public partial class MainWindow : Window
         Preview.Volume = _settings.Volume;
         Preview.VolumeChanged += v => _settings.Volume = v;
         Preview.FrameChanged += OnPreviewFrameChanged;
+        CenterTabs.SelectionChanged += OnCenterTabChanged;
         RebuildRecentMenu();
 
         Timeline.SeekRequested += OnTimelineSeek;
@@ -74,15 +77,33 @@ public partial class MainWindow : Window
 
     private void SetMode(PreviewMode mode)
     {
-        if (_mode != mode) _modeFrames[_mode] = Preview.CurrentFrame;
-        _mode = mode;
-        _syncingModeButtons = true;
-        ModeTimeline.IsChecked = mode == PreviewMode.Timeline;
-        ModeSource.IsChecked = mode == PreviewMode.Source;
-        _syncingModeButtons = false;
-        SourceBar.Visibility = mode == PreviewMode.Source ? Visibility.Visible : Visibility.Collapsed;
-        if (mode != PreviewMode.Source) Preview.SetMarks(null, null);
-        CenterTabs.SelectedItem = PreviewTab;
+        // Both preview tabs use one transport/frame server, but each has its own clip and position.
+        if (_mode != mode)
+        {
+            _mode = mode;
+            if (mode == PreviewMode.Source)
+            {
+                TimelinePreviewHost.Content = null;
+                SourcePreviewHost.Content = Preview;
+            }
+            else
+            {
+                SourcePreviewHost.Content = null;
+                TimelinePreviewHost.Content = Preview;
+                Preview.SetMarks(null, null);
+            }
+        }
+        _selectingPreviewTab = true;
+        try { CenterTabs.SelectedItem = mode == PreviewMode.Timeline ? PreviewTab : SourceTab; }
+        finally { _selectingPreviewTab = false; }
+    }
+
+    private void OnCenterTabChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (e.Source != CenterTabs || _selectingPreviewTab) return;
+        if (PreviewTab.IsSelected) ShowTimeline();
+        else if (SourceTab.IsSelected) ShowSelectedSource();
+        else Preview.Stop(); // no playback behind the Script tab
     }
 
     private void ShowTimeline(int frame = -1)
@@ -108,6 +129,7 @@ public partial class MainWindow : Window
         if (g.FrameCount == 0)
         {
             _openTimelineScript = null;
+            ++_previewLoadId;
             Preview.ShowPlaceholder(_project.Media.Count == 0
                 ? "Import media or .avs clips (Ctrl+I or drop them here),\nthen add them to the timeline."
                 : "Drag media from the bin onto the timeline below,\nor double-click media to choose in/out points.");
@@ -122,9 +144,10 @@ public partial class MainWindow : Window
         bool previewShowsTimeline = _openTimelineScript != null && Preview.Info != null;
         _openTimelineScript = g.Text;
         string path = Path.Combine(_tempDir, "timeline.avs");
-        await File.WriteAllTextAsync(path, g.Text);
-        int keep = previewShowsTimeline ? Preview.CurrentFrame : _modeFrames[PreviewMode.Timeline];
-        string? err = await Preview.OpenAsync(path, keep, "Updating preview…");
+        File.WriteAllText(path, g.Text);
+        int loadId = ++_previewLoadId;
+        string? err = await Preview.OpenAsync(path, _modeFrames[PreviewMode.Timeline], "Updating preview…", clearPrevious: !previewShowsTimeline);
+        if (loadId != _previewLoadId) return;
         if (err != null) _openTimelineScript = null; // retry next time
         else if (Preview.Info is { } info && info.FrameCount != g.FrameCount)
             SetStatus($"Note: the preview has {info.FrameCount} frames but the timeline expects {g.FrameCount} – a segment may extend past the end of its media.");
@@ -159,7 +182,7 @@ public partial class MainWindow : Window
 
     private void OnTimelineSeek(int frame)
     {
-        if (_mode != PreviewMode.Timeline) ShowTimeline(frame);
+        if (!PreviewTab.IsSelected) ShowTimeline(frame);
         else
         {
             Timeline.Playhead = frame;
@@ -169,11 +192,10 @@ public partial class MainWindow : Window
 
     private void ReloadPreview()
     {
-        switch (_mode)
-        {
-            case PreviewMode.Timeline: _openTimelineScript = null; RegenerateTimeline(); break;
-            case PreviewMode.Source when _sourceMedia != null: ShowSource(_sourceMedia, _sourceSegment, keepFrame: Preview.CurrentFrame); break;
-        }
+        _openTimelineScript = null;
+        if (SourceTab.IsSelected && _sourceMedia != null)
+            ShowSource(_sourceMedia, _sourceSegment, keepFrame: Preview.CurrentFrame);
+        else RegenerateTimeline();
     }
 
     // ---- Keyboard ------------------------------------------------------------------------------
@@ -214,7 +236,7 @@ public partial class MainWindow : Window
             }
         }
 
-        if (Preview.HandleKey(e)) e.Handled = true;
+        if (!ScriptTab.IsSelected && Preview.HandleKey(e)) e.Handled = true;
     }
 
     // ---- Misc UI -----------------------------------------------------------------------------------
@@ -272,21 +294,6 @@ public partial class MainWindow : Window
     private void OnShowTimeline(object sender, RoutedEventArgs e) => ShowTimeline();
     private void OnShowSource(object sender, RoutedEventArgs e) => ShowSelectedSource();
     private void OnShowScriptTab(object sender, RoutedEventArgs e) => CenterTabs.SelectedItem = ScriptTab;
-
-    private bool _syncingModeButtons;
-
-    private void OnModeChecked(object sender, RoutedEventArgs e)
-    {
-        if (_syncingModeButtons) return;
-        if (sender == ModeTimeline) ShowTimeline();
-        else if (sender == ModeSource) ShowSelectedSource();
-    }
-
-    /// <summary>Clicking the active mode button keeps it active.</summary>
-    private void OnModeUnchecked(object sender, RoutedEventArgs e)
-    {
-        if (!_syncingModeButtons) SetMode(_mode);
-    }
 
     private void OnOptions(object sender, RoutedEventArgs e)
     {

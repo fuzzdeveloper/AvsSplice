@@ -16,11 +16,6 @@
             <Setter Property="Padding" Value="8,2" />
             <Setter Property="Focusable" Value="False" />
         </Style>
-        <Style x:Key="ModeButton" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
-            <Setter Property="Margin" Value="0,0,2,0" />
-            <Setter Property="Padding" Value="10,2" />
-            <Setter Property="Focusable" Value="False" />
-        </Style>
         <Style x:Key="InspectorLabel" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Margin" Value="0,3,8,3" />
@@ -183,27 +178,12 @@
 
                 <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" />
 
-                <!-- Centre: preview / script -->
+                <!-- Centre: timeline preview / generated script / source -->
                 <TabControl x:Name="CenterTabs" Grid.Column="2" Margin="0,4,0,0" Padding="0">
-                    <TabItem Header="Preview" x:Name="PreviewTab">
-                        <DockPanel>
-                            <Border DockPanel.Dock="Top" Background="#FF252526" Padding="4">
-                                <StackPanel Orientation="Horizontal">
-                                    <ToggleButton x:Name="ModeTimeline" Style="{StaticResource ModeButton}" Content="Timeline" Checked="OnModeChecked" Unchecked="OnModeUnchecked" ToolTip="Preview the edited timeline (F2)" />
-                                    <ToggleButton x:Name="ModeSource" Style="{StaticResource ModeButton}" Content="Source" Checked="OnModeChecked" Unchecked="OnModeUnchecked" ToolTip="Preview the selected media to choose in/out points (F3)" />
-                                </StackPanel>
-                            </Border>
-                            <Border x:Name="SourceBar" DockPanel.Dock="Bottom" Background="#FF303034" Padding="6,4" Visibility="Collapsed">
-                                        <WrapPanel>
-                                            <Button Style="{StaticResource BarButton}" x:Name="MarkInButton" Content="Set in" Click="OnMarkIn" />
-                                            <Button Style="{StaticResource BarButton}" x:Name="MarkOutButton" Content="Set out" Click="OnMarkOut" />
-                                            <TextBlock x:Name="MarkText" Foreground="#FFDDDDDD" VerticalAlignment="Center" Margin="6,0,12,0" FontFamily="Consolas" />
-                                            <Button Style="{StaticResource BarButton}" x:Name="SourceAddButton" Content="Add to timeline" Click="OnSourceAdd" ToolTip="Insert the in/out range after the selected segment (or at the end)" />
-                                            <Button Style="{StaticResource BarButton}" x:Name="UpdateSegmentButton" Content="Update segment" Click="OnSourceUpdate" ToolTip="Apply this in/out range to the segment being edited" />
-                                        </WrapPanel>
-                                    </Border>
+                    <TabItem Header="Preview" x:Name="PreviewTab" ToolTip="Preview the edited timeline (F2)">
+                        <ContentControl x:Name="TimelinePreviewHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Focusable="False">
                             <ctl:PreviewPanel x:Name="Preview" />
-                        </DockPanel>
+                        </ContentControl>
                     </TabItem>
                     <TabItem Header="Script" x:Name="ScriptTab">
                         <DockPanel>
@@ -216,6 +196,20 @@
                             <TextBlock x:Name="ScriptProblems" DockPanel.Dock="Top" Margin="4,0,4,4" TextWrapping="Wrap" Foreground="{StaticResource DarkWarning}" />
                             <TextBox x:Name="ScriptText" IsReadOnly="True" FontFamily="Consolas" FontSize="12.5"
                                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
+                        </DockPanel>
+                    </TabItem>
+                    <TabItem Header="Source" x:Name="SourceTab" Visibility="Collapsed" ToolTip="Preview the selected media to choose in/out points (F3)">
+                        <DockPanel>
+                            <Border DockPanel.Dock="Bottom" Background="#FF303034" Padding="6,4">
+                                <WrapPanel>
+                                    <Button Style="{StaticResource BarButton}" x:Name="MarkInButton" Content="Set in" Click="OnMarkIn" />
+                                    <Button Style="{StaticResource BarButton}" x:Name="MarkOutButton" Content="Set out" Click="OnMarkOut" />
+                                    <TextBlock x:Name="MarkText" Foreground="#FFDDDDDD" VerticalAlignment="Center" Margin="6,0,12,0" FontFamily="Consolas" />
+                                    <Button Style="{StaticResource BarButton}" x:Name="SourceAddButton" Content="Add to timeline" Click="OnSourceAdd" ToolTip="Insert the in/out range after the selected segment (or at the end)" />
+                                    <Button Style="{StaticResource BarButton}" x:Name="UpdateSegmentButton" Content="Update segment" Click="OnSourceUpdate" ToolTip="Apply this in/out range to the segment being edited" />
+                                </WrapPanel>
+                            </Border>
+                            <ContentControl x:Name="SourcePreviewHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Focusable="False" />
                         </DockPanel>
                     </TabItem>
                 </TabControl>

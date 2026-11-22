@@ -150,7 +150,7 @@ AvsEditor.slnx
   unchanged. Covers menus/context menus, inputs, buttons/toggles, tabs, checkboxes,
   lists, group boxes, tooltips, scrollbars and horizontal preview sliders. Templates
   retain WPF control parts/behaviour and provide hover, focus, selection and disabled
-  states. Preview/Script tabs have rounded top corners; the active tab overlaps the
+  states. Centre tabs have rounded top corners; the active tab overlaps the
   content border by 1 px (TabPanel ZIndex=1) to join the panel. Tab headers have no
   bottom border: inactive tabs use the panel's single top border as their baseline. SemiBold applies only to the header presenter, avoiding font inheritance
   into tab content. Keyed inspector/bar styles inherit the dark implicit styles. Read-only
@@ -160,10 +160,13 @@ AvsEditor.slnx
   framework Button style instead. MainWindow.Project uses DarkError/DarkAccent for
   media-bin status colours; Script tab secondary/warning text uses the shared palette.
 - `MainWindow` is split into partial files:
-  - `MainWindow.xaml(.cs)`: layout (menus; media bin left; centre tabs Preview/Script;
-    inspector right; timeline bottom), preview modes **Timeline / Source** (each
-    remembers its frame), timeline regeneration to `%TEMP%\AvsEditor\<pid>\timeline.avs`
-    with a 250 ms debounce, keyboard shortcuts. The Script tab displays the generated script.
+  - `MainWindow.xaml(.cs)`: layout (menus; media bin left; centre tabs **Preview / Script / Source**;
+    inspector right; timeline bottom), timeline regeneration to `%TEMP%\AvsEditor\<pid>\timeline.avs`
+    with a 250 ms debounce, keyboard shortcuts. Preview always shows the timeline; Source
+    appears when an existing video or image is selected in the bin (double-clicking a
+    segment selects its media and opens Source for in/out editing). The two tabs share one
+    `PreviewPanel`/frame server and remember their positions separately. Selecting audio-only
+    media hides Source and returns to Preview if Source was active. Script shows generated code.
   - `MainWindow.Project.cs`: New/Open/Save (also writes `<name>.avs` next to the
     `.avsproj`), import, media bin, source viewer (in/out marks, add / update segment),
     split/delete, undo/redo. Import uses ffprobe for regular media and `MediaMeasurer`

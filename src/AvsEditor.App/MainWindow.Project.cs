@@ -31,6 +31,7 @@ public partial class MainWindow
     private MediaItem? _sourceMedia;
     private Segment? _sourceSegment;
     private int? _markIn, _markOut;
+    private bool _refreshingBin;
 
     // ---- Project lifecycle -------------------------------------------------------------
 
@@ -43,12 +44,16 @@ public partial class MainWindow
         _mediaStatus.Clear();
         _sourceMedia = null;
         _sourceSegment = null;
+        _markIn = _markOut = null;
+        SetMode(PreviewMode.Timeline);
+        MediaList.SelectedItem = null;
         MediaList.ItemsSource = _mediaRows;
         Timeline.Project = project;
         Timeline.Selection = TimelineSel.None;
         Timeline.Playhead = 0;
         _modeFrames[PreviewMode.Timeline] = 0;
         _modeFrames[PreviewMode.Source] = 0;
+        _openTimelineScript = null;
         RefreshAll();
         Timeline.FitAll();
         ShowTimeline(0);
@@ -412,6 +417,15 @@ public partial class MainWindow
 
     private void RefreshBin()
     {
+        // Refreshing rows briefly clears WPF selection. Don't hide/switch the Source tab for that.
+        _refreshingBin = true;
+        try { RebuildMediaRows(); }
+        finally { _refreshingBin = false; }
+        UpdateSourceTab();
+    }
+
+    private void RebuildMediaRows()
+    {
         string? selected = (MediaList.SelectedItem as MediaRow)?.Id;
         _mediaRows.Clear();
         foreach (var m in _project.Media)
@@ -445,7 +459,11 @@ public partial class MainWindow
 
     private MediaItem? SelectedMedia => MediaList.SelectedItem is MediaRow r ? _project.FindMedia(r.Id) : null;
 
-    private void OnMediaSelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshMediaInfo();
+    private void OnMediaSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        RefreshMediaInfo();
+        if (!_refreshingBin) UpdateSourceTab();
+    }
 
     private void OnMediaDoubleClick(object sender, MouseButtonEventArgs e)
     {
@@ -671,42 +689,66 @@ public partial class MainWindow
         if (_sourceMedia == m)
         {
             _sourceMedia = null;
-            if (_mode == PreviewMode.Source) ShowTimeline();
+            _sourceSegment = null;
         }
         ProjectChanged();
     }
 
     // ---- Source viewer ---------------------------------------------------------------------------------
 
-    private void ShowSelectedSource()
+    private static bool CanShowSource(MediaItem? media) => media is { Kind: MediaKind.Video or MediaKind.Image } && File.Exists(media.Path);
+
+    private void UpdateSourceTab()
     {
-        var m = SelectedMedia ?? _sourceMedia;
-        if (m == null || m.Kind == MediaKind.Audio)
+        var media = SelectedMedia;
+        if (!CanShowSource(media))
         {
-            SetStatus(m == null ? "Select media in the bin to view it."
-                : $"{m.FileName} is audio-only: drag it onto an audio lane, or use “Add to timeline” to place it at the playhead.");
-            SetMode(_mode);
+            if (SourceTab.IsSelected) ShowTimeline();
+            SourceTab.Visibility = Visibility.Collapsed;
             return;
         }
-        ShowSource(m, m == _sourceMedia ? _sourceSegment : null);
+
+        SourceTab.Visibility = Visibility.Visible;
+        if (SourceTab.IsSelected)
+        {
+            if (media != _sourceMedia) ShowSource(media!, null);
+            else UpdateMarks();
+        }
+    }
+
+    private void ShowSelectedSource()
+    {
+        if (SelectedMedia is { } media)
+            ShowSource(media, media == _sourceMedia && _sourceSegment != null && _project.Timeline.Main.Contains(_sourceSegment) ? _sourceSegment : null);
+        else SetStatus("Select video or an image in the media bin to view its source.");
     }
 
     private void EditSegmentInSource(int idx)
     {
         if (idx < 0 || idx >= _project.Timeline.Main.Count) return;
         var seg = _project.Timeline.Main[idx];
-        if (_project.FindMedia(seg.MediaId) is { } m) ShowSource(m, seg);
+        if (_project.FindMedia(seg.MediaId) is { } m) ShowSource(m, seg, editSegment: true);
     }
 
-    private async void ShowSource(MediaItem m, Segment? segment, int keepFrame = -1)
+    private async void ShowSource(MediaItem m, Segment? segment, int keepFrame = -1, bool editSegment = false)
     {
+        if (!CanShowSource(m))
+        {
+            SetStatus(m.Kind == MediaKind.Audio
+                ? $"{m.FileName} is audio-only. Add it to the timeline to hear it."
+                : $"{m.FileName}: file not found.");
+            UpdateSourceTab();
+            return;
+        }
+
         Preview.Stop();
         bool sameMedia = _sourceMedia == m;
         _sourceMedia = m;
         _sourceSegment = segment;
+        SelectMedia(m.Id);
         SetMode(PreviewMode.Source);
         _openTimelineScript = null;
-        if (segment != null)
+        if (editSegment && segment != null)
         {
             _markIn = segment.In;
             _markOut = segment.Out;
@@ -715,16 +757,17 @@ public partial class MainWindow
         {
             _markIn = _markOut = null;
         }
-        UpdateMarks();
         Preview.Badge = "Source: " + m.FileName + (segment != null ? "  (editing segment)" : "");
-        SelectMedia(m.Id);
 
         var g = ScriptGenerator.GenerateMediaPreview(_project, m, segment?.Fit, GeneratorOptions());
         string path = Path.Combine(_tempDir, "source.avs");
-        await File.WriteAllTextAsync(path, g.Text);
-        int frame = keepFrame >= 0 ? keepFrame : segment?.In ?? (sameMedia ? _modeFrames[PreviewMode.Source] : 0);
-        string? err = await Preview.OpenAsync(path, frame, $"Loading {m.FileName}… (first open may index the file)");
-        if (_mode != PreviewMode.Source) return;
+        File.WriteAllText(path, g.Text);
+        int frame = keepFrame >= 0 ? keepFrame : editSegment && segment != null ? segment.In : sameMedia ? _modeFrames[PreviewMode.Source] : 0;
+        int loadId = ++_previewLoadId;
+        var open = Preview.OpenAsync(path, frame, $"Loading {m.FileName}… (first open may index the file)", clearPrevious: true);
+        UpdateMarks();
+        string? err = await open;
+        if (loadId != _previewLoadId || _sourceMedia != m) return;
         if (err != null) SetStatus($"{m.FileName}: {FirstLine(err.Replace("Script error:", "").Trim())}");
         else if (Preview.Info is { } info && !m.IsMeasured(_project.Settings.Fps) && m.Kind != MediaKind.Image)
         {
@@ -742,6 +785,7 @@ public partial class MainWindow
             ? (_markOut ?? (Preview.Info?.FrameCount - 1 ?? 0)) - (_markIn ?? 0) + 1 : null;
         MarkText.Text = $"in {(_markIn?.ToString() ?? "start")}  out {(_markOut?.ToString() ?? "end")}" +
                         (len is int l && l > 0 ? $"  ({Timecode.Format(_project.Settings.Fps.SecondsFor(l))})" : "");
+        MarkInButton.IsEnabled = MarkOutButton.IsEnabled = SourceAddButton.IsEnabled = UpdateSegmentButton.IsEnabled = Preview.Info is { FrameCount: > 0 };
         UpdateSegmentButton.Visibility = _sourceSegment != null && _project.Timeline.Main.Contains(_sourceSegment)
             ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -765,7 +809,7 @@ public partial class MainWindow
 
     private (int In, int Out)? SourceRange()
     {
-        if (Preview.Info == null || _mode != PreviewMode.Source) return null;
+        if (Preview.Info is not { FrameCount: > 0 } || !SourceTab.IsSelected) return null;
         int last = Preview.Info.FrameCount - 1;
         int a = Math.Clamp(_markIn ?? 0, 0, last), b = Math.Clamp(_markOut ?? last, 0, last);
         return a <= b ? (a, b) : (b, a);
