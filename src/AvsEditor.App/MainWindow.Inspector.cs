@@ -77,7 +77,7 @@ public partial class MainWindow
             var s = _project.Settings;
             ProjectFormatText.Text = $"{s.Width}×{s.Height}, {Dialogs.ProjectSettingsDialog.FormatFps(s.Fps)} fps, {s.PixelType}\n" +
                                      $"{s.AudioRate} Hz {(s.AudioChannels == 1 ? "mono" : s.AudioChannels == 2 ? "stereo" : s.AudioChannels + " channels")}, " +
-                                     $"other shapes: {s.Fit.ToString().ToLowerInvariant()}";
+                                     $"scaling: {s.Fit.ToString().ToLowerInvariant()}";
             SetBox(FadeInBox, Int(_project.Timeline.FadeInFrames));
             SetBox(FadeOutBox, Int(_project.Timeline.FadeOutFrames));
             SetBox(FadeColorBox, Hex(_project.Timeline.FadeColor));

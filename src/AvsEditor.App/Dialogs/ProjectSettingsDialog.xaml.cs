@@ -25,6 +25,10 @@ public partial class ProjectSettingsDialog : Window
         Select(AudioRateBox, initial.AudioRate.ToString(CultureInfo.InvariantCulture));
         Select(ChannelsBox, initial.AudioChannels.ToString(CultureInfo.InvariantCulture));
         Select(FitBox, initial.Fit.ToString());
+        // Preserve resizers from hand-edited projects, including plugin-provided filters.
+        if (!ResizerBox.Items.Cast<ComboBoxItem>().Any(item => (string?)item.Tag == initial.Resizer))
+            ResizerBox.Items.Add(new ComboBoxItem { Content = initial.Resizer, Tag = initial.Resizer });
+        Select(ResizerBox, initial.Resizer);
         ImageSecondsBox.Text = initial.Fps.SecondsFor(initial.DefaultImageFrames).ToString("0.##", CultureInfo.InvariantCulture);
     }
 
@@ -92,6 +96,7 @@ public partial class ProjectSettingsDialog : Window
         s.AudioRate = int.Parse(TagOf(AudioRateBox), CultureInfo.InvariantCulture);
         s.AudioChannels = int.Parse(TagOf(ChannelsBox), CultureInfo.InvariantCulture);
         s.Fit = Enum.Parse<FitMode>(TagOf(FitBox));
+        s.Resizer = TagOf(ResizerBox);
         s.DefaultImageFrames = Math.Max(1, fps.FramesFor(imgSec));
         Result = s;
         DialogResult = true;

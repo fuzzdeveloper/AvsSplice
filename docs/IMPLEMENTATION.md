@@ -153,7 +153,8 @@ AvsEditor.slnx
     fields directly in one four-column grid per inspector (no nested timing grids), with
     headings/summaries spanning columns: Position in project (Start/Length + common
     `ProjectRange` summary), then Source range (In/Out) for main-track segments, audio
-    and video overlays only. Main-track Start
+    and video overlays only. A SemiBold Properties heading follows In/Out (or the
+    project-range summary for text) and stays visible on static overlays. Main-track Start
     uses `LayoutMain().Starts`; Start/Length are calculated. Audio/overlay Out is calculated;
     editable audio Length uses `Edits.SetAudioLength` without changing Start/In. Static
     overlay source heading, labels and fields are collapsed individually; Auto rows remove
@@ -226,16 +227,21 @@ AvsEditor.slnx
   (else a scrub frame gets the play generation and blocks the queue).
 - `Preview/MediaMeasurer`: separate host used only to open a media-preview script and
   read its exact frame count (and trigger FFMS2 indexing at import).
-- `Dialogs/`: `ProjectSettingsDialog` (size presets, fps, pixel type, audio, fit,
-  image length, match first clip), `OptionsDialog` (tool paths with auto-detected hints),
-  `ExportDialog` (output, CRF slider, preset/tune, qaac or ffmpeg AAC, progress/ETA,
+- `Dialogs/`: `ProjectSettingsDialog` (size presets, fps, pixel type, audio, Scaling/fit,
+  Resizer dropdown, image length, match first clip). The resizer uses built-in filter
+  names/default parameters, keeps Spline36Resize as default, and preserves unknown
+  names from existing projects as additional selectable entries. `OptionsDialog`
+  (tool paths with auto-detected hints), `ExportDialog` (output, CRF slider, preset/tune, qaac or ffmpeg AAC, progress/ETA,
   log, Play / Show in folder).
 
-## Tests (`tests/AvsEditor.Tests`, 102 tests, ~5 s + build)
+## Tests (`tests/AvsEditor.Tests`, 114 tests, ~5 s + build)
 
 - `CoreTests.cs`: rationals, JSON round trip (including overlays), prober parsing,
   generator snapshots, `EditsTests` (add/split/move/rescale/lanes/undo, overlay lane
   allocation and frame-rate rescale, `SetOverlayIn` clamping and length fix-ups).
+- `ResizerTests.cs`: default resizer, settings application, JSON round-trip and generator
+  use for all 11 dropdown choices; installed-runtime checks with RGB32/YV12, default
+  filter parameters and named source rectangles (including actual frame requests).
 - `AvsRuntimeTests.cs`, `FrameServerTests.cs`: C API wrapper and host protocol with synthetic scripts.
 - `GeneratorRuntimeTests.cs`: evaluates generated scripts with real AviSynth on `vids/`
   media: project format, exact lengths, A/V sync (VFR + delayed audio), audio

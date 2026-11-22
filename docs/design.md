@@ -22,7 +22,7 @@ the user. Next: M4 (custom code), to be planned.
 | M3c-b Speed/loop/crop/blur UI, "Add ▾" menu | ✅ done, tested by user | `9c5e3fe` … `02e033a` |
 | M4 custom code, M5 polish | planned | |
 
-102 tests pass, clean build, 0 warnings. Inspector timing/layout consistency follow-up
+114 tests pass, clean build, 0 warnings. Inspector timing/layout consistency follow-up
 implemented, awaiting user UI checks. The user verified the focused-inspector FPS fix.
 Mouse checks remain for the user. (M3b note:) Checked by the agent (UIA, no mouse):
 `vids/m2b-smoke.avsproj` opens and draws lanes/items; "Add text" picks a free
@@ -284,6 +284,23 @@ Done in M3c-b (UI): see below.
 - Three new audio-length tests (102 total); clean build, including the polish changes.
   The latest spacing/button changes and editing/undo behaviour await user UI checks.
   No mouse-drag automation.
+
+### Inspector section headings / scaling settings follow-up (implemented)
+
+- Added **Properties** headings after source In/Out in segment, audio and video-overlay
+  inspectors, and after the project-range summary in text. Static image/box/blur
+  overlays keep Properties visible even when Source range is collapsed.
+- Renamed segment **Shape** and project **Clips of a different shape** to **Scaling**;
+  the crop tooltip now uses the same terminology.
+- Project/new-project settings expose **Resizer** immediately after Scaling:
+  PointResize, BilinearResize, BicubicResize, LanczosResize, Lanczos4Resize,
+  Spline16Resize, Spline36Resize (unchanged default), Spline64Resize, BlackmanResize,
+  GaussResize and SincResize. Uses each filter's default parameters. Unknown resizer
+  names from existing hand-edited/plugin projects are retained as selectable entries.
+- 12 new tests cover the default, settings application, JSON round-trip, generator
+  use, and all offered filters against installed AviSynth with RGB32/YV12 and source
+  rectangles. All 114 tests pass; clean solution build, no warnings. Visual UI checks
+  remain for the user; no mouse automation.
 
 ### Next: M4 (custom code) – to be planned with the user
 
