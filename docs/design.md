@@ -22,7 +22,8 @@ the user. Next: M4 (custom code), to be planned.
 | M3c-b Speed/loop/crop/blur UI, "Add ▾" menu | ✅ done, tested by user | `9c5e3fe` … `02e033a` |
 | M4 custom code, M5 polish | planned | |
 
-86 tests pass, clean build, 0 warnings. (M3b note:) Checked by the agent (UIA, no mouse):
+99 tests pass, clean build, 0 warnings. Audio-lane in-point/trim follow-up implemented;
+the user verified the focused-inspector FPS fix. Mouse checks remain for the user. (M3b note:) Checked by the agent (UIA, no mouse):
 `vids/m2b-smoke.avsproj` opens and draws lanes/items; "Add text" picks a free
 lane, selects it and opens the text panel; multiline text with quotes, size and
 empty outline apply and render in the preview. Everything with the mouse
@@ -39,7 +40,7 @@ don't reach WPF, so the agent can't drive it.
    request). Dragging an item below the last lane creates one new lane, only if the
    item's lane keeps other items (stops runaway lane creation). One selection (`TimelineSel`: segment/text/audio) drives the inspector
    and Delete. Text/audio items move by drag (also across lanes in their group)
-   and trim by their edges (audio start-trim shifts `In` and `Start` together).
+   and trim by their edges (audio start-trim changes `Start`/length/`Out`, never `In`; see follow-up below).
    Media dropped on an audio lane → `AudioClip` at that frame, on the first lane from
    there where it doesn't overlap (ghost outline while dragging); main-track drops unchanged; audio-only media can't go on the
    main track, silent media can't go on audio lanes.
@@ -151,7 +152,8 @@ In points (user feedback round 2, after trying M3b):
   hold stays as a safety net for older projects and hand-edited values.
 - Drags are limited the same way (end edge: `Length ≤ total - In`; start edge: the end
   stays put and the start can only move left while the source has frames left). An
-  already-too-long overlay doesn't jump when you grab it.
+  already-too-long overlay is now clamped immediately when either edge is dragged
+  (the earlier exception preserving its excessive length was removed at the user's request).
 - `In`, `Start`, `Length` and the fades are in project frames after the fps conversion,
   and `Edits.ApplySettings` rescales them when the frame rate changes (rounding that
   pushes `In` past the rescaled source is fixed up then).
@@ -230,6 +232,27 @@ Done in M3c-b (UI): see below.
   (strength 8, 160×106 centred); split, then speed 2 → 86 frames, plays 3 → 258, crop top
   41 → rounded to 40 with a warning in the Script tab; speed 500 refused; split of the
   looped segment refused; script shows the expected chain.
+### Audio-lane trim / in-point follow-up
+
+- Audio edge drags now share the overlay range-trim logic: `In` stays fixed. The left
+  edge changes project start and length (project end stays fixed), and `Out` follows
+  the length; the right edge changes length/`Out` only. Both enforce source frames
+  remaining after `In`, even for already-overlong clips. Overlays also lost that exception.
+- Inspector audio `In` rejects negatives, clamps to current `Out` like a main-track
+  segment (also bounded by the source), preserves length where possible and shortens
+  only when the source runs out. Lowering `In` keeps length and project placement.
+- Audio frame-rate changes rescale start, `In`, length and fades, with source-bound
+  correction. Regression tests cover the saved audio values in `vids/testproject.avsproj`:
+  481 frames at 30 fps → 240 at 15 fps (normal frame rounding, no duration growth).
+- Inspector commits now display the accepted/clamped value even when Enter leaves
+  focus in the field. Project settings explicitly move both logical and keyboard focus
+  to the timeline before opening the dialog and again before rescaling (all inspector
+  types), so refreshed frame values are not skipped. The user verified this version works.
+  The earlier report that `Keyboard.ClearFocus()` did not fix the issue may have come
+  from running a stale build; its sufficiency was not established. Core rescaling tests
+  pass. Edge dragging remains for manual verification.
+- 13 new automated cases (99 total); no mouse-drag automation attempted.
+
 ### Next: M4 (custom code) – to be planned with the user
 
 Open questions and next steps: [`next-steps.md`](next-steps.md).

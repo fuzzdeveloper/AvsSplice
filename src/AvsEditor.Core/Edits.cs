@@ -209,6 +209,38 @@ public static class Edits
         return changed;
     }
 
+    /// <summary>Maximum audio length from its inspector-controlled in point.</summary>
+    public static int AudioMaxLength(Project p, AudioClip a) =>
+        p.FindMedia(a.MediaId)?.FramesAt(p.Settings.Fps) is int total
+            ? Math.Max(1, total - a.In) : int.MaxValue;
+
+    /// <summary>Keep the length when changing In, unless the source runs out. Like a segment,
+    /// In cannot pass the current Out; negative inspector input is rejected.</summary>
+    public static bool SetAudioIn(Project p, AudioClip a, int value)
+    {
+        if (value < 0) return false;
+        int last = p.FindMedia(a.MediaId)?.FramesAt(p.Settings.Fps) is int total
+            ? Math.Max(0, total - 1) : int.MaxValue;
+        int newIn = Math.Min(value, Math.Min(a.Out, last));
+        int newOut = (int)Math.Min(last, (long)newIn + Math.Max(1, a.Length) - 1);
+        if (newIn == a.In && newOut == a.Out) return false;
+        (a.In, a.Out) = (newIn, newOut);
+        return true;
+    }
+
+    /// <summary>Trim a timeline range without changing its source in point. Always enforce
+    /// the available source length, including for previously overlong ranges.</summary>
+    public static (int Start, int Length) TrimPinnedIn(int start, int length, int delta, bool startEdge, int available)
+    {
+        int end = start + length - 1;
+        if (startEdge)
+        {
+            int newStart = (int)Math.Clamp((long)start + delta, Math.Max(0, end - available + 1), end);
+            return (newStart, end - newStart + 1);
+        }
+        return (start, (int)Math.Clamp((long)length + delta, 1, available));
+    }
+
     private static int FreeLane(IEnumerable<(int Lane, int Start, int End)> items, int start, int end, int from = 0)
     {
         var list = items.ToList();
@@ -249,7 +281,9 @@ public static class Edits
             int len = Math.Max(1, Scale(a.Length));
             a.Start = Scale(a.Start);
             a.In = Scale(a.In);
-            a.Out = a.In + len - 1;
+            if (p.FindMedia(a.MediaId)?.FramesAt(s.Fps) is int total)
+                a.In = Math.Min(a.In, Math.Max(0, total - 1));
+            a.Out = a.In + Math.Min(len, AudioMaxLength(p, a)) - 1;
             a.FadeIn = Scale(a.FadeIn);
             a.FadeOut = Scale(a.FadeOut);
         }

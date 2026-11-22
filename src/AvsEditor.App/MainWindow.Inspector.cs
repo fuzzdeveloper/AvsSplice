@@ -11,6 +11,7 @@ namespace AvsEditor.App;
 public partial class MainWindow
 {
     private bool _refreshingInspector;
+    private TextBox? _committingInspectorBox;
 
     private Segment? SelectedSegment =>
         Timeline.SelectedIndex >= 0 && Timeline.SelectedIndex < _project.Timeline.Main.Count
@@ -232,9 +233,9 @@ public partial class MainWindow
     private string Duration(int frames) => Timecode.Format(_project.Settings.Fps.SecondsFor(frames));
 
     /// <summary>Doesn't overwrite a box the user is typing in.</summary>
-    private static void SetBox(TextBox box, string text)
+    private void SetBox(TextBox box, string text)
     {
-        if (!box.IsKeyboardFocused) box.Text = text;
+        if (!box.IsKeyboardFocused || box == _committingInspectorBox) box.Text = text;
     }
 
     private static void SelectTag(ComboBox box, string tag)
@@ -317,7 +318,10 @@ public partial class MainWindow
         {
             Checkpoint(label, "inspector:" + box.Name + ":" + Timeline.Selection);
             change();
-            ProjectChanged();
+            // Show the accepted/clamped value even when Enter leaves this box focused.
+            _committingInspectorBox = box;
+            try { ProjectChanged(); }
+            finally { _committingInspectorBox = null; }
         }
 
         int MaxFrame(string? mediaId) => mediaId != null && _project.FindMedia(mediaId)?.FramesAt(_project.Settings.Fps) is int total ? total - 1 : int.MaxValue;
@@ -461,10 +465,10 @@ public partial class MainWindow
                 Apply("Move audio clip", () => clip.Start = v);
                 break;
             case nameof(AudioIn) when clip != null && Int(out int v) && v != clip.In:
-                Apply("Change audio in point", () => clip.In = Math.Min(v, clip.Out));
+                Apply("Change audio in point", () => Edits.SetAudioIn(_project, clip, v));
                 break;
             case nameof(AudioOut) when clip != null && Int(out int v) && v != clip.Out:
-                Apply("Change audio out point", () => clip.Out = Math.Clamp(v, clip.In, Math.Max(clip.Out, MaxFrame(clip.MediaId))));
+                Apply("Change audio out point", () => clip.Out = Math.Clamp(v, clip.In, Math.Max(clip.In, MaxFrame(clip.MediaId))));
                 break;
             case nameof(AudioVolume) when clip != null && Number(out double v) && v != clip.Volume:
                 Apply("Change audio volume", () => clip.Volume = v);

@@ -390,7 +390,7 @@
                                 <TextBlock Grid.Row="1" Style="{StaticResource InspectorLabel}" Text="Start" />
                                 <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" x:Name="AudioStart" Style="{StaticResource InspectorBox}" ToolTip="Timeline frame where the clip starts" />
                                 <TextBlock Grid.Row="2" Style="{StaticResource InspectorLabel}" Text="In" />
-                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="AudioIn" Style="{StaticResource InspectorBox}" ToolTip="First source frame used" />
+                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="AudioIn" Style="{StaticResource InspectorBox}" ToolTip="First source frame used (changed here only; timeline drags keep it fixed). Length stays unless the source runs out; In cannot pass the current Out." />
                                 <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Out" />
                                 <TextBox Grid.Row="2" Grid.Column="3" x:Name="AudioOut" Style="{StaticResource InspectorBox}" ToolTip="Last source frame used" />
                                 <TextBlock Grid.Row="3" Grid.ColumnSpan="4" x:Name="AudioLength" Margin="0,2" />

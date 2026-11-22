@@ -158,6 +158,16 @@ AvsEditor.slnx
     and shows `ExportDialog`.
 - `Controls/PreviewPanel`: wraps `PreviewEngine` + transport (play, step, frame box,
   scrubber with in/out marks, volume, zoom). Also `Timecode.Format`.
+- Audio trimming: `Edits.TrimPinnedIn` is shared by audio and overlay edge drags;
+  it always enforces the available source length (no exception for old overlong items).
+  `AudioMaxLength` provides the source remaining after `In`; `SetAudioIn` preserves length
+  unless the source runs out, clamping to current `Out` like a segment and rejecting
+  negatives. FPS rescaling also corrects audio source bounds. Inspector commits force the
+  committed field to display its canonical value even when focused. Project settings move
+  both logical focus (`FocusManager.SetFocusedElement`) and keyboard focus to the timeline
+  before opening the dialog and again before applying new-rate values, allowing all inspector
+  fields to refresh. The user verified this version works; whether `Keyboard.ClearFocus`
+  alone was sufficient is unconfirmed because the earlier check may have used a stale build.
 - Overlay in points: `In` is source frames, only the inspector changes it (timeline drags
   never do); `Edits.OverlayHasSource` / `OverlayMaxLength` / `SetOverlayIn` hold the rules
   (clamp to the last frame, shorten the length only when it would over-run, leave it alone
@@ -208,7 +218,7 @@ AvsEditor.slnx
   `ExportDialog` (output, CRF slider, preset/tune, qaac or ffmpeg AAC, progress/ETA,
   log, Play / Show in folder).
 
-## Tests (`tests/AvsEditor.Tests`, 86 tests, ~5 s + build)
+## Tests (`tests/AvsEditor.Tests`, 99 tests, ~5 s + build)
 
 - `CoreTests.cs`: rationals, JSON round trip (including overlays), prober parsing,
   generator snapshots, `EditsTests` (add/split/move/rescale/lanes/undo, overlay lane
@@ -220,6 +230,9 @@ AvsEditor.slnx
   overlays (box ranges, alpha and luma masks, fades, lane stacking, text on top,
   odd sizes, length/audio preservation, short-media hold), speed/loop/crop lengths and A/V
   sync, double-speed frame picking, freeze frames, crop, blur region/range/text-on-top.
+- `AudioEditingTests.cs`: inspector in-point length preservation/clamping, shared audio/overlay
+  trim boundaries including overlong items, FPS rescaling with nonzero in points and the
+  saved test-project audio range. Pure model tests, no simulated mouse dragging.
 - `M3cTests.cs`: speed length formula (matches ChangeFPS), JSON, split, rescale, generator output.
 - `ExportTests.cs`: plan arguments, progress parsing, real exports (qaac and ffmpeg AAC)
   verified with ffprobe, failing-script error log.

@@ -228,8 +228,15 @@ public partial class MainWindow
 
     private void OnProjectSettings(object sender, RoutedEventArgs e)
     {
+        // Move logical and keyboard focus to the timeline so inspector fields are free to
+        // refresh after settings change. Pending field edits commit at the old project rate.
+        FocusManager.SetFocusedElement(this, Timeline);
+        Keyboard.Focus(Timeline);
         var dlg = new Dialogs.ProjectSettingsDialog(_project.Settings, isNew: false) { Owner = this };
         if (dlg.ShowDialog() != true) return;
+        // Also establish the target after modal activation, before any frame values change.
+        FocusManager.SetFocusedElement(this, Timeline);
+        Keyboard.Focus(Timeline);
         bool fpsChanged = dlg.Result.Fps != _project.Settings.Fps;
         Checkpoint("Change project settings");
         Edits.ApplySettings(_project, dlg.Result);

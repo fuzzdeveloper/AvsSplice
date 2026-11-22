@@ -751,7 +751,7 @@ public sealed class TimelineView : FrameworkElement
             }
             case TimelineItemKind.Audio:
                 var a = tl.Audio[s.Index];
-                (_origStart, _origIn, _origOut) = (a.Start, a.In, a.Out);
+                (_origStart, _origLength) = (a.Start, a.Length);
                 break;
         }
     }
@@ -838,20 +838,8 @@ public sealed class TimelineView : FrameworkElement
                 // only moves the start (the end stays put, so the length follows); the end edge
                 // only changes the length. Both are limited by the source left after the in point.
                 var o = tl.Overlays[_dragItem.Index];
-                int end = _origStart + _origLength - 1;
-                int avail = Edits.OverlayMaxLength(_project, o);
-                int newStart, newLength;
-                if (startEdge)
-                {
-                    int minStart = Math.Min(_origStart, Math.Max(0, end - avail + 1));
-                    newStart = Math.Clamp(_origStart + d, minStart, end);
-                    newLength = end - newStart + 1;
-                }
-                else
-                {
-                    newStart = o.Start;
-                    newLength = Math.Clamp(_origLength + d, 1, Math.Max(_origLength, avail));
-                }
+                var (newStart, newLength) = Edits.TrimPinnedIn(_origStart, _origLength, d,
+                    startEdge, Edits.OverlayMaxLength(_project, o));
                 if (newStart == o.Start && newLength == o.Length) return;
                 StartEdit("Trim overlay");
                 (o.Start, o.Length) = (newStart, newLength);
@@ -871,12 +859,12 @@ public sealed class TimelineView : FrameworkElement
             case TimelineItemKind.Audio:
             {
                 var a = tl.Audio[_dragItem.Index];
-                int max = _project.FindMedia(a.MediaId)?.FramesAt(Fps) is int total ? total - 1 : int.MaxValue;
-                int newIn = startEdge ? Math.Clamp(_origIn + d, Math.Max(0, _origIn - _origStart), _origOut) : a.In;
-                int newOut = startEdge ? a.Out : Math.Clamp(_origOut + d, _origIn, Math.Max(_origOut, max));
-                if (newIn == a.In && newOut == a.Out) return;
+                var (newStart, newLength) = Edits.TrimPinnedIn(_origStart, _origLength, d,
+                    startEdge, Edits.AudioMaxLength(_project, a));
+                int newOut = a.In + newLength - 1;
+                if (newStart == a.Start && newOut == a.Out) return;
                 StartEdit("Trim audio clip");
-                (a.In, a.Out, a.Start) = (newIn, newOut, _origStart + (newIn - _origIn));
+                (a.Start, a.Out) = (newStart, newOut);
                 break;
             }
         }
