@@ -147,12 +147,29 @@ public partial class MainWindow
         if (dlg.ShowDialog(this) == true) OpenAny(dlg.FileName);
     }
 
-    private static bool IsProjectOrScript(string path) =>
-        Path.GetExtension(path).ToLowerInvariant() is ProjectFile.Extension or ".avs" or ".avsi";
+    private static bool IsProjectPath(string path) =>
+        Path.GetExtension(path).Equals(ProjectFile.Extension, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsScriptLibraryPath(string path) =>
+        Path.GetExtension(path).Equals(".avsi", StringComparison.OrdinalIgnoreCase);
+
+    private static bool SamePath(string a, string b) =>
+        string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+
+    private bool IsOwnGeneratedScript(string path) =>
+        _projectPath != null && SamePath(path, Path.ChangeExtension(_projectPath, ".avs"));
+
+    private bool CanWriteGeneratedScript(string path)
+    {
+        if (!_project.Media.Any(m => m.IsScript && SamePath(m.Path, path))) return true;
+        MessageBox.Show(this, $"{Path.GetFileName(path)} is an imported source. Choose a different name to avoid overwriting it.",
+            "Save", MessageBoxButton.OK, MessageBoxImage.Warning);
+        return false;
+    }
 
     private void OpenAny(string path)
     {
-        if (Path.GetExtension(path).Equals(ProjectFile.Extension, StringComparison.OrdinalIgnoreCase))
+        if (IsProjectPath(path))
         {
             if (!ConfirmDiscard()) return;
             try
@@ -174,7 +191,7 @@ public partial class MainWindow
                 MessageBox.Show(this, $"Could not open the project:\n\n{ex.Message}", "AvsEditor", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
-        else if (IsProjectOrScript(path))
+        else if (MediaItem.IsScriptPath(path) || IsScriptLibraryPath(path))
         {
             OpenScript(path);
         }
@@ -205,9 +222,10 @@ public partial class MainWindow
         }
         try
         {
+            string avs = Path.ChangeExtension(Path.GetFullPath(path), ".avs");
+            if (!CanWriteGeneratedScript(avs)) return false;
             ProjectFile.Save(_project, path);
             _projectPath = Path.GetFullPath(path);
-            string avs = Path.ChangeExtension(_projectPath, ".avs");
             var g = ScriptGenerator.Generate(_project, GeneratorOptions());
             File.WriteAllText(avs, g.Text);
             _dirty = false;
@@ -252,20 +270,16 @@ public partial class MainWindow
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
             Multiselect = true,
-            Filter = "Video, audio and images|*.mp4;*.mkv;*.avi;*.mov;*.webm;*.m4v;*.ts;*.mts;*.m2ts;*.wmv;*.flv;*.mpg;*.mpeg;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.wav;*.mp3;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.wma;*.ac3|All files (*.*)|*.*",
+            Filter = "Video, audio, images and AviSynth scripts|*.avs;*.mp4;*.mkv;*.avi;*.mov;*.webm;*.m4v;*.ts;*.mts;*.m2ts;*.wmv;*.flv;*.mpg;*.mpeg;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.wav;*.mp3;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.wma;*.ac3|All files (*.*)|*.*",
         };
         if (dlg.ShowDialog(this) == true) ImportMedia(dlg.FileNames);
     }
 
     private async void ImportMedia(IEnumerable<string> paths)
     {
-        string? ffprobe = Tools.Ffprobe;
-        if (ffprobe == null)
-        {
-            MessageBox.Show(this, "ffprobe.exe was not found. Set its location in File → Options.", "Import", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-        var prober = new MediaProber(ffprobe);
+        var project = _project;
+        MediaProber? prober = null;
+        bool warnedMissingProbe = false;
         foreach (var raw in paths)
         {
             string path = Path.GetFullPath(raw);
@@ -274,18 +288,62 @@ public partial class MainWindow
                 SetStatus($"{Path.GetFileName(path)} is already in the project.");
                 continue;
             }
+            bool script = MediaItem.IsScriptPath(path);
+            if (script && IsOwnGeneratedScript(path))
+            {
+                SetStatus("Can't import this project's own generated script.");
+                continue;
+            }
+            if (!script && prober == null)
+            {
+                if (Tools.Ffprobe is { } ffprobe) prober = new MediaProber(ffprobe);
+                else
+                {
+                    if (!warnedMissingProbe)
+                        MessageBox.Show(this, "ffprobe.exe was not found. Set its location in File → Options.", "Import", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    warnedMissingProbe = true;
+                    continue;
+                }
+            }
+
             SetStatus($"Reading {Path.GetFileName(path)}…");
             MediaInfo info;
+            int? nativeFrames = null;
             try
             {
-                info = await prober.ProbeAsync(path);
+                if (script)
+                {
+                    var avs = await _measurer.MeasureAsync(path);
+                    if (!ReferenceEquals(project, _project)) return;
+                    if (!avs.HasVideo || avs.FrameCount <= 0 || avs.Fps <= 0)
+                    {
+                        SetStatus($"{Path.GetFileName(path)} must return a clip with video frames.");
+                        continue;
+                    }
+                    info = new MediaInfo
+                    {
+                        Container = "AviSynth", HasVideo = true, Width = avs.Width, Height = avs.Height,
+                        Fps = new Rational(avs.FpsNumerator, avs.FpsDenominator), DurationSeconds = avs.FrameCount / avs.Fps,
+                        HasAudio = avs.HasAudio, AudioRate = avs.AudioRate, AudioChannels = avs.AudioChannels,
+                    };
+                    nativeFrames = avs.FrameCount;
+                }
+                else info = await prober!.ProbeAsync(path);
             }
             catch (Exception ex)
             {
-                SetStatus($"Could not import {Path.GetFileName(path)}: {ex.Message}");
+                if (!ReferenceEquals(project, _project)) return;
+                SetStatus($"Could not import {Path.GetFileName(path)}: {FirstLine(ex.Message)}");
                 continue;
             }
-            var kind = MediaProber.GuessKind(path, info);
+            if (!ReferenceEquals(project, _project)) return;
+            if (_project.Media.Any(m => SamePath(m.Path, path))) continue; // another import may have finished first
+            if (script && IsOwnGeneratedScript(path))
+            {
+                SetStatus("Can't import this project's own generated script.");
+                continue;
+            }
+            var kind = script ? MediaKind.Video : MediaProber.GuessKind(path, info);
             if (kind != MediaKind.Audio && !info.HasVideo || kind == MediaKind.Audio && !info.HasAudio)
             {
                 SetStatus($"{Path.GetFileName(path)} has no usable video or audio stream.");
@@ -303,9 +361,14 @@ public partial class MainWindow
                           + (info.IsVariableFrameRate ? " (variable frame rate source – kept the project frame rate)" : ""));
             }
             else SetStatus($"Imported {item.FileName}.");
+            if (nativeFrames != null && info.Fps == _project.Settings.Fps)
+            {
+                item.FrameCount = nativeFrames;
+                item.FrameCountFps = info.Fps;
+            }
             ProjectChanged();
             SelectMedia(item.Id);
-            _ = MeasureAsync(item);
+            if (!item.IsMeasured(_project.Settings.Fps)) _ = MeasureAsync(item);
         }
     }
 
@@ -315,13 +378,13 @@ public partial class MainWindow
             if (!m.IsMeasured(_project.Settings.Fps) && File.Exists(m.Path)) _ = MeasureAsync(m);
     }
 
-    /// <summary>Gets the exact frame count by opening the normalized source (FFMS2 indexes here).</summary>
+    /// <summary>Gets the exact frame count by opening the normalized source (FFMS2 files are indexed here).</summary>
     private async Task MeasureAsync(MediaItem item)
     {
         // Images have no length; audio-only files have no picture to open (ffprobe's duration is used).
         if (item.Kind is MediaKind.Image or MediaKind.Audio) return;
         var fps = _project.Settings.Fps;
-        _mediaStatus[item.Id] = ("Indexing…", false);
+        _mediaStatus[item.Id] = (item.IsScript ? "Measuring…" : "Indexing…", false);
         RefreshBin();
         try
         {
@@ -329,8 +392,8 @@ public partial class MainWindow
             string path = Path.Combine(_tempDir, $"measure_{item.Id}.avs");
             await File.WriteAllTextAsync(path, g.Text);
             var info = await _measurer.MeasureAsync(path);
+            if (_project.Settings.Fps != fps || !ReferenceEquals(_project.FindMedia(item.Id), item)) return;
             _mediaStatus.Remove(item.Id);
-            if (_project.Settings.Fps != fps) return; // settings changed meanwhile; re-measured separately
             item.FrameCount = info.FrameCount;
             item.FrameCountFps = fps;
 
@@ -344,6 +407,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
+            if (_project.Settings.Fps != fps || !ReferenceEquals(_project.FindMedia(item.Id), item)) return;
             _mediaStatus[item.Id] = ("Can't load: " + FirstLine(ex.Message), true);
             RefreshBin();
         }
@@ -360,6 +424,7 @@ public partial class MainWindow
         foreach (var m in _project.Media)
         {
             string details = m.Info?.ToString() ?? "";
+            if (m.IsScript) details = $"AviSynth script, {details}";
             if (m.Kind == MediaKind.Image) details = $"image, {m.Info?.Width}×{m.Info?.Height}" + (m.Info?.HasAlpha == true ? ", alpha" : "");
             if (m.Info?.IsVariableFrameRate == true) details += " (variable frame rate)";
             if (m.FramesAt(_project.Settings.Fps) is int n) details += $"\n{(m.IsMeasured(_project.Settings.Fps) ? "" : "~")}{n} frames";

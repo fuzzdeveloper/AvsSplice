@@ -4,7 +4,7 @@ namespace AvsEditor.Core.Model;
 
 public enum MediaKind
 {
-    /// <summary>Video file (may or may not contain audio), loaded with FFMS2.</summary>
+    /// <summary>Video file or AviSynth clip (may or may not contain audio).</summary>
     Video,
     /// <summary>Audio-only file (audio tracks, M2).</summary>
     Audio,
@@ -40,6 +40,12 @@ public sealed class MediaItem
     [JsonIgnore]
     public bool CanProvideAudio => Kind == MediaKind.Audio || (Kind == MediaKind.Video && Info?.HasAudio != false);
 
+    public static bool IsScriptPath(string path) =>
+        string.Equals(System.IO.Path.GetExtension(path), ".avs", StringComparison.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public bool IsScript => Kind == MediaKind.Video && IsScriptPath(Path);
+
     [JsonIgnore]
     public string FileName => System.IO.Path.GetFileName(Path);
 
@@ -55,7 +61,7 @@ public sealed class MediaItem
     public bool IsMeasured(Rational fps) => Kind == MediaKind.Image || (FrameCount != null && FrameCountFps == fps);
 }
 
-/// <summary>What ffprobe told us about a media file.</summary>
+/// <summary>What ffprobe or AviSynth told us about a media file.</summary>
 public sealed class MediaInfo
 {
     public string Container { get; set; } = "";

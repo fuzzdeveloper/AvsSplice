@@ -6,7 +6,7 @@ namespace AvsEditor.Core.Generation;
 
 public sealed class GeneratorOptions
 {
-    /// <summary>Full path to ffms2.dll (emitted as LoadPlugin when video media is used).</summary>
+    /// <summary>Full path to ffms2.dll (emitted as LoadPlugin for sources decoded by FFMS2).</summary>
     public string? Ffms2Path { get; set; }
     /// <summary>Path of the project, for the header comment.</summary>
     public string? ProjectPath { get; set; }
@@ -151,8 +151,8 @@ public sealed class ScriptGenerator
         }
 
         var allMedia = sources.Select(x => x.Media).Concat(audioMedia).Concat(overlaySources.Select(x => x.Media))
-            .Concat(sources.Select(x => x.Media.AudioReplacementId != null ? _project.FindMedia(x.Media.AudioReplacementId) : null).OfType<MediaItem>());
-        if (allMedia.Any()) LoadPlugins(allMedia);
+            .Concat(sources.Select(x => AudioReplacement(x.Media)).OfType<MediaItem>());
+        EmitSourcePreamble(allMedia);
 
         if (sources.Count > 0)
         {
@@ -534,8 +534,13 @@ public sealed class ScriptGenerator
             return;
         }
 
-        Line($"{v} = FFVideoSource({path}, fpsnum={_s.Fps.Num}, fpsden={_s.Fps.Den})");
-        if (info is { BitDepth: > 8 }) Line($"{v} = {v}.ConvertBits(8)");
+        if (media.IsScript)
+            Line($"{v} = {ScriptVideo(media)}.KillAudio()");
+        else
+        {
+            Line($"{v} = FFVideoSource({path}, fpsnum={_s.Fps.Num}, fpsden={_s.Fps.Den})");
+            if (info is { BitDepth: > 8 }) Line($"{v} = {v}.ConvertBits(8)");
+        }
         if (asMask)
         {
             Line($"{v} = {v}.ConvertToY()");
@@ -690,7 +695,7 @@ public sealed class ScriptGenerator
             EmitEmpty();
             return Result(0);
         }
-        LoadPlugins([media]);
+        EmitSourcePreamble(AudioReplacement(media) is { } rep ? [media, rep] : [media]);
         int frames = media.Kind == MediaKind.Image ? _s.DefaultImageFrames : 0;
         EmitMedia("m", media, fit ?? _s.Fit, frames);
         Line();
@@ -708,17 +713,33 @@ public sealed class ScriptGenerator
         Line();
     }
 
-    private void LoadPlugins(IEnumerable<MediaItem> media)
+    private MediaItem? AudioReplacement(MediaItem media) =>
+        media.AudioReplacementId is { } id && _project.FindMedia(id) is { CanProvideAudio: true } rep ? rep : null;
+
+    private static string ScriptVar(MediaItem media) => "avs_src_" + SafeId(media.Id);
+
+    private string ScriptVideo(MediaItem media) =>
+        $"{ScriptVar(media)}.ChangeFPS({_s.Fps.Num}, {_s.Fps.Den}).ConvertBits(8)";
+
+    private void EmitSourcePreamble(IEnumerable<MediaItem> media)
     {
-        if (!media.Any(m => m.Kind != MediaKind.Image)) return;
-        if (string.IsNullOrEmpty(_options.Ffms2Path))
+        var all = media.Distinct().ToList();
+        if (all.Any(m => m.Kind != MediaKind.Image && !m.IsScript))
         {
-            Line("# ffms2.dll path not configured – relying on plugin autoload");
+            Line(string.IsNullOrEmpty(_options.Ffms2Path)
+                ? "# ffms2.dll path not configured – relying on plugin autoload"
+                : $"LoadPlugin({Quote(_options.Ffms2Path)})");
+            Line();
         }
-        else
-        {
-            Line($"LoadPlugin({Quote(_options.Ffms2Path)})");
-        }
+
+        var scripts = all.Where(m => m.IsScript).ToList();
+        if (scripts.Count == 0) return;
+        Line("# ---- AviSynth sources (one import per file; local variables stay in the helper scope) ----");
+        Line("function AvsEditorImportSource(string avs_path) {");
+        Line("    return Import(avs_path, utf8=true)");
+        Line("}");
+        foreach (var m in scripts)
+            Line($"{ScriptVar(m)} = AvsEditorImportSource({Quote(m.Path)})");
         Line();
     }
 
@@ -752,6 +773,14 @@ public sealed class ScriptGenerator
                 isRgb = true;
                 break;
 
+            case MediaKind.Video when media.IsScript:
+                Line($"{v} = {ScriptVideo(media)}");
+                // Work in RGB or 4:4:4 when changing geometry, so odd crop offsets are valid.
+                if (crop != null || (info != null && (info.Width != _s.Width || info.Height != _s.Height)))
+                    Line($"{v} = IsRGB({v}) ? {v} : {v}.ConvertToYUV444()");
+                isRgb = false; // actual color family is queried by the script; no ffprobe format to infer
+                break;
+
             default:
                 if (info?.IsVariableFrameRate == true)
                     Line("# variable frame rate source: FFMS2 converts to constant rate by timestamp");
@@ -768,7 +797,7 @@ public sealed class ScriptGenerator
         var (w, h) = EmitCrop(v, media, info, crop, isRgb);
         EmitFit(v, w, h, fit);
         EmitPixelType(v, media, info, isRgb);
-        EmitAudio(v, media, info, path);
+        EmitAudio(v, media, info);
     }
 
     private static CropRect? NormCrop(CropRect? c) => c == null || c.IsEmpty ? null : c;
@@ -784,7 +813,7 @@ public sealed class ScriptGenerator
         if (crop == null) return (w, h);
 
         int mx = 1, my = 1;
-        if (!isRgb && media.Kind != MediaKind.Image)
+        if (!isRgb && media.Kind != MediaKind.Image && !media.IsScript)
         {
             string pf = info?.PixelFormat ?? "yuv420p";
             if (pf.StartsWith("yuv411") || pf.StartsWith("yuvj411")) mx = 4;
@@ -852,7 +881,8 @@ public sealed class ScriptGenerator
     private void EmitPixelType(string v, MediaItem media, MediaInfo? info, bool isRgb)
     {
         string target = _s.PixelType.ToString();
-        string? current = isRgb ? (media.Kind == MediaKind.Image ? "RGB32" : null) : YuvFamily(info?.PixelFormat);
+        string? current = media.IsScript ? null
+            : isRgb ? (media.Kind == MediaKind.Image ? "RGB32" : null) : YuvFamily(info?.PixelFormat);
         if (current == target) return;
         string matrix = _s.Height >= 720 ? "Rec709" : "Rec601";
         bool involvesRgb = isRgb || _s.PixelType == PixelType.RGB32 || current == null;
@@ -861,12 +891,11 @@ public sealed class ScriptGenerator
             : $"{v} = {v}.ConvertTo{target}()");
     }
 
-    private void EmitAudio(string v, MediaItem media, MediaInfo? info, string path)
+    private void EmitAudio(string v, MediaItem media, MediaInfo? info)
     {
         if (media.Kind == MediaKind.Video && media.AudioReplacementId != null)
         {
-            var rep = _project.FindMedia(media.AudioReplacementId);
-            if (rep != null && rep.CanProvideAudio)
+            if (AudioReplacement(media) is { } rep)
             {
                 string a = v + "_audio";
                 Line($"# audio replaced by {Comment(rep.FileName)}");
@@ -892,12 +921,13 @@ public sealed class ScriptGenerator
         }
     }
 
-    /// <summary>Emits <c>a = FFAudioSource(…)</c> converted to the project's sample type, rate and channels.</summary>
+    /// <summary>Loads audio and converts it to the project's sample type, rate and channels.</summary>
     private void EmitAudioLoad(string a, MediaItem media)
     {
         var info = media.Info;
         string resample = info != null && info.AudioRate > 0 && info.AudioRate != _s.AudioRate ? $".ResampleAudio({_s.AudioRate})" : "";
-        Line($"{a} = FFAudioSource({Quote(media.Path)}).ConvertAudioToFloat(){resample}");
+        string source = media.IsScript ? $"{ScriptVar(media)}.KillVideo()" : $"FFAudioSource({Quote(media.Path)})";
+        Line($"{a} = {source}.ConvertAudioToFloat(){resample}");
         if (info != null) EmitChannelFix(a, info.AudioChannels);
     }
 

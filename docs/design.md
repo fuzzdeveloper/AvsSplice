@@ -22,7 +22,15 @@ the user. Next: M4 (custom code), to be planned.
 | M3c-b Speed/loop/crop/blur UI, "Add ▾" menu | ✅ done, tested by user | `9c5e3fe` … `02e033a` |
 | M4 custom code, M5 polish | planned | |
 
-114 tests pass, clean build, 0 warnings. Inspector timing/layout consistency follow-up
+116 tests pass, clean build, 0 warnings. `.avs` files that return video can now
+be imported with Ctrl+I or by dropping them on the window, then used from the media
+bin like other video sources. Ctrl+O still opens standalone script playback.
+Imported scripts remain external dependencies (not editable sub-timelines); keep
+their files and plugins available and import only scripts you trust. If a script
+changes its output format or duration, remove and reimport it to refresh metadata.
+Runtime tests cover nesting; drag/drop is left for the user's UI check.
+
+Inspector timing/layout consistency follow-up
 implemented, awaiting user UI checks. The user verified the focused-inspector FPS fix.
 Mouse checks remain for the user. (M3b note:) Checked by the agent (UIA, no mouse):
 `vids/m2b-smoke.avsproj` opens and draws lanes/items; "Add text" picks a free
@@ -388,7 +396,7 @@ AvsPmod and VirtualDub2 (GPLv2) are **reference only** – no code is copied.
 ## Non-goals (for now)
 
 - Parsing/round-tripping arbitrary hand-written `.avs` into a timeline.
-  (Existing scripts can still be used as a source via `Import()`.)
+  (Existing scripts can be used as a source via `Import()`.)
 - 32-bit, Linux, GPU effects, multicam, keyframe curves beyond linear ramps.
 
 ## Solution layout

@@ -60,8 +60,9 @@ AvsEditor.slnx
   - `ProjectSettings`: size, `Rational Fps`, `PixelType` (YV12/YV16/YV24/RGB32), audio
     rate/channels, default `FitMode` (Fit/Fill/Stretch), border colour, resizer,
     still-image length.
-  - `MediaItem`: id, path, `Kind` (Video/Audio/Image), `MediaInfo` from ffprobe,
-    measured `FrameCount`@`FrameCountFps` (exact, from FFMS2), `AudioReplacementId`.
+  - `MediaItem`: id, path, `Kind` (Video/Audio/Image), `MediaInfo` from ffprobe or the
+    AviSynth host, measured `FrameCount`@`FrameCountFps`, `AudioReplacementId`. A video
+    item with an `.avs` path is a script source (`IsScript`); no JSON format change.
     `FramesAt(fps)` = measured count if available else estimate.
   - `Timeline`: `Main` segments (`MediaId`, inclusive `In`/`Out` in **project frames of
     the normalized source**, `Fit?`, `TransitionOut` Cut/Dissolve/FadeThroughColor,
@@ -98,17 +99,22 @@ AvsEditor.slnx
 - `Generation/ScriptGenerator`: `Generate(project)` → `GeneratedScript { Text, Errors,
   Warnings, FrameCount }`; `GenerateMediaPreview(project, media, fit)` for the source
   viewer. Emitted order:
-  1. header comment, `LoadPlugin(ffms2)` if any non-image media;
+  1. header comment, `LoadPlugin(ffms2)` for FFMS2 inputs; one scoped
+     `Import(path, utf8=true)` per used `.avs` source. The helper keeps child local
+     variables out of the parent scope (functions, globals and plugins are still shared);
+     `Import` evaluates relative paths in the child script's directory.
   2. one variable per (media, fit, crop) on the main track (`m1`, `m1_fill`, `m1_crop`): `FFVideoSource(path,
      fpsnum, fpsden)` (converts fps/VFR by timestamp) or `ImageSource(..., pixel_type="RGB32")
-     .AssumeFPS`; `ConvertBits(8)` for >8-bit; `ColorYUV(levels="PC->TV")` for full range;
+     .AssumeFPS`, or the imported clip with `ChangeFPS` (also used for script overlays);
+     `ConvertBits(8)` for >8-bit; `ColorYUV(levels="PC->TV")` for known full-range files;
      `Crop(l, t, -r, -b)` (rounded to the chroma subsampling);
      fit (AddBorders / resize-with-crop / stretch); `ConvertTo{PixelType}` (Rec709 if
      height ≥ 720 else Rec601 when RGB is involved); audio `FFAudioSource` →
      `ConvertAudioToFloat` → `ResampleAudio` → channel fix (`ConvertToMono` /
      `MergeChannels` / `GetChannel` / silent padding) → `AudioDub`; replacement audio
      replaces the source's audio; silence (`BlankClip`) when there is none;
-  3. audio-track media: `mN_a = FFAudioSource(...)` normalized the same way;
+  3. audio-track media: `mN_a = FFAudioSource(...)` or the imported clip's own audio,
+     normalized the same way (also used for main-track script audio and replacements);
   4. overlay media (`ov_<id>` pictures, `ovm_<id>` masks): loaded at **native** size in
      their own format (images `ImageSource(pixel_type="RGB32")` / `"Y8"` for masks;
      video `FFVideoSource` + `ConvertToY()` + `ColorYUV(levels="TV->PC")` for masks);
@@ -159,8 +165,13 @@ AvsEditor.slnx
     `%TEMP%\AvsEditor\<pid>\timeline.avs` with a 250 ms debounce, external `.avs`
     viewing with a `FileSystemWatcher` auto-reload, keyboard shortcuts.
   - `MainWindow.Project.cs`: New/Open/Save (also writes `<name>.avs` next to the
-    `.avsproj`), import (ffprobe, then `MediaMeasurer` for the exact count),
-    media bin, source viewer (in/out marks, add / update segment), split/delete, undo/redo.
+    `.avsproj`), import, media bin, source viewer (in/out marks, add / update segment),
+    split/delete, undo/redo. Import uses ffprobe for regular media and `MediaMeasurer`
+    for exact normalized counts. `.avs` files (drop or Ctrl+I) get their metadata from
+    `MediaMeasurer` instead of ffprobe and must return video. When the FPS matches, the
+    native count is exact; otherwise the normalized source is measured. Ctrl+O still
+    opens a standalone script. Direct self-import and saving generated scripts over
+    imported inputs are blocked.
   - `MainWindow.Inspector.cs`: segment, overlay, text, audio clip, project fades and media info
     panels; commits on Enter (Ctrl+Enter for the multiline text) / lost focus with
     coalesced undo checkpoints. Empty X/Y/outline boxes mean null. Item panels use paired

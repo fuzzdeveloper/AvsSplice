@@ -115,7 +115,7 @@ public partial class MainWindow : Window
         {
             _openTimelineScript = null;
             Preview.ShowPlaceholder(_project.Media.Count == 0
-                ? "Import video or image files (Ctrl+I or drop them here),\nthen add them to the timeline."
+                ? "Import media or .avs clips (Ctrl+I or drop them here),\nthen add them to the timeline."
                 : "Drag media from the bin onto the timeline below,\nor double-click media to choose in/out points.");
             return;
         }
@@ -362,7 +362,8 @@ public partial class MainWindow : Window
             Filter = "AviSynth script (*.avs)|*.avs",
             FileName = _projectPath != null ? Path.GetFileNameWithoutExtension(_projectPath) + ".avs" : "timeline.avs",
         };
-        if (dlg.ShowDialog(this) == true) File.WriteAllText(dlg.FileName, ScriptText.Text);
+        if (dlg.ShowDialog(this) == true && CanWriteGeneratedScript(dlg.FileName))
+            File.WriteAllText(dlg.FileName, ScriptText.Text);
     }
 
     private void OnShortcuts(object sender, RoutedEventArgs e) => MessageBox.Show(this,
@@ -402,8 +403,9 @@ public partial class MainWindow : Window
         if (e.Handled) return;
         if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files)
         {
-            var projectOrScript = files.FirstOrDefault(f => IsProjectOrScript(f));
-            if (projectOrScript != null) OpenAny(projectOrScript);
+            e.Handled = true;
+            if (files.FirstOrDefault(IsProjectPath) is { } projectPath) OpenAny(projectPath);
+            else if (files.Length == 1 && IsScriptLibraryPath(files[0])) OpenAny(files[0]);
             else ImportMedia(files);
         }
     }
