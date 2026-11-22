@@ -341,6 +341,13 @@ Done in M3c-b (UI): see below.
   Script tab, Add menu including disabled entries, and unchanged light Project settings
   dialog. User to review appearance, hover and mouse interactions; no drag automation.
 
+### Windows icons (implemented)
+
+- The app icon echoes the editor UI: a preview triangle above blue timeline clips
+  with an amber playhead. Small sizes use a simplified design for the title bar and taskbar.
+- A matching folded-page icon is available for `.avsproj` files; the app does not
+  register Windows file associations.
+
 ### Next: M4 (custom code) – to be planned with the user
 
 Open questions and next steps: [`next-steps.md`](next-steps.md).

@@ -143,6 +143,13 @@ AvsEditor.slnx
 ### AvsEditor.App (WPF)
 
 - `App.xaml.cs`: error logging, `DispatcherUnhandledException` → message box.
+- `Assets/Icons/AvsEditor.ico`: embedded as the executable icon via `ApplicationIcon`
+  and as a WPF resource for `MainWindow.Icon`. It includes 16–256 px frames; the 16,
+  20 and 24 px frames use `AvsEditor-small.svg`. `AvsProject.ico` is an optional
+  `.avsproj` icon for future packaging/association, not registered by the app.
+  To regenerate the checked-in ICOs from their SVGs, install `resvg-py==0.5.0` and
+  run `python src/AvsEditor.App/Assets/Icons/build_icons.py`. No Python dependency
+  is required to build or run the app.
 - `AppSettings` (JSON in %APPDATA%): tool paths, last export settings, misc. `Tools`
   resolves ffprobe/ffmpeg/qaac/ffms2 (setting → app dir → PATH; qaac64/qaac; `ffms\x64`).
 - `Themes/MainWindowDark.xaml`: always-dark palette and control templates, merged

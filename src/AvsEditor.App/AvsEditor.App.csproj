@@ -3,8 +3,10 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\Icons\AvsEditor.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="$(ApplicationIcon)" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
   </ItemGroup>
   <ItemGroup>
