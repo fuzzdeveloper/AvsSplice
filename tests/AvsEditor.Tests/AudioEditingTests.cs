@@ -47,6 +47,43 @@ public class AudioEditingTests
         Assert.Equal((299, 299, 1), (a.In, a.Out, a.Length));
     }
 
+    [Fact]
+    public void Length_ChangesOutAndProjectEndButKeepsStartAndIn()
+    {
+        var p = ProjectWithAudio();
+        var a = new AudioClip { MediaId = "a", Start = 50, In = 20, Out = 99 };
+        Assert.True(Edits.SetAudioLength(p, a, 120));
+        Assert.Equal((50, 20, 139, 120, 169), (a.Start, a.In, a.Out, a.Length, a.End));
+        Assert.False(Edits.SetAudioLength(p, a, 120));
+        Assert.True(Edits.SetAudioLength(p, a, 1));
+        Assert.Equal((50, 20, 20, 1, 50), (a.Start, a.In, a.Out, a.Length, a.End));
+        Assert.False(Edits.SetAudioLength(p, a, 0));
+        Assert.False(Edits.SetAudioLength(p, a, -1));
+        Assert.Equal(1, a.Length);
+    }
+
+    [Fact]
+    public void Length_ClampsToSourceRemainingAfterIn()
+    {
+        var p = ProjectWithAudio();
+        var a = new AudioClip { MediaId = "a", Start = 50, In = 250, Out = 279 };
+        Assert.True(Edits.SetAudioLength(p, a, int.MaxValue));
+        Assert.Equal((50, 250, 299, 50), (a.Start, a.In, a.Out, a.Length));
+        a.In = 299;
+        Assert.False(Edits.SetAudioLength(p, a, 100));
+        Assert.Equal(1, a.Length);
+    }
+
+    [Fact]
+    public void Length_UnknownSourceCountDoesNotOverflowOut()
+    {
+        var p = new Project();
+        var a = new AudioClip { In = 20, Out = 99 };
+        Assert.True(Edits.SetAudioLength(p, a, int.MaxValue));
+        Assert.Equal(int.MaxValue, a.Out);
+        Assert.True(a.Length > 0);
+    }
+
     // Both audio and overlays call this exact helper from the timeline; no mouse simulation.
     [Theory]
     [InlineData(true, 20, 100, 50, 80)]

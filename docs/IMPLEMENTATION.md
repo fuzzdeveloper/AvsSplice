@@ -149,7 +149,20 @@ AvsEditor.slnx
     media bin, source viewer (in/out marks, add / update segment), split/delete, undo/redo.
   - `MainWindow.Inspector.cs`: segment, overlay, text, audio clip, project fades and media info
     panels; commits on Enter (Ctrl+Enter for the multiline text) / lost focus with
-    coalesced undo checkpoints. Empty X/Y/outline boxes mean null.
+    coalesced undo checkpoints. Empty X/Y/outline boxes mean null. Item panels use paired
+    fields directly in one four-column grid per inspector (no nested timing grids), with
+    headings/summaries spanning columns: Position in project (Start/Length + common
+    `ProjectRange` summary), then Source range (In/Out) for main-track segments, audio
+    and video overlays only. Main-track Start
+    uses `LayoutMain().Starts`; Start/Length are calculated. Audio/overlay Out is calculated;
+    editable audio Length uses `Edits.SetAudioLength` without changing Start/In. Static
+    overlay source heading, labels and fields are collapsed individually; Auto rows remove
+    their space. Calculated fields are read-only, shaded, skipped by Tab and always
+    refreshed by `SetBox`, even when focused. In `MainWindow.xaml`, the shared
+    `InspectorLabel` style adds a left margin when `Grid.Column=2`; overlay Opacity
+    spans columns 1–3. The overlay-kind description and all item-inspector action buttons
+    (Delete / Edit in source viewer) are removed. Project → Settings… is the only remaining
+    inspector push button; text Bold/Italic checkboxes remain.
   - `MainWindow.Project.cs` also has: audio-only import, "Replace audio with" bin
     submenu, `AddAudioClip`, `AddOverlay` (+`CentreOverlay`), `AddBox`, `AddBlur`, `AddText`,
     the "Add ▾" timeline-bar menu (`OnAddButtonClick`/`OnAddMenuOpened`),
@@ -218,7 +231,7 @@ AvsEditor.slnx
   `ExportDialog` (output, CRF slider, preset/tune, qaac or ffmpeg AAC, progress/ETA,
   log, Play / Show in folder).
 
-## Tests (`tests/AvsEditor.Tests`, 99 tests, ~5 s + build)
+## Tests (`tests/AvsEditor.Tests`, 102 tests, ~5 s + build)
 
 - `CoreTests.cs`: rationals, JSON round trip (including overlays), prober parsing,
   generator snapshots, `EditsTests` (add/split/move/rescale/lanes/undo, overlay lane
@@ -230,8 +243,9 @@ AvsEditor.slnx
   overlays (box ranges, alpha and luma masks, fades, lane stacking, text on top,
   odd sizes, length/audio preservation, short-media hold), speed/loop/crop lengths and A/V
   sync, double-speed frame picking, freeze frames, crop, blur region/range/text-on-top.
-- `AudioEditingTests.cs`: inspector in-point length preservation/clamping, shared audio/overlay
-  trim boundaries including overlong items, FPS rescaling with nonzero in points and the
+- `AudioEditingTests.cs`: inspector in-point length preservation/clamping, audio length edits
+  (fixed Start/In, source bounds, invalid input, overflow), shared audio/overlay trim
+  boundaries including overlong items, FPS rescaling with nonzero in points and the
   saved test-project audio range. Pure model tests, no simulated mouse dragging.
 - `M3cTests.cs`: speed length formula (matches ChangeFPS), JSON, split, rescale, generator output.
 - `ExportTests.cs`: plan arguments, progress parsing, real exports (qaac and ffmpeg AAC)

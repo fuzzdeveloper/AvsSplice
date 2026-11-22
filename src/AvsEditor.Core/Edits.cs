@@ -214,6 +214,17 @@ public static class Edits
         p.FindMedia(a.MediaId)?.FramesAt(p.Settings.Fps) is int total
             ? Math.Max(1, total - a.In) : int.MaxValue;
 
+    /// <summary>Set audio duration without moving its start or source In; Out follows.
+    /// Reject empty ranges and limit the length to the source remaining after In.</summary>
+    public static bool SetAudioLength(Project p, AudioClip a, int length)
+    {
+        if (length < 1) return false;
+        int newOut = (int)Math.Min(int.MaxValue, (long)a.In + Math.Min(length, AudioMaxLength(p, a)) - 1);
+        if (newOut == a.Out) return false;
+        a.Out = newOut;
+        return true;
+    }
+
     /// <summary>Keep the length when changing In, unless the source runs out. Like a segment,
     /// In cannot pass the current Out; negative inspector input is rejected.</summary>
     public static bool SetAudioIn(Project p, AudioClip a, int value)

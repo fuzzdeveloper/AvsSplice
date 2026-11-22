@@ -22,8 +22,9 @@ the user. Next: M4 (custom code), to be planned.
 | M3c-b Speed/loop/crop/blur UI, "Add ▾" menu | ✅ done, tested by user | `9c5e3fe` … `02e033a` |
 | M4 custom code, M5 polish | planned | |
 
-99 tests pass, clean build, 0 warnings. Audio-lane in-point/trim follow-up implemented;
-the user verified the focused-inspector FPS fix. Mouse checks remain for the user. (M3b note:) Checked by the agent (UIA, no mouse):
+102 tests pass, clean build, 0 warnings. Inspector timing/layout consistency follow-up
+implemented, awaiting user UI checks. The user verified the focused-inspector FPS fix.
+Mouse checks remain for the user. (M3b note:) Checked by the agent (UIA, no mouse):
 `vids/m2b-smoke.avsproj` opens and draws lanes/items; "Add text" picks a free
 lane, selects it and opens the text panel; multiline text with quotes, size and
 empty outline apply and render in the preview. Everything with the mouse
@@ -252,6 +253,37 @@ Done in M3c-b (UI): see below.
   from running a stale build; its sufficiency was not established. Core rescaling tests
   pass. Edge dragging remains for manual verification.
 - 13 new automated cases (99 total); no mouse-drag automation attempted.
+
+### Inspector timing / layout consistency follow-up (implemented)
+
+- All item inspectors use two label/value pairs per row, including main-track video.
+  Timing and property fields are direct children of the same four-column grid per
+  inspector; headings and summaries span all four columns. The initial nested timing
+  grids were removed after the user flagged their misalignment. Static overlays collapse
+  the source heading and fields individually, with Auto rows leaving no gaps.
+  Each has a **Position in project** section: Start, Length, and a consistent read-only
+  `Project frames S–E · N frames · seconds` summary. Timing no longer lives in group titles;
+  lane indicators remain there.
+- Main-track Start and Length are read-only: preceding clips/transitions determine Start;
+  source range, speed and loops determine Length. Source In/Out remain editable, with
+  source-frame count available in the Length tooltip. Speed/Loop, Label/Volume and
+  transition Frames/Colour are now paired fields.
+- Audio now has editable Start/Length/In and calculated read-only Out. Length edits keep
+  Start/In fixed and clamp to the source remaining after In. Existing In semantics unchanged.
+- Video overlays have the same timing fields as audio. Still images, boxes and blurs hide
+  the entire **Source range** section; text has no source section. Text timing precedes
+  its content/appearance fields.
+- Calculated values are shaded, skipped by Tab and refreshed even when clicked/focused.
+  Editable fields retain the existing commit, validation, undo and FPS-focus handling.
+- The user approved the flat-grid alignment. Follow-up polish removes the overlay-kind
+  description, makes Opacity span the three columns after its label, and adds a shared
+  left margin to third-column labels across all inspectors.
+- Removed all item-inspector Delete buttons and the segment's Edit in source viewer
+  button; existing alternatives remain. Project → Settings… is the only remaining
+  inspector push button; text's Bold/Italic checkboxes remain. Unused grid rows removed.
+- Three new audio-length tests (102 total); clean build, including the polish changes.
+  The latest spacing/button changes and editing/undo behaviour await user UI checks.
+  No mouse-drag automation.
 
 ### Next: M4 (custom code) – to be planned with the user
 

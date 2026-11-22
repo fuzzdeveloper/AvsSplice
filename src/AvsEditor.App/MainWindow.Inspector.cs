@@ -40,7 +40,7 @@ public partial class MainWindow
             OverlayStart, OverlayLength, OverlayIn, OverlayOpacity, OverlayX, OverlayY, OverlayWidth, OverlayHeight,
             OverlayColor, OverlayStrength, OverlayLabel, OverlayKeyColor, OverlayKeyTolerance, OverlayFadeIn, OverlayFadeOut,
             TextBody, TextStart, TextLength, TextFont, TextSize, TextColor, TextHalo, TextX, TextY, TextFadeIn, TextFadeOut,
-            AudioStart, AudioIn, AudioOut, AudioVolume, AudioMainVolume, AudioFadeIn, AudioFadeOut, AudioLabel,
+            AudioStart, AudioLength, AudioIn, AudioVolume, AudioMainVolume, AudioFadeIn, AudioFadeOut, AudioLabel,
         ];
         foreach (var box in boxes)
         {
@@ -98,9 +98,11 @@ public partial class MainWindow
         SegMedia.ToolTip = media?.Path;
         SetBox(SegIn, Int(seg.In));
         SetBox(SegOut, Int(seg.Out));
-        SegLength.Text = seg.Length == seg.SourceLength
-            ? $"{seg.Length} frames ({Duration(seg.Length)})"
-            : $"{seg.Length} frames on the timeline ({Duration(seg.Length)}), from {seg.SourceLength} source frames";
+        int start = _project.Timeline.LayoutMain().Starts[idx];
+        SetBox(SegStart, Int(start));
+        SetBox(SegLength, Int(seg.Length));
+        SegLength.ToolTip = $"Calculated from {seg.SourceLength} source frames, speed and loop count";
+        SegProjectRange.Text = ProjectRange(start, seg.Length);
         SetBox(SegSpeed, Num(seg.Speed));
         SetBox(SegLoops, Int(seg.Loops));
         var crop = seg.Crop ?? new CropRect();
@@ -127,13 +129,7 @@ public partial class MainWindow
     private void RefreshOverlayPanel(OverlayItem o)
     {
         var media = o.Kind == OverlayKind.Media ? _project.FindMedia(o.MediaId) : null;
-        OverlayGroup.Header = $"Overlay (lane {o.Lane + 1}, frames {o.Start}–{o.End}, {Duration(o.Length)})";
-        OverlayKindText.Text = o.Kind switch
-        {
-            OverlayKind.Box => "Box – a solid colour plate drawn over the video.",
-            OverlayKind.Blur => "Blur box – blurs the picture beneath it (the video and lower overlay lanes; text stays sharp).",
-            _ => "Picture – media drawn over the video (above the video, below the text).",
-        };
+        OverlayGroup.Header = $"Overlay (lane {o.Lane + 1})";
         OverlayMedia.Text = o.Kind switch
         {
             OverlayKind.Box => "(colour box)",
@@ -143,7 +139,9 @@ public partial class MainWindow
         OverlayMedia.ToolTip = media?.Path;
         SetBox(OverlayStart, Int(o.Start));
         SetBox(OverlayLength, Int(o.Length));
+        OverlayProjectRange.Text = ProjectRange(o.Start, o.Length);
         SetBox(OverlayIn, Int(o.In));
+        SetBox(OverlayOut, Int(o.Out));
         SetBox(OverlayOpacity, Num(o.Opacity));
         SetBox(OverlayX, Int(o.X));
         SetBox(OverlayY, Int(o.Y));
@@ -164,9 +162,8 @@ public partial class MainWindow
         bool sized = box || blur;
         // The in point only means something for video: a still or a box always shows the same picture.
         bool source = Edits.OverlayHasSource(_project, o);
-        OverlayIn.IsEnabled = source;
-        OverlayIn.ToolTip = source ? "First source frame shown; the length only shrinks when in + length runs past the clip"
-            : "Not used: a still image, box or blur always shows the same picture";
+        foreach (var field in new UIElement[] { OverlaySourceHeader, OverlayInLabel, OverlayIn, OverlayOutLabel, OverlayOut })
+            field.Visibility = source ? Visibility.Visible : Visibility.Collapsed;
         OverlayColor.IsEnabled = box;
         // A blur has a strength where the others have a colour.
         OverlayColor.Visibility = OverlayColorLabel.Visibility = blur ? Visibility.Collapsed : Visibility.Visible;
@@ -193,7 +190,8 @@ public partial class MainWindow
 
     private void RefreshTextPanel(TextItem t)
     {
-        TextGroup.Header = $"Text (lane {t.Lane + 1}, frames {t.Start}–{t.End}, {Duration(t.Length)})";
+        TextGroup.Header = $"Text (lane {t.Lane + 1})";
+        TextProjectRange.Text = ProjectRange(t.Start, t.Length);
         SetBox(TextBody, t.Text);
         SetBox(TextStart, Int(t.Start));
         SetBox(TextLength, Int(t.Length));
@@ -219,7 +217,8 @@ public partial class MainWindow
         SetBox(AudioStart, Int(a.Start));
         SetBox(AudioIn, Int(a.In));
         SetBox(AudioOut, Int(a.Out));
-        AudioLength.Text = $"{a.Length} frames ({Duration(a.Length)}), timeline {a.Start}–{a.End}";
+        SetBox(AudioLength, Int(a.Length));
+        AudioProjectRange.Text = ProjectRange(a.Start, a.Length);
         SetBox(AudioVolume, Num(a.Volume));
         SetBox(AudioMainVolume, Num(a.MainVolume));
         SetBox(AudioFadeIn, Int(a.FadeIn));
@@ -230,12 +229,13 @@ public partial class MainWindow
     private static string Int(int v) => v.ToString(Inv);
     private static string Hex(int v) => v.ToString("X6", Inv);
     private static string Num(double v) => v.ToString("0.###", Inv);
-    private string Duration(int frames) => Timecode.Format(_project.Settings.Fps.SecondsFor(frames));
+    private string ProjectRange(int start, int length) =>
+        $"Project frames {start}–{start + length - 1} · {length} frames · {_project.Settings.Fps.SecondsFor(length).ToString("0.###", Inv)} s";
 
     /// <summary>Doesn't overwrite a box the user is typing in.</summary>
     private void SetBox(TextBox box, string text)
     {
-        if (!box.IsKeyboardFocused || box == _committingInspectorBox) box.Text = text;
+        if (box.IsReadOnly || !box.IsKeyboardFocused || box == _committingInspectorBox) box.Text = text;
     }
 
     private static void SelectTag(ComboBox box, string tag)
@@ -467,8 +467,8 @@ public partial class MainWindow
             case nameof(AudioIn) when clip != null && Int(out int v) && v != clip.In:
                 Apply("Change audio in point", () => Edits.SetAudioIn(_project, clip, v));
                 break;
-            case nameof(AudioOut) when clip != null && Int(out int v) && v != clip.Out:
-                Apply("Change audio out point", () => clip.Out = Math.Clamp(v, clip.In, Math.Max(clip.In, MaxFrame(clip.MediaId))));
+            case nameof(AudioLength) when clip != null && Int(out int v) && v > 0 && v != clip.Length:
+                Apply("Change audio length", () => Edits.SetAudioLength(_project, clip, v));
                 break;
             case nameof(AudioVolume) when clip != null && Number(out double v) && v != clip.Volume:
                 Apply("Change audio volume", () => clip.Volume = v);
