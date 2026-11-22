@@ -7,23 +7,17 @@
             <Setter Property="Foreground" Value="#FFDDDDDD" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
-        <Style x:Key="TransportButton" TargetType="Button">
-            <Setter Property="MinWidth" Value="32" />
-            <Setter Property="Margin" Value="2,0" />
-            <Setter Property="Padding" Value="5,1" />
-            <Setter Property="Focusable" Value="False" />
-        </Style>
     </UserControl.Resources>
     <DockPanel>
         <!-- Transport -->
         <Border DockPanel.Dock="Bottom" Background="#FF252526" Padding="6,4">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                    <Button Style="{StaticResource TransportButton}" Content="⏮" ToolTip="First frame (Home)" Click="OnFirst" />
-                    <Button Style="{StaticResource TransportButton}" Content="◀|" ToolTip="Previous frame (Left)" Click="OnPrev" />
-                    <Button Style="{StaticResource TransportButton}" x:Name="PlayButton" Content="▶" ToolTip="Play/pause (Space)" Click="OnPlayPause" />
-                    <Button Style="{StaticResource TransportButton}" Content="|▶" ToolTip="Next frame (Right)" Click="OnNext" />
-                    <Button Style="{StaticResource TransportButton}" Content="⏭" ToolTip="Last frame (End)" Click="OnLast" />
+                    <Button Style="{DynamicResource TransportButton}" Content="⏮" ToolTip="First frame (Home)" Click="OnFirst" />
+                    <Button Style="{DynamicResource TransportButton}" Content="◀|" ToolTip="Previous frame (Left)" Click="OnPrev" />
+                    <Button Style="{DynamicResource TransportButton}" x:Name="PlayButton" Content="▶" ToolTip="Play/pause (Space)" Click="OnPlayPause" />
+                    <Button Style="{DynamicResource TransportButton}" Content="|▶" ToolTip="Next frame (Right)" Click="OnNext" />
+                    <Button Style="{DynamicResource TransportButton}" Content="⏭" ToolTip="Last frame (End)" Click="OnLast" />
                     <TextBox x:Name="FrameBox" Width="64" Margin="6,0,2,0" VerticalContentAlignment="Center"
                              ToolTip="Frame number (Enter to go, Ctrl+G to focus)" KeyDown="OnFrameBoxKeyDown" />
                     <TextBlock x:Name="FrameCountText" Margin="2,0,8,0" />

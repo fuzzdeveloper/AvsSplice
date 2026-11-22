@@ -138,6 +138,20 @@ AvsEditor.slnx
 - `App.xaml.cs`: error logging, `DispatcherUnhandledException` → message box.
 - `AppSettings` (JSON in %APPDATA%): tool paths, last export settings, misc. `Tools`
   resolves ffprobe/ffmpeg/qaac/ffms2 (setting → app dir → PATH; qaac64/qaac; `ffms\x64`).
+- `Themes/MainWindowDark.xaml`: always-dark palette and control templates, merged
+  into **MainWindow.Resources only** (not App.Resources); dialogs/file pickers stay
+  unchanged. Covers menus/context menus, inputs, buttons/toggles, tabs, checkboxes,
+  lists, group boxes, tooltips, scrollbars and horizontal preview sliders. Templates
+  retain WPF control parts/behaviour and provide hover, focus, selection and disabled
+  states. Preview/Script tabs have rounded top corners; the active tab overlaps the
+  content border by 1 px (TabPanel ZIndex=1) to join the panel. Tab headers have no
+  bottom border: inactive tabs use the panel's single top border as their baseline. SemiBold applies only to the header presenter, avoiding font inheritance
+  into tab content. Keyed inspector/bar styles inherit the dark implicit styles. Read-only
+  inspector values use DarkButton rather than the editable DarkInput background.
+  PreviewPanel transport buttons use DynamicResource TransportButton from the window:
+  its local StaticResource lookup runs before attachment and would find the light
+  framework Button style instead. MainWindow.Project uses DarkError/DarkAccent for
+  media-bin status colours; Script tab secondary/warning text uses the shared palette.
 - `MainWindow` is split into partial files:
   - `MainWindow.xaml(.cs)`: layout (menus; media bin left; centre tabs Preview/Script;
     inspector right; timeline bottom), preview modes **Timeline / Source / Script**
@@ -168,6 +182,9 @@ AvsEditor.slnx
     submenu, `AddAudioClip`, `AddOverlay` (+`CentreOverlay`), `AddBox`, `AddBlur`, `AddText`,
     the "Add ▾" timeline-bar menu (`OnAddButtonClick`/`OnAddMenuOpened`),
     delete of any selected timeline item.
+  - `MainWindow.Theme.cs`: requests a dark native title bar via DwmSetWindowAttribute
+    (DWMWA_USE_IMMERSIVE_DARK_MODE) on source initialization; unsupported Windows
+    versions can retain their native caption. Only affects the main window.
   - `MainWindow.Export.cs`: builds the timeline or opened-script `ExportSource`
     and shows `ExportDialog`.
 - `Controls/PreviewPanel`: wraps `PreviewEngine` + transport (play, step, frame box,

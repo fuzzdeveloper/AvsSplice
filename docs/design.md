@@ -302,6 +302,31 @@ Done in M3c-b (UI): see below.
   rectangles. All 114 tests pass; clean solution build, no warnings. Visual UI checks
   remain for the user; no mouse automation.
 
+### Main-window dark theme (implemented)
+
+- Always-dark styling applies to the **main window only**, matching the existing
+  timeline palette. Shared window-scoped resources style the media bin, inspectors,
+  Script tab, buttons/toggles, text boxes, combos/popups, checkboxes, tabs, menus,
+  tooltips, scrollbars, splitters and preview transport/sliders. Hover, selection,
+  keyboard focus, disabled and calculated-field states remain distinct; media-bin
+  status/error and script-warning colours are brighter for dark-background contrast.
+- Preview/Script headers now use rounded-top, raised tab shapes rather than blue
+  button styling. The active tab joins the content panel with no bottom border;
+  inactive tabs also omit their own bottom border, using the panel's single top
+  border as their baseline. Only the active header becomes SemiBold (not the tab's
+  content). Timeline/Source mode
+  buttons are unchanged.
+- Native main-window title bar requests Windows immersive dark mode. Dialogs,
+  message boxes and file pickers remain system/default-styled. No theme toggle or
+  Windows-theme-following logic; no changes to editing or script generation.
+- Window-scoped transport styling resolves dynamically after PreviewPanel is attached
+  (a local StaticResource lookup initially picked up the light framework button style;
+  this was caught and fixed during screenshot checks).
+- Clean solution build (0 warnings), all 114 tests pass. Agent UIA/keyboard checks:
+  startup/title bar, File menu, text inspector, alignment dropdown, Bold toggle,
+  Script tab, Add menu including disabled entries, and unchanged light Project settings
+  dialog. User to review appearance, hover and mouse interactions; no drag automation.
+
 ### Next: M4 (custom code) – to be planned with the user
 
 Open questions and next steps: [`next-steps.md`](next-steps.md).

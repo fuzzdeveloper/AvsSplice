@@ -5,19 +5,23 @@
         Title="AvsEditor" Height="860" Width="1400"
         AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver">
     <Window.Resources>
+        <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="Themes/MainWindowDark.xaml" />
+        </ResourceDictionary.MergedDictionaries>
         <RoutedUICommand x:Key="ImportCommand" Text="Import media" />
         <RoutedUICommand x:Key="ExportCommand" Text="Export video" />
-        <Style x:Key="BarButton" TargetType="Button">
+        <Style x:Key="BarButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Margin" Value="0,0,4,0" />
             <Setter Property="Padding" Value="8,2" />
             <Setter Property="Focusable" Value="False" />
         </Style>
-        <Style x:Key="ModeButton" TargetType="ToggleButton">
+        <Style x:Key="ModeButton" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
             <Setter Property="Margin" Value="0,0,2,0" />
             <Setter Property="Padding" Value="10,2" />
             <Setter Property="Focusable" Value="False" />
         </Style>
-        <Style x:Key="InspectorLabel" TargetType="TextBlock">
+        <Style x:Key="InspectorLabel" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Margin" Value="0,3,8,3" />
             <Style.Triggers>
@@ -27,17 +31,20 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
-        <Style x:Key="InspectorBox" TargetType="TextBox">
+        <Style x:Key="InspectorBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
             <Setter Property="Margin" Value="0,3" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Style.Triggers>
                 <Trigger Property="IsReadOnly" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.ControlBrushKey}}" />
+                    <Setter Property="Background" Value="{StaticResource DarkButton}" />
                     <Setter Property="IsTabStop" Value="False" />
                 </Trigger>
             </Style.Triggers>
         </Style>
+        </ResourceDictionary>
     </Window.Resources>
+    <Window.Background><StaticResource ResourceKey="DarkBackground" /></Window.Background>
+    <Window.Foreground><StaticResource ResourceKey="DarkForeground" /></Window.Foreground>
 
     <Window.InputBindings>
         <KeyBinding Key="N" Modifiers="Control" Command="New" />
@@ -159,7 +166,7 @@
                             <DataTemplate>
                                 <StackPanel Margin="0,2" ToolTip="{Binding Path}">
                                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{Binding Details}" Foreground="Gray" FontSize="11" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Details}" Foreground="{StaticResource DarkMuted}" FontSize="11" TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding Status}" Foreground="{Binding StatusBrush}" FontSize="11" TextWrapping="Wrap">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
@@ -206,9 +213,9 @@
                                 <Button DockPanel.Dock="Right" Style="{StaticResource BarButton}" Content="Save as .avs…" Click="OnSaveScriptAs" />
                                 <Button DockPanel.Dock="Right" Style="{StaticResource BarButton}" Content="Copy" Click="OnCopyScript" />
                                 <TextBlock Text="Generated from the timeline (read-only). Saving the project also writes it next to the .avsproj."
-                                           VerticalAlignment="Center" Foreground="Gray" TextTrimming="CharacterEllipsis" />
+                                           VerticalAlignment="Center" Foreground="{StaticResource DarkMuted}" TextTrimming="CharacterEllipsis" />
                             </DockPanel>
-                            <TextBlock x:Name="ScriptProblems" DockPanel.Dock="Top" Margin="4,0,4,4" TextWrapping="Wrap" Foreground="DarkOrange" />
+                            <TextBlock x:Name="ScriptProblems" DockPanel.Dock="Top" Margin="4,0,4,4" TextWrapping="Wrap" Foreground="{StaticResource DarkWarning}" />
                             <TextBox x:Name="ScriptText" IsReadOnly="True" FontFamily="Consolas" FontSize="12.5"
                                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
                         </DockPanel>

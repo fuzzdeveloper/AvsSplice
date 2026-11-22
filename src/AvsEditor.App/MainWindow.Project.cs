@@ -368,7 +368,7 @@ public partial class MainWindow
             if (status == "" && uses > 0) status = $"used {uses}×";
             if (m.AudioReplacementId != null && _project.FindMedia(m.AudioReplacementId) is { } rep)
                 status = (status.Length > 0 ? status + ", " : "") + $"audio from {rep.FileName}";
-            _mediaRows.Add(new MediaRow(m.Id, m.FileName, details, status, error ? Brushes.Firebrick : Brushes.SteelBlue, m.Path));
+            _mediaRows.Add(new MediaRow(m.Id, m.FileName, details, status, (Brush)FindResource(error ? "DarkError" : "DarkAccent"), m.Path));
         }
         if (selected != null) SelectMedia(selected);
     }
