@@ -112,10 +112,16 @@ AvsEditor.slnx
      fit (AddBorders / resize-with-crop / stretch); `ConvertTo{PixelType}` (Rec709 if
      height ≥ 720 else Rec601 when RGB is involved); audio `FFAudioSource` →
      `ConvertAudioToFloat` → `ResampleAudio` → channel fix (`ConvertToMono` /
-     `MergeChannels` / `GetChannel` / silent padding) → `AudioDub`; replacement audio
+     `MergeChannels` / stereo downmix / `GetChannel` / silent padding) → `AudioDub`; replacement audio
      replaces the source's audio; silence (`BlankClip`) when there is none;
   3. audio-track media: `mN_a = FFAudioSource(...)` or the imported clip's own audio,
-     normalized the same way (also used for main-track script audio and replacements);
+     normalized the same way (also used for main-track script audio and replacements).
+     For six channels into stereo, `AvsEditorDownmix51` checks the decoded speaker
+     mask (`0x3F` back or `0x60F` side). The centre and respective surround each
+     contribute at −3 dB relative to their front, with fixed headroom and no LFE.
+     Unknown/other masks keep the first two channels as before; no speaker order is
+     guessed. For `.avs` inputs, query the mask on the original clip (`KillVideo`
+     clears it in AviSynth+ 3.7.4);
   4. overlay media (`ov_<id>` pictures, `ovm_<id>` masks): loaded at **native** size in
      their own format (images `ImageSource(pixel_type="RGB32")` / `"Y8"` for masks;
      video `FFVideoSource` + `ConvertToY()` + `ColorYUV(levels="TV->PC")` for masks);
@@ -272,7 +278,7 @@ AvsEditor.slnx
   (tool paths with auto-detected hints), `ExportDialog` (output, CRF slider, preset/tune, qaac or ffmpeg AAC, progress/ETA,
   log, Play / Show in folder).
 
-## Tests (`tests/AvsEditor.Tests`, 114 tests, ~5 s + build)
+## Tests (`tests/AvsEditor.Tests`, 120 tests, ~5 s + build)
 
 - `CoreTests.cs`: rationals, JSON round trip (including overlays), prober parsing,
   generator snapshots, `EditsTests` (add/split/move/rescale/lanes/undo, overlay lane
@@ -281,6 +287,8 @@ AvsEditor.slnx
   use for all 11 dropdown choices; installed-runtime checks with RGB32/YV12, default
   filter parameters and named source rectangles (including actual frame requests).
 - `AvsRuntimeTests.cs`, `FrameServerTests.cs`: C API wrapper and host protocol with synthetic scripts.
+- `ScriptMediaTests.cs`: nested script sources and sample-by-sample checks of 5.1 to
+  stereo normalization (back/side layouts and unlabelled fallback).
 - `GeneratorRuntimeTests.cs`: evaluates generated scripts with real AviSynth on `vids/`
   media: project format, exact lengths, A/V sync (VFR + delayed audio), audio
   replace/mix by comparing samples, replacement-audio alignment, text fade by pixel diffs,

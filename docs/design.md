@@ -22,7 +22,13 @@ the user. Next: M4 (custom code), to be planned.
 | M3c-b Speed/loop/crop/blur UI, "Add ▾" menu | ✅ done, tested by user | `9c5e3fe` … `02e033a` |
 | M4 custom code, M5 polish | planned | |
 
-117 tests pass, clean build, 0 warnings. `.avs` files that return video can now
+120 tests pass, clean build, 0 warnings. A follow-up fixed missing dialogue in
+`vids/pe.mkv`: its English AAC is 5.1, and the previous stereo normalization took
+only front left/right, discarding the centre. Recognized 5.1 layouts now fold the
+centre into both sides and the surrounds into their respective sides. Verified
+against decoded samples from the file in both Source and timeline scripts.
+
+`.avs` files that return video can now
 be imported with Ctrl+I or by dropping them on the window, then used from the media
 bin like other video sources. The standalone `.avs` player and its auto-reload
 option were removed: Ctrl+O opens projects only, and video export uses the timeline.

@@ -36,6 +36,7 @@ public sealed class ScriptGenerator
     private readonly List<string> _errors = [];
     private readonly List<string> _warnings = [];
     private readonly StringBuilder _sb = new();
+    private bool _emittedDownmix51;
 
     private ScriptGenerator(Project project, GeneratorOptions options)
     {
@@ -932,10 +933,11 @@ public sealed class ScriptGenerator
         string resample = info != null && info.AudioRate > 0 && info.AudioRate != _s.AudioRate ? $".ResampleAudio({_s.AudioRate})" : "";
         string source = media.IsScript ? $"{ScriptVar(media)}.KillVideo()" : $"FFAudioSource({Quote(media.Path)})";
         Line($"{a} = {source}.ConvertAudioToFloat(){resample}");
-        if (info != null) EmitChannelFix(a, info.AudioChannels);
+        // KillVideo drops the channel mask in AviSynth+ 3.7.4; read it from the original clip.
+        if (info != null) EmitChannelFix(a, info.AudioChannels, media.IsScript ? ScriptVar(media) : a);
     }
 
-    private void EmitChannelFix(string a, int channels)
+    private void EmitChannelFix(string a, int channels, string layoutSource)
     {
         int want = _s.AudioChannels;
         if (channels == want || channels <= 0) return;
@@ -948,6 +950,11 @@ public sealed class ScriptGenerator
             string args = string.Join(", ", Enumerable.Repeat(a, want));
             Line($"{a} = MergeChannels({args})  # mono -> {want}ch");
         }
+        else if (channels == 6 && want == 2)
+        {
+            EmitDownmix51();
+            Line($"{a} = AvsEditorDownmix51({a}, {layoutSource}.GetChannelMask())");
+        }
         else if (channels > want)
         {
             _warnings.Add($"{channels}-channel audio is reduced to its first {want} channels (no downmix).");
@@ -959,6 +966,25 @@ public sealed class ScriptGenerator
             string silent = $"BlankClip({a}, channels={want - channels})";
             Line($"{a} = MergeChannels({a}, {silent})");
         }
+    }
+
+    private void EmitDownmix51()
+    {
+        if (_emittedDownmix51) return;
+        _emittedDownmix51 = true;
+        Line("function AvsEditorDownmix51(clip a, int mask) {");
+        Line("    # Match the decoded 5.1 (back or side) speaker layout, not just the channel count.");
+        Line("    if (a.AudioChannels() != 6 || (mask != $3F && mask != $60F)) {");
+        Line("        return a.GetChannel(1, 2)  # unknown/other layout: no speaker positions assumed");
+        Line("    }");
+        Line("    # FL, FR, FC, LFE, SL, SR: centre and surrounds at -3 dB relative to fronts.");
+        Line("    # Omit LFE and scale the weights so each side sums to 1 (headroom).");
+        Line("    fc = a.GetChannel(3)");
+        Line("    l = MixAudio(MixAudio(a.GetChannel(1), fc, 0.41421356, 0.29289322), a.GetChannel(5), 1.0, 0.29289322)");
+        Line("    r = MixAudio(MixAudio(a.GetChannel(2), fc, 0.41421356, 0.29289322), a.GetChannel(6), 1.0, 0.29289322)");
+        Line("    return MonoToStereo(l, r).SetChannelMask(true, 3)");
+        Line("}");
+        Line();
     }
 
     // ---- Helpers ----------------------------------------------------------------------

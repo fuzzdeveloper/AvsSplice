@@ -67,6 +67,50 @@ public sealed class ScriptMediaTests : IDisposable
         Assert.True(HasSound(clip, 0));
     }
 
+    [Theory]
+    [InlineData(0x3F)] // 5.1 back
+    [InlineData(0x60F)] // 5.1 side
+    [InlineData(0)] // unlabelled six-channel source: keep the previous extraction
+    public void SurroundToStereo_UsesDecodedSpeakerLayout(int mask)
+    {
+        var media = Source("surround.avs", $$"""
+            t = Tone(length=0.5, channels=1, samplerate=44100)
+            a = MergeChannels(t.Amplify(0.1), t.Amplify(0.2), t.Amplify(0.5), t, t.Amplify(0.3), t.Amplify(0.4))
+            v = BlankClip(length=12, width=80, height=48, pixel_type="YV12", fps=24)
+            return AudioDub(v, a.SetChannelMask({{AvsSyntax.Bool(mask != 0)}}, {{mask}}))
+            """, audio: true);
+        media.Info!.AudioChannels = 6;
+        var project = new Project { Settings = new() { Width = 80, Height = 48, Fps = new(24, 1), AudioRate = 48000 }, Media = [media] };
+        project.Timeline.Main.Add(new Segment { MediaId = media.Id, Out = 11 });
+
+        foreach (var script in new[] { ScriptGenerator.GenerateMediaPreview(project, media), ScriptGenerator.Generate(project) })
+        {
+            Assert.Empty(script.Errors);
+            using var env = new ScriptEnvironment();
+            using var stereo = env.Eval(script.Text);
+            using var input = env.Eval($"Import({AvsSyntax.Quote(media.Path)}, utf8=true).ResampleAudio(48000)");
+            Assert.Equal(2, stereo.Info.NChannels);
+            Assert.True(stereo.IsFloatAudio);
+            Assert.Equal(input.Info.NumAudioSamples, stereo.Info.NumAudioSamples);
+            var from = new byte[128 * input.BytesPerAudioFrame];
+            var to = new byte[128 * stereo.BytesPerAudioFrame];
+            input.GetAudio(100, 128, from);
+            stereo.GetAudio(100, 128, to);
+            for (int i = 0; i < 128; i++)
+            {
+                float Sample(int channel) => BitConverter.ToSingle(from, (6 * i + channel) * sizeof(float));
+                double gc = Math.Sqrt(0.5);
+                double Expected(int side) => mask == 0 ? Sample(side)
+                    : (Sample(side) + gc * (Sample(2) + Sample(4 + side))) / (1 + 2 * gc);
+                for (int side = 0; side < 2; side++)
+                {
+                    float actual = BitConverter.ToSingle(to, (2 * i + side) * sizeof(float));
+                    Assert.InRange(Math.Abs(actual - Expected(side)), 0, 1e-6);
+                }
+            }
+        }
+    }
+
     private string Write(string name, string text)
     {
         string path = Path.Combine(_dir, name);
