@@ -338,6 +338,11 @@ Done in M3c-b (UI): see below.
   border as their baseline. Only the active header becomes SemiBold (not the tab's
   content). Timeline/Source mode
   buttons are unchanged.
+- Group boxes keep the stock WPF **group-title** look the user asked to have back
+  after the dark theme first reduced the header to plain text above the frame:
+  the header sits centred on the frame's top line, which is interrupted by a
+  window-background patch behind the text. Applies to every inspector group
+  (Segment/Overlay/Text/Audio/Project/Media info).
 - Native main-window title bar requests Windows immersive dark mode. Dialogs,
   message boxes and file pickers remain system/default-styled. No theme toggle or
   Windows-theme-following logic; no changes to editing or script generation.

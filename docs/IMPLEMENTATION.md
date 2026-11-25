@@ -169,7 +169,10 @@ AvsEditor.slnx
   unchanged. Covers menus/context menus, inputs, buttons/toggles, tabs, checkboxes,
   lists, group boxes, tooltips, scrollbars and horizontal preview sliders. Templates
   retain WPF control parts/behaviour and provide hover, focus, selection and disabled
-  states. Centre tabs have rounded top corners; the active tab overlaps the
+  states. The `GroupBox` template recreates the stock group title: the frame starts
+  7 px down and the header is a DarkBackground patch over its top line (the patch
+  matches the window background; group boxes only appear in the main window). Centre
+  tabs have rounded top corners; the active tab overlaps the
   content border by 1 px (TabPanel ZIndex=1) to join the panel. Tab headers have no
   bottom border: inactive tabs use the panel's single top border as their baseline. SemiBold applies only to the header presenter, avoiding font inheritance
   into tab content. Keyed inspector/bar styles inherit the dark implicit styles. Read-only

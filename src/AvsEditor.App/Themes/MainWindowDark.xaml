@@ -254,10 +254,16 @@
                 <ControlTemplate TargetType="GroupBox">
                     <Grid>
                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                        <ContentPresenter ContentSource="Header" Margin="6,0,6,4" RecognizesAccessKey="True" />
-                        <Border Grid.Row="1" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Background="{TemplateBinding Background}">
-                            <ContentPresenter Margin="{TemplateBinding Padding}" />
+                        <!-- Classic group-box frame: the top line runs through the header, and the
+                             header covers it with the window background (like the stock template). -->
+                        <Border Grid.Row="0" Grid.RowSpan="2" Margin="0,7,0,0"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                Background="{TemplateBinding Background}" />
+                        <Border Grid.Row="0" HorizontalAlignment="Left" Margin="7,0,0,0" Padding="3,0"
+                                Background="{StaticResource DarkBackground}">
+                            <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" />
                         </Border>
+                        <ContentPresenter Grid.Row="1" Margin="{TemplateBinding Padding}" />
                     </Grid>
                 </ControlTemplate>
             </Setter.Value>
