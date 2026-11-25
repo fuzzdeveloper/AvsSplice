@@ -22,7 +22,9 @@ the user. Next: M4 (custom code), to be planned.
 | M3c-b Speed/loop/crop/blur UI, "Add ▾" menu | ✅ done, tested by user | `9c5e3fe` … `02e033a` |
 | M4 custom code, M5 polish | planned | |
 
-120 tests pass, clean build, 0 warnings. A follow-up fixed missing dialogue in
+122 tests pass, clean build, 0 warnings. Export now offers native ffmpeg AAC,
+FDK AAC (`libfdk_aac` VBR, only when the selected ffmpeg lists it) and qaac in
+that UI order; default preference is qaac → FDK → native. A follow-up fixed missing dialogue in
 `vids/pe.mkv`: its English AAC is 5.1, and the previous stereo normalization took
 only front left/right, discarding the centre. Recognized 5.1 layouts now fold the
 centre into both sides and the surrounds into their respective sides. Verified
@@ -509,6 +511,9 @@ custom code meanwhile).
 Presets mirroring `encode64.bat`: `ffmpeg-built` reads the `.avs` directly,
 audio extracted → `qaac -q2 -V63` → x264 (`-preset slower -tune film -crf 25`).
 Tool paths and arguments are configurable; progress parsed from ffmpeg output.
+Audio encoders (UI order): native ffmpeg AAC (bitrate), FDK AAC (`libfdk_aac`
+VBR 1–5, only when the ffmpeg build includes it), and qaac (`-V`). The app
+prefers qaac, then FDK, then native when picking a default.
 
 ## Milestones
 
@@ -562,11 +567,17 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
   host (also triggers FFMS2 indexing at import); ffprobe durations are estimates.
 - Undo/redo = whole-project JSON snapshots (projects are small).
 - Export = encode64.bat pipeline: ffmpeg (avs → float WAV) → qaac -q2 -V63 →
-  ffmpeg libx264 (preset/tune/CRF) + copy AAC, -movflags +faststart. ffmpeg AAC
-  fallback when qaac is missing. Progress from ffmpeg `-progress pipe:1`.
+  ffmpeg libx264 (preset/tune/CRF) + copy AAC, -movflags +faststart. Native
+  ffmpeg AAC (fixed kbps) and libfdk_aac (VBR 1–5) encode in the single ffmpeg
+  pass. Progress from ffmpeg `-progress pipe:1`.
 - Low-res preview is not needed as a feature: temporarily lowering the project
   size in Project settings is good enough (user, M1 review).
-- qaac is optional; Export disables it with a hint when not found.
+- Audio choices are shown native → FDK → qaac. Selection keeps an explicit saved
+  choice; otherwise it prefers qaac, then FDK, then native. qaac is disabled with
+  a hint when not found, and FDK when the selected ffmpeg does not list
+  `libfdk_aac` (`ffmpeg -encoders`).
+- ffmpeg input uses an explicit `-f avisynth`: recent builds (e.g. deps/ffmpeg)
+  do not reliably auto-detect `.avs`. qaac is optional.
 - Text = core `Subtitle()`; fades blend clip-without/with-text via
   `Animate(..., "Merge", t, 0.0, t, 1.0)` (alpha-byte animation of `$AARRGGBB`
   is unsafe: FF alpha makes the int negative). `"` in text via `Chr(34)`,

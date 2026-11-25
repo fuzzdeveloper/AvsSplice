@@ -18,7 +18,7 @@ public class ExportTests(ITestOutputHelper output)
     [Fact]
     public void Plan_MatchesEncode64Bat()
     {
-        var s = new ExportSettings { OutputPath = @"D:\out\my video.mp4" };
+        var s = new ExportSettings { OutputPath = @"D:\out\my video.mp4", Preset = "slower", Tune = "film" };
         var steps = ExportPlan.Build(s, @"D:\p\a.avs", @"D:\tmp", "ffmpeg.exe", "qaac.exe");
         Assert.Equal(3, steps.Count);
         Assert.Contains("-vn", steps[0].Args);
@@ -34,7 +34,23 @@ public class ExportTests(ITestOutputHelper output)
         Assert.DoesNotContain("-tune", single[0].Args);
         Assert.Contains("aac", single[0].Args);
 
+        s.Audio = AudioEncoder.FdkAac;
+        s.FdkVbr = 5;
+        var fdk = ExportPlan.Build(s, @"D:\p\a.avs", @"D:\tmp", "ffmpeg.exe", null);
+        Assert.Single(fdk);
+        Assert.Contains("-c:a libfdk_aac -vbr 5", ExportPlan.ToCommandLine(fdk[0]));
+
         Assert.Throws<InvalidOperationException>(() => ExportPlan.Build(new ExportSettings(), "a.avs", "t", "ffmpeg.exe", null));
+    }
+
+    [Fact]
+    public void DetectsFdkEncoderSupport()
+    {
+        string? fdkFfmpeg = FindDepsFfmpeg();
+        if (fdkFfmpeg == null) { output.WriteLine("SKIPPED: deps/ffmpeg missing"); return; }
+        Assert.True(FfmpegEncoders.Supports(fdkFfmpeg, "libfdk_aac"));
+        Assert.False(FfmpegEncoders.Supports(fdkFfmpeg, "no_such_encoder"));
+        Assert.False(FfmpegEncoders.Supports(Path.Combine(Path.GetTempPath(), "no-such-ffmpeg.exe"), "aac"));
     }
 
     [Theory]
@@ -47,12 +63,15 @@ public class ExportTests(ITestOutputHelper output)
     [Theory]
     [InlineData(AudioEncoder.Qaac)]
     [InlineData(AudioEncoder.FfmpegAac)]
+    [InlineData(AudioEncoder.FdkAac)]
     public async Task ExportsShortProjectToMp4(AudioEncoder audio)
     {
         string? vids = FindVids();
         string clip = vids != null ? Path.Combine(vids, "essendon-simulated-kiosk.mp4") : "";
         string small = vids != null ? Path.Combine(vids, "noaudio-low-res-clip.mp4") : "";
-        if (!File.Exists(clip) || !File.Exists(small) || !File.Exists(Ffmpeg) || !File.Exists(Qaac) || !File.Exists(Ffprobe))
+        // The regular test ffmpeg has no libfdk_aac, so use the deps build for that case.
+        string ffmpeg = audio == AudioEncoder.FdkAac ? FindDepsFfmpeg() ?? "" : Ffmpeg;
+        if (!File.Exists(clip) || !File.Exists(small) || !File.Exists(ffmpeg) || !File.Exists(Qaac) || !File.Exists(Ffprobe))
         {
             output.WriteLine("SKIPPED: media or tools missing");
             return;
@@ -80,7 +99,7 @@ public class ExportTests(ITestOutputHelper output)
             var runner = new ExportRunner();
             double last = 0;
             runner.Progress += (f, _) => last = f;
-            await runner.RunAsync(ExportPlan.Build(s, avs, dir, Ffmpeg, Qaac), p.Settings.Fps.SecondsFor(g.FrameCount), CancellationToken.None);
+            await runner.RunAsync(ExportPlan.Build(s, avs, dir, ffmpeg, Qaac), p.Settings.Fps.SecondsFor(g.FrameCount), CancellationToken.None);
 
             Assert.Equal(1, last);
             var info = await prober.ProbeAsync(s.OutputPath);
@@ -119,11 +138,19 @@ public class ExportTests(ITestOutputHelper output)
         }
     }
 
-    private static string? FindVids()
+    private static string? FindRoot()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
             if (File.Exists(Path.Combine(d.FullName, "AvsEditor.slnx")))
-                return Path.Combine(d.FullName, "vids");
+                return d.FullName;
         return null;
+    }
+
+    private static string? FindVids() => FindRoot() is { } root ? Path.Combine(root, "vids") : null;
+
+    private static string? FindDepsFfmpeg()
+    {
+        string? path = FindRoot() is { } root ? Path.Combine(root, "deps", "ffmpeg", "ffmpeg.exe") : null;
+        return path != null && File.Exists(path) ? path : null;
     }
 }

@@ -4,20 +4,24 @@ namespace AvsEditor.Core.Export;
 
 public enum AudioEncoder
 {
-    /// <summary>qaac (Apple AAC) true VBR – what encode64.bat uses.</summary>
-    Qaac,
     /// <summary>ffmpeg's built-in AAC encoder at a fixed bitrate (no extra tool needed).</summary>
     FfmpegAac,
+    /// <summary>ffmpeg's libfdk_aac encoder in VBR mode (only in ffmpeg builds that include it).</summary>
+    FdkAac,
+    /// <summary>qaac (Apple AAC) true VBR – what encode64.bat uses.</summary>
+    Qaac,
 }
 
 public sealed class ExportSettings
 {
     public string OutputPath { get; set; } = "";
     public int Crf { get; set; } = 25;
-    public string Preset { get; set; } = "slower";
+    public string Preset { get; set; } = "medium";
     /// <summary>x264 tune, or empty for none.</summary>
-    public string Tune { get; set; } = "film";
+    public string Tune { get; set; } = "";
     public AudioEncoder Audio { get; set; } = AudioEncoder.Qaac;
+    /// <summary>libfdk_aac VBR mode, 1–5. 4 ≈ 128 kbps stereo (close to qaac -V63).</summary>
+    public int FdkVbr { get; set; } = 4;
     /// <summary>qaac true-VBR quality (-V), 0–127. 63 ≈ 128–160 kbps stereo.</summary>
     public int QaacTvbr { get; set; } = 63;
     public int AacBitrateKbps { get; set; } = 192;
@@ -34,6 +38,7 @@ public sealed record ExportStep(string Description, string Exe, IReadOnlyList<st
 /// <summary>
 /// The commands that render a script to MP4, mirroring encode64.bat:
 /// 1. ffmpeg: script audio → WAV, 2. qaac: WAV → AAC, 3. ffmpeg: script video → x264 + mux AAC.
+/// Native and FDK AAC encode audio in the single ffmpeg video pass instead.
 /// </summary>
 public static class ExportPlan
 {
@@ -44,15 +49,20 @@ public static class ExportPlan
         string m4a = Path.Combine(tempDir, "export-audio.m4a");
         string[] common = ["-hide_banner", "-nostdin", "-y"];
 
-        var video = new List<string>(common) { "-i", scriptPath };
+        // Force the demuxer: some recent ffmpeg builds do not auto-detect .avs reliably.
+        var video = new List<string>(common) { "-f", "avisynth", "-i", scriptPath };
         if (s.Audio == AudioEncoder.Qaac)
         {
-            if (qaac == null) throw new InvalidOperationException("qaac was not found – choose ffmpeg AAC or set the qaac path in Options.");
+            if (qaac == null) throw new InvalidOperationException("qaac was not found – choose native or FDK AAC, or set the qaac path in Options.");
             steps.Add(new ExportStep("Extracting audio", ffmpeg,
-                [.. common, "-i", scriptPath, "-vn", "-c:a", "pcm_f32le", "-rf64", "auto", "-progress", "pipe:1", wav], true));
+                [.. common, "-f", "avisynth", "-i", scriptPath, "-vn", "-c:a", "pcm_f32le", "-rf64", "auto", "-progress", "pipe:1", wav], true));
             steps.Add(new ExportStep("Encoding audio (qaac)", qaac,
                 ["-q2", "-V" + s.QaacTvbr.ToString(CultureInfo.InvariantCulture), wav, "-o", m4a], false));
             video.AddRange(["-i", m4a, "-map", "0:v:0", "-map", "1:a:0", "-c:a", "copy"]);
+        }
+        else if (s.Audio == AudioEncoder.FdkAac)
+        {
+            video.AddRange(["-map", "0:v:0", "-map", "0:a:0?", "-c:a", "libfdk_aac", "-vbr", s.FdkVbr.ToString(CultureInfo.InvariantCulture)]);
         }
         else
         {

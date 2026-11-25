@@ -142,9 +142,14 @@ AvsEditor.slnx
   10. global `FadeIn0`/`FadeOut0`; `return last`.
 - `Export/ExportPlan` + `ExportRunner`: the `encode64.bat` pipeline as process steps
   (ffmpeg → float WAV, qaac `-q2 -V<n>`, ffmpeg libx264 preset/tune/CRF + copy AAC,
-  `-movflags +faststart`; or single-step ffmpeg AAC). Progress from `-progress pipe:1`
-  (`out_time_us`), weighted per step; cancel kills the process tree; failures throw
+  `-movflags +faststart`; or single-step native AAC at a fixed bitrate, or
+  `libfdk_aac` VBR 1–5). Script input forces `-f avisynth` (newer ffmpeg builds do
+  not reliably auto-detect `.avs`). Progress from `-progress pipe:1` (`out_time_us`),
+  weighted per step; cancel kills the process tree; failures throw
   `ExportFailedException` with the log tail.
+- `Export/FfmpegEncoders`: cached `ffmpeg -encoders` query (per path + file size,
+  so an updated ffmpeg.exe is re-checked), so Export can offer FDK only when the
+  selected ffmpeg build includes `libfdk_aac`.
 
 ### AvsEditor.App (WPF)
 
@@ -158,6 +163,7 @@ AvsEditor.slnx
   is required to build or run the app.
 - `AppSettings` (JSON in %APPDATA%): tool paths, last export settings, misc. `Tools`
   resolves ffprobe/ffmpeg/qaac/ffms2 (setting → app dir → PATH; qaac64/qaac; `ffms\x64`).
+  Encoder availability (FDK) is checked per ffmpeg path in `Core.Export.FfmpegEncoders`.
 - `Themes/MainWindowDark.xaml`: always-dark palette and control templates, merged
   into **MainWindow.Resources only** (not App.Resources); dialogs/file pickers stay
   unchanged. Covers menus/context menus, inputs, buttons/toggles, tabs, checkboxes,
@@ -275,10 +281,10 @@ AvsEditor.slnx
   Resizer dropdown, image length, match first clip). The resizer uses built-in filter
   names/default parameters, keeps Spline36Resize as default, and preserves unknown
   names from existing projects as additional selectable entries. `OptionsDialog`
-  (tool paths with auto-detected hints), `ExportDialog` (output, CRF slider, preset/tune, qaac or ffmpeg AAC, progress/ETA,
-  log, Play / Show in folder).
+  (tool paths with auto-detected hints), `ExportDialog` (output, CRF slider, preset/tune, native AAC / FDK AAC / qaac with
+  unavailable choices disabled, progress/ETA, log, Play / Show in folder).
 
-## Tests (`tests/AvsEditor.Tests`, 120 tests, ~5 s + build)
+## Tests (`tests/AvsEditor.Tests`, 122 tests, ~5 s + build)
 
 - `CoreTests.cs`: rationals, JSON round trip (including overlays), prober parsing,
   generator snapshots, `EditsTests` (add/split/move/rescale/lanes/undo, overlay lane
@@ -300,8 +306,9 @@ AvsEditor.slnx
   boundaries including overlong items, FPS rescaling with nonzero in points and the
   saved test-project audio range. Pure model tests, no simulated mouse dragging.
 - `M3cTests.cs`: speed length formula (matches ChangeFPS), JSON, split, rescale, generator output.
-- `ExportTests.cs`: plan arguments, progress parsing, real exports (qaac and ffmpeg AAC)
-  verified with ffprobe, failing-script error log.
+- `ExportTests.cs`: plan arguments, FFmpeg encoder detection, progress parsing, real
+  exports (qaac, native AAC and FDK via `deps/ffmpeg`) verified with ffprobe,
+  failing-script error log.
 - Runtime tests return early (pass) when media/tools are missing. Never use
   `examples/*.avs` in tests (their media isn't available).
 - Test media (gitignored, `vids/`): `essendon-simulated-kiosk.mp4` (1080p 29.94, AAC),

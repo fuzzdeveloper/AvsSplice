@@ -33,13 +33,18 @@
                 <TextBlock Grid.Row="3" Text="Audio" Margin="0,0,10,0" />
                 <StackPanel Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,3">
                     <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="AudioFfmpeg" GroupName="audio" VerticalAlignment="Center" Content="Native ffmpeg AAC, kbps " />
+                        <TextBox x:Name="AacBox" Width="40" Margin="4,0" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <RadioButton x:Name="AudioFdk" GroupName="audio" VerticalAlignment="Center" Content="FDK AAC, VBR " />
+                        <TextBox x:Name="FdkBox" Width="40" Margin="4,0" />
+                        <TextBlock Text="(1–5; 4 ≈ 128 kbps)" Foreground="Gray" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                         <RadioButton x:Name="AudioQaac" GroupName="audio" VerticalAlignment="Center" Content="qaac (Apple AAC), quality " />
                         <TextBox x:Name="QaacBox" Width="40" Margin="4,0" />
                         <TextBlock Text="(-V, 0–127; 63 ≈ 160 kbps)" Foreground="Gray" />
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <RadioButton x:Name="AudioFfmpeg" GroupName="audio" VerticalAlignment="Center" Content="ffmpeg AAC, kbps " />
-                        <TextBox x:Name="AacBox" Width="40" Margin="4,0" />
                     </StackPanel>
                 </StackPanel>
             </Grid>

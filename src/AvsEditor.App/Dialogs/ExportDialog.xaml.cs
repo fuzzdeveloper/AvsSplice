@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using AvsEditor.Core.Export;
 
 namespace AvsEditor.App.Dialogs;
@@ -34,10 +35,25 @@ public partial class ExportDialog : Window
         CrfSlider.Value = s.Crf;
         QaacBox.Text = s.QaacTvbr.ToString(CultureInfo.InvariantCulture);
         AacBox.Text = s.AacBitrateKbps.ToString(CultureInfo.InvariantCulture);
+        FdkBox.Text = s.FdkVbr.ToString(CultureInfo.InvariantCulture);
+
+        string? ffmpeg = Tools.Ffmpeg;
         bool haveQaac = Tools.Qaac != null;
+        bool haveFdk = FfmpegEncoders.Supports(ffmpeg, "libfdk_aac");
         AudioQaac.IsEnabled = haveQaac;
         if (!haveQaac) AudioQaac.Content += " – not found (set it in Options)";
-        (s.Audio == AudioEncoder.Qaac && haveQaac ? AudioQaac : AudioFfmpeg).IsChecked = true;
+        AudioFdk.IsEnabled = haveFdk;
+        if (!haveFdk) AudioFdk.Content += " – not available in this ffmpeg";
+
+        // Keep an explicit saved choice if it is available; otherwise prefer qaac, then FDK, then native.
+        RadioButton chosen = s.Audio switch
+        {
+            AudioEncoder.Qaac when haveQaac => AudioQaac,
+            AudioEncoder.FdkAac when haveFdk => AudioFdk,
+            AudioEncoder.FfmpegAac when ffmpeg != null => AudioFfmpeg,
+            _ => haveQaac ? AudioQaac : haveFdk ? AudioFdk : AudioFfmpeg,
+        };
+        chosen.IsChecked = true;
         UpdateCrfHint();
     }
 
@@ -52,7 +68,7 @@ public partial class ExportDialog : Window
         {
             <= 18 => "visually lossless, large file",
             <= 22 => "high quality",
-            <= 26 => "good quality (25 = your usual)",
+            <= 26 => "good quality",
             <= 30 => "smaller file, visible loss",
             _ => "small file, low quality",
         };
@@ -81,10 +97,14 @@ public partial class ExportDialog : Window
             Crf = (int)CrfSlider.Value,
             Preset = (string)PresetBox.SelectedItem,
             Tune = TuneBox.SelectedIndex <= 0 ? "" : (string)TuneBox.SelectedItem,
-            Audio = AudioQaac.IsChecked == true ? AudioEncoder.Qaac : AudioEncoder.FfmpegAac,
+            Audio = AudioFdk.IsChecked == true ? AudioEncoder.FdkAac
+                : AudioQaac.IsChecked == true ? AudioEncoder.Qaac
+                : AudioEncoder.FfmpegAac,
         };
+        if (!int.TryParse(FdkBox.Text, out int fdkVbr) || fdkVbr is < 1 or > 5) { ErrorText.Text = "FDK AAC VBR must be 1–5."; return; }
         if (!int.TryParse(QaacBox.Text, out int q) || q is < 0 or > 127) { ErrorText.Text = "qaac quality must be 0–127."; return; }
         if (!int.TryParse(AacBox.Text, out int kbps) || kbps is < 32 or > 512) { ErrorText.Text = "AAC bitrate must be 32–512 kbps."; return; }
+        s.FdkVbr = fdkVbr;
         s.QaacTvbr = q;
         s.AacBitrateKbps = kbps;
         if (s.OutputPath.Length == 0 || !Path.IsPathRooted(s.OutputPath)) { ErrorText.Text = "Choose where to save the video."; return; }
