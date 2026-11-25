@@ -41,9 +41,7 @@ public partial class ExportDialog : Window
         bool haveQaac = Tools.Qaac != null;
         bool haveFdk = FfmpegEncoders.Supports(ffmpeg, "libfdk_aac");
         AudioQaac.IsEnabled = haveQaac;
-        if (!haveQaac) AudioQaac.Content += " – not found (set it in Options)";
         AudioFdk.IsEnabled = haveFdk;
-        if (!haveFdk) AudioFdk.Content += " – not available in this ffmpeg";
 
         // Keep an explicit saved choice if it is available; otherwise prefer qaac, then FDK, then native.
         RadioButton chosen = s.Audio switch
