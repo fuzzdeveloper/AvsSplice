@@ -87,8 +87,8 @@
                 <ComboBoxItem Content="SincResize" Tag="SincResize" />
             </ComboBox>
 
-            <Label Grid.Row="6" Content="Still image length (s)" />
-            <TextBox Grid.Row="6" Grid.Column="1" x:Name="ImageSecondsBox" Width="60" HorizontalAlignment="Left" />
+            <Label Grid.Row="6" Content="Default content length" ToolTip="Duration in seconds for still images and empty clips" />
+            <TextBox Grid.Row="6" Grid.Column="1" x:Name="ImageSecondsBox" Width="60" HorizontalAlignment="Left" ToolTip="Duration in seconds for still images and empty clips" />
         </Grid>
         <TextBlock x:Name="ErrorText" Foreground="Firebrick" Margin="0,8,0,0" TextWrapping="Wrap" MaxWidth="420" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">

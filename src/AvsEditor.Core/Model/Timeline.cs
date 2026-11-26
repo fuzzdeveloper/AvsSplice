@@ -45,11 +45,17 @@ public sealed class Timeline
     }
 }
 
-/// <summary>A range of one media item placed on the main track.</summary>
+/// <summary>A range of media, or a generated solid-colour clip, placed on the main track.</summary>
 public sealed class Segment
 {
     public string Id { get; set; } = "";
     public string MediaId { get; set; } = "";
+
+    /// <summary>Solid RGB colour (0xRRGGBB) for an empty clip; null means external media.</summary>
+    public int? EmptyColor { get; set; }
+
+    [JsonIgnore]
+    public bool IsEmpty => EmptyColor.HasValue;
 
     /// <summary>First frame used, counted in project frames of the normalized source.</summary>
     public int In { get; set; }

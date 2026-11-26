@@ -437,9 +437,10 @@ public sealed class TimelineView : FrameworkElement
             if (rect.Width > 24)
             {
                 dc.PushClip(new RectangleGeometry(new Rect(rect.X + 3, rect.Y, rect.Width - 6, rect.Height)));
-                string name = seg.Label is { Length: > 0 } l ? l : media?.FileName ?? "(missing media)";
+                string name = seg.Label is { Length: > 0 } l ? l : seg.IsEmpty ? "Empty clip" : media?.FileName ?? "(missing media)";
                 dc.DrawText(Text(name, 12, dpi, Brushes.White, bold: true), new Point(rect.X + 5, rect.Y + 4));
-                dc.DrawText(Text($"{seg.In}–{seg.Out}  ({FormatDuration(seg.Length)})", 11, dpi, TextBrush), new Point(rect.X + 5, rect.Y + 22));
+                string range = seg.IsEmpty ? $"#{seg.EmptyColor:X6}  ({FormatDuration(seg.Length)})" : $"{seg.In}–{seg.Out}  ({FormatDuration(seg.Length)})";
+                dc.DrawText(Text(range, 11, dpi, TextBrush), new Point(rect.X + 5, rect.Y + 22));
                 var extra = new List<string>();
                 if (seg.Fit is { } fit) extra.Add(fit.ToString().ToLowerInvariant());
                 if (seg.HasSpeed) extra.Add(FormatNum(seg.Speed) + "×");

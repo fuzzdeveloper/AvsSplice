@@ -35,7 +35,7 @@ public partial class MainWindow
     {
         TextBox[] boxes =
         [
-            SegIn, SegOut, SegSpeed, SegLoops, SegCropLeft, SegCropTop, SegCropRight, SegCropBottom,
+            SegIn, SegOut, SegLength, SegEmptyColor, SegSpeed, SegLoops, SegCropLeft, SegCropTop, SegCropRight, SegCropBottom,
             SegLabel, SegVolume, TransFrames, TransColor, FadeInBox, FadeOutBox, FadeColorBox,
             OverlayStart, OverlayLength, OverlayIn, OverlayOpacity, OverlayX, OverlayY, OverlayWidth, OverlayHeight,
             OverlayColor, OverlayStrength, OverlayLabel, OverlayKeyColor, OverlayKeyTolerance, OverlayFadeIn, OverlayFadeOut,
@@ -94,14 +94,24 @@ public partial class MainWindow
         var media = _project.FindMedia(seg.MediaId);
         int idx = Timeline.SelectedIndex;
         SegmentGroup.Header = $"Segment {idx + 1} of {_project.Timeline.Main.Count}";
-        SegMedia.Text = media?.FileName ?? "(missing)";
+        SegMedia.Text = seg.IsEmpty ? "Empty clip" : media?.FileName ?? "(missing)";
+        // Empty clips have no external source, scaling, crop or audio controls.
+        foreach (UIElement field in SegmentFields.Children)
+        {
+            int row = Grid.GetRow(field);
+            if (row is 4 or 5 or 7 or 8 or 9 || (row == 10 && Grid.GetColumn(field) >= 2))
+                field.Visibility = seg.IsEmpty ? Visibility.Collapsed : Visibility.Visible;
+        }
+        SegEmptyColorLabel.Visibility = SegEmptyColor.Visibility = seg.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
+        SetBox(SegEmptyColor, Hex(seg.EmptyColor ?? 0));
+        SegLength.IsReadOnly = !seg.IsEmpty;
         SegMedia.ToolTip = media?.Path;
         SetBox(SegIn, Int(seg.In));
         SetBox(SegOut, Int(seg.Out));
         int start = _project.Timeline.LayoutMain().Starts[idx];
         SetBox(SegStart, Int(start));
         SetBox(SegLength, Int(seg.Length));
-        SegLength.ToolTip = $"Calculated from {seg.SourceLength} source frames, speed and loop count";
+        SegLength.ToolTip = seg.IsEmpty ? "Empty clip length in project frames" : $"Calculated from {seg.SourceLength} source frames, speed and loop count";
         SegProjectRange.Text = ProjectRange(start, seg.Length);
         SetBox(SegSpeed, Num(seg.Speed));
         SetBox(SegLoops, Int(seg.Loops));
@@ -329,6 +339,12 @@ public partial class MainWindow
         switch (box.Name)
         {
             // Segment
+            case nameof(SegLength) when seg is { IsEmpty: true } && Int(out int v) && v > 0 && v != seg.Length:
+                Apply("Change empty clip length", () => Edits.SetEmptyClipLength(seg, v));
+                break;
+            case nameof(SegEmptyColor) when seg is { IsEmpty: true } && Color(out int c) && c != seg.EmptyColor:
+                Apply("Change empty clip colour", () => seg.EmptyColor = c);
+                break;
             case nameof(SegIn) when seg != null && Int(out int v) && v != seg.In:
                 Apply("Change in point", () => seg.In = Math.Min(v, seg.Out));
                 break;

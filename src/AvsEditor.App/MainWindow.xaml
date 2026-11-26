@@ -82,6 +82,7 @@
                 <MenuItem x:Name="UndoItem" Header="_Undo" InputGestureText="Ctrl+Z" Command="Undo" />
                 <MenuItem x:Name="RedoItem" Header="_Redo" InputGestureText="Ctrl+Y" Command="Redo" />
                 <Separator />
+                <MenuItem Header="Add _empty clip" InputGestureText="E" Click="OnAddEmptyClip" />
                 <MenuItem Header="Add _text at playhead" InputGestureText="T" Click="OnAddText" />
                 <MenuItem Header="Add _overlay from selected media" Click="OnAddOverlay" />
                 <MenuItem Header="Add _box at playhead" InputGestureText="B" Click="OnAddBox" />
@@ -221,7 +222,7 @@
                 <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto" Margin="4">
                     <StackPanel>
                         <GroupBox x:Name="SegmentGroup" Header="Segment" Padding="6" Margin="0,0,0,8">
-                            <Grid>
+                            <Grid x:Name="SegmentFields">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
@@ -243,6 +244,8 @@
                                 <TextBlock Grid.Row="5" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Out" />
                                 <TextBox Grid.Row="5" Grid.Column="3" x:Name="SegOut" Style="{StaticResource InspectorBox}" ToolTip="Last source frame, inclusive (in project-rate frames)" />
                                 <TextBlock Grid.Row="6" Grid.ColumnSpan="4" Text="Properties" FontWeight="SemiBold" Margin="0,8,0,2" />
+                                <TextBlock Grid.Row="7" x:Name="SegEmptyColorLabel" Style="{StaticResource InspectorLabel}" Text="Colour" Visibility="Collapsed" />
+                                <TextBox Grid.Row="7" Grid.Column="1" x:Name="SegEmptyColor" Style="{StaticResource InspectorBox}" Visibility="Collapsed" ToolTip="Empty clip fill colour, hex (000000 = black, FFFFFF = white)" />
                                 <TextBlock Grid.Row="7" Style="{StaticResource InspectorLabel}" Text="Speed" />
                                 <TextBox Grid.Row="7" Grid.Column="1" x:Name="SegSpeed" Style="{StaticResource InspectorBox}"
                                          ToolTip="1 = normal, 2 = twice as fast, 0.5 = half speed (frames are dropped or repeated; the audio pitch changes – set the volume to 0 to mute it)" />
@@ -472,9 +475,10 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Orientation="Horizontal">
-                        <Button Style="{StaticResource BarButton}" x:Name="AddButton" Content="Add ▾" Click="OnAddButtonClick" ToolTip="Add text, a box, a blur box, or the selected media as an overlay or audio, at the playhead">
+                        <Button Style="{StaticResource BarButton}" x:Name="AddButton" Content="Add ▾" Click="OnAddButtonClick" ToolTip="Add an empty clip, text, a box, a blur box, or the selected media as an overlay or audio">
                             <Button.ContextMenu>
                                 <ContextMenu x:Name="AddMenu" Opened="OnAddMenuOpened">
+                                    <MenuItem Header="_Empty clip" InputGestureText="E" Click="OnAddEmptyClip" />
                                     <MenuItem Header="_Text" InputGestureText="T" Click="OnAddText" />
                                     <MenuItem Header="_Box (colour plate)" InputGestureText="B" Click="OnAddBox" />
                                     <MenuItem Header="B_lur box" InputGestureText="U" Click="OnAddBlur" />

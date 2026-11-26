@@ -657,6 +657,21 @@ public partial class MainWindow
         SetStatus($"Added the audio of {m.FileName} on audio lane {clip.Lane + 1} at {Timecode.Format(_project.Settings.Fps.SecondsFor(clip.Start))}.");
     }
 
+    private void AddEmptyClip()
+    {
+        int index = Timeline.SelectedIndex >= 0 ? Timeline.SelectedIndex + 1 : -1;
+        Checkpoint("Add empty clip");
+        var seg = Edits.AddEmptyClip(_project, index: index);
+        Timeline.SelectedIndex = _project.Timeline.Main.IndexOf(seg);
+        int start = _project.Timeline.LayoutMain().Starts[Timeline.SelectedIndex];
+        _modeFrames[PreviewMode.Timeline] = start;
+        ShowTimeline();
+        ProjectChanged();
+        SetStatus($"Added an empty clip ({seg.Length} frames). Change its length and colour in the inspector.");
+    }
+
+    private void OnAddEmptyClip(object sender, RoutedEventArgs e) => AddEmptyClip();
+
     /// <summary>Adds a range of media after the selected segment (or at <paramref name="index"/>, or the end).</summary>
     private void AddToTimeline(MediaItem m, int @in, int? @out, int index = -1)
     {

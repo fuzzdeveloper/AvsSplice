@@ -222,6 +222,7 @@ public partial class MainWindow : Window
             switch (e.Key)
             {
                 case Key.S when _mode == PreviewMode.Timeline: Split(); e.Handled = true; return;
+                case Key.E: AddEmptyClip(); e.Handled = true; return;
                 case Key.T: AddText(); e.Handled = true; return;
                 case Key.B: AddBox(); e.Handled = true; return;
                 case Key.U: AddBlur(); e.Handled = true; return;
@@ -326,6 +327,7 @@ public partial class MainWindow : Window
         "F3\t\tScript\n" +
         "F4\t\tSource preview\n" +
         "F5\t\tReload preview\n" +
+        "E\t\tAdd an empty clip after the selected video segment (or at the end)\n" +
         "T\t\tAdd text at the playhead\n" +
         "B\t\tAdd a colour box at the playhead\n" +
         "U\t\tAdd a blur box at the playhead\n" +

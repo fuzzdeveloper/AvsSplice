@@ -85,7 +85,7 @@ public partial class ProjectSettingsDialog : Window
         }
         if (!double.TryParse(ImageSecondsBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double imgSec) || imgSec <= 0)
         {
-            ErrorText.Text = "Enter a still image length in seconds.";
+            ErrorText.Text = "Enter a default content length in seconds.";
             return;
         }
 

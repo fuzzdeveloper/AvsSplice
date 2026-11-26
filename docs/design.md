@@ -22,8 +22,8 @@ the user. Next: M4 (custom code), to be planned.
 | M3c-b Speed/loop/crop/blur UI, "Add ▾" menu | ✅ done, tested by user | `9c5e3fe` … `02e033a` |
 | M4 custom code, M5 polish | planned | |
 
-121 tests pass (removed `DetectsFdkEncoderSupport`, which assumed the local deps
-ffmpeg had FDK support), clean build, 0 warnings. Export now offers native ffmpeg AAC,
+133 tests pass, clean build, 0 warnings. Removed `DetectsFdkEncoderSupport`, which
+assumed the local deps ffmpeg had FDK support; added 12 empty-clip cases. Export now offers native ffmpeg AAC,
 FDK AAC (`libfdk_aac` VBR, only when the selected ffmpeg lists it) and qaac in
 that UI order; default preference is qaac → FDK → native. A follow-up fixed missing dialogue in
 `vids/pe.mkv`: its English AAC is 5.1, and the previous stereo normalization took
@@ -354,6 +354,27 @@ Done in M3c-b (UI): see below.
   startup/title bar, File menu, text inspector, alignment dropdown, Bold toggle,
   Script tab, Add menu including disabled entries, and unchanged light Project settings
   dialog. User to review appearance, hover and mouse interactions; no drag automation.
+
+### Empty clips on the video lane (implemented)
+
+- **Empty clip** is first in the timeline Add menu and above other Add operations
+  in Edit; shortcut **E**. It inserts after the selected main-track segment, or at
+  the end if none is selected, and selects the new clip in Preview.
+- Defaults to black and the project's default content duration (150 frames by default).
+  Project settings labels this **Default content length**; the value remains in seconds,
+  clarified by tooltips, and applies to still images and empty clips.
+  Inspector Length is editable for empty clips, with a hex Colour field and Label;
+  source range, speed/loop, crop/scaling and audio controls are hidden. Start remains
+  calculated from preceding segments/transitions. Trimming, splitting, reordering,
+  transitions, undo/redo, persistence and FPS rescaling use the existing segment path.
+- Generated `BlankClip` uses project size, pixel type, rational FPS and silent float
+  audio matching the project, with no source-media/plugin dependency. Text and overlays
+  remain above it. `Segment.EmptyColor` (null for regular media) distinguishes it;
+  empty clips do not create media-bin entries.
+- 12 new model/generator/runtime cases cover insertion, length, colour, split/move,
+  FPS, JSON/backward defaults, undo, all four pixel formats, rational FPS, silence,
+  transitions, joining imported video/audio, and timed text. All 133 tests pass;
+  solution build has 0 warnings/errors. User to check appearance and drags.
 
 ### Timeline bar alignment (implemented)
 

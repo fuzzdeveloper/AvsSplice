@@ -69,14 +69,17 @@ public sealed class ScriptGenerator
         foreach (var seg in main)
         {
             var media = _project.FindMedia(seg.MediaId);
-            if (media == null) { _errors.Add($"Segment {seg.Id} refers to missing media '{seg.MediaId}'."); continue; }
-            if (media.Kind == MediaKind.Audio) { _errors.Add($"{media.FileName} is audio-only and can't be on the main track."); continue; }
-            if (seg.In < 0 || seg.Out < seg.In) { _errors.Add($"Segment {seg.Id} ({media.FileName}) has an invalid range {seg.In}..{seg.Out}."); continue; }
-            if (!(seg.Speed > 0) || double.IsInfinity(seg.Speed)) { _errors.Add($"Segment {seg.Id} ({media.FileName}) has an invalid speed {seg.Speed}."); continue; }
-            if (seg.Loops < 1) { _errors.Add($"Segment {seg.Id} ({media.FileName}) has an invalid loop count {seg.Loops}."); continue; }
-            if (seg.Length <= 0) { _errors.Add($"Segment {seg.Id} ({media.FileName}) is too short for speed {Float(seg.Speed)} (no frames left)."); continue; }
-            if (seg.Crop is { } c && (c.Left < 0 || c.Top < 0 || c.Right < 0 || c.Bottom < 0)) { _errors.Add($"Segment {seg.Id} ({media.FileName}) has a negative crop."); continue; }
+            if (!seg.IsEmpty && media == null) { _errors.Add($"Segment {seg.Id} refers to missing media '{seg.MediaId}'."); continue; }
+            if (!seg.IsEmpty && media!.Kind == MediaKind.Audio) { _errors.Add($"{media.FileName} is audio-only and can't be on the main track."); continue; }
+            string name = seg.IsEmpty ? "Empty clip" : media!.FileName;
+            if (seg.In < 0 || seg.Out < seg.In) { _errors.Add($"Segment {seg.Id} ({name}) has an invalid range {seg.In}..{seg.Out}."); continue; }
+            if (!(seg.Speed > 0) || double.IsInfinity(seg.Speed)) { _errors.Add($"Segment {seg.Id} ({name}) has an invalid speed {seg.Speed}."); continue; }
+            if (seg.Loops < 1) { _errors.Add($"Segment {seg.Id} ({name}) has an invalid loop count {seg.Loops}."); continue; }
+            if (seg.Length <= 0) { _errors.Add($"Segment {seg.Id} ({name}) is too short for speed {Float(seg.Speed)} (no frames left)."); continue; }
+            if (seg.Crop is { } c && (c.Left < 0 || c.Top < 0 || c.Right < 0 || c.Bottom < 0)) { _errors.Add($"Segment {seg.Id} ({name}) has a negative crop."); continue; }
+            if (seg.EmptyColor is < 0 or > 0xFFFFFF) { _errors.Add($"Segment {seg.Id} has an invalid empty-clip colour."); continue; }
             validSegments.Add(seg);
+            if (seg.IsEmpty || media == null) continue;
 
             var fit = seg.Fit ?? _s.Fit;
             var crop = NormCrop(seg.Crop);
@@ -207,15 +210,18 @@ public sealed class ScriptGenerator
         for (int i = 0; i < validSegments.Count; i++)
         {
             var seg = validSegments[i];
-            var media = _project.FindMedia(seg.MediaId)!;
+            var media = seg.IsEmpty ? null : _project.FindMedia(seg.MediaId);
             var fit = seg.Fit ?? _s.Fit;
             var crop = NormCrop(seg.Crop);
-            string mv = sources.First(x => x.Media == media && x.Fit == fit && x.Crop == crop).Var;
+            string mv = seg.IsEmpty
+                ? $"BlankClip(length={(long)seg.Out + 1}, width={_s.Width}, height={_s.Height}, fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, " +
+                  $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\", color={Color(seg.EmptyColor!.Value)})"
+                : sources.First(x => x.Media == media && x.Fit == fit && x.Crop == crop).Var;
             string sv = "s" + (i + 1);
             segVars.Add(sv);
 
             string label = seg.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
-            if (media.FramesAt(_s.Fps) is int total && seg.Out >= total)
+            if (media?.FramesAt(_s.Fps) is int total && seg.Out >= total)
                 _warnings.Add($"Segment {i + 1} ({media.FileName}) ends at frame {seg.Out}, past the end of the media ({(media.IsMeasured(_s.Fps) ? "" : "~")}{total} frames).");
             // Order: trim -> speed -> loop -> volume (crop and fit happen in the source variable).
             var fx = new List<string>();
@@ -236,7 +242,7 @@ public sealed class ScriptGenerator
             }
             if (Math.Abs(seg.Volume - 1) > 1e-9) fx.Add($".Amplify({Float(Math.Max(0, seg.Volume))})");
             string extra = notes.Count > 0 ? $" ({string.Join(", ", notes)}: {seg.Length} frames)" : "";
-            Line($"{sv} = {mv}.Trim({seg.In}, length={seg.SourceLength}){string.Concat(fx)}  # seg {i + 1}{label}: {Comment(media.FileName)} [{seg.In}..{seg.Out}]{extra}");
+            Line($"{sv} = {mv}.Trim({seg.In}, length={seg.SourceLength}){string.Concat(fx)}  # seg {i + 1}{label}: {Comment(seg.IsEmpty ? "Empty clip" : media!.FileName)} [{seg.In}..{seg.Out}]{extra}");
         }
         Line();
 

@@ -68,7 +68,9 @@ AvsEditor.slnx
   - `Timeline`: `Main` segments (`MediaId`, inclusive `In`/`Out` in **project frames of
     the normalized source**, `Fit?`, `TransitionOut` Cut/Dissolve/FadeThroughColor,
     `Label`, `Volume`, `Speed`, `Loops`, `Crop` (`CropRect`, source pixels)), `Texts`, `Audio`,
-    `Overlays` (`OverlayItem`), global fade in/out + colour.
+    `Overlays` (`OverlayItem`), global fade in/out + colour. A segment's nullable
+    `EmptyColor` (RGB hex) identifies a generated empty clip; `IsEmpty` is derived.
+    It has no media-bin entry, and its In/Out store duration for existing trim/split logic.
     `LayoutMain()` gives segment start frames (dissolves overlap). Segment `SourceLength` =
     Out - In + 1; `Length` = timeline frames = round-half-up(SourceLength / speed) × loops
     (what ChangeFPS produces); `SourceOffsetAt(k)` = floor(k × speed).
@@ -89,6 +91,8 @@ AvsEditor.slnx
 - `Media/MediaProber`: runs `ffprobe -print_format json`; `Parse` (public for tests),
   `GuessKind`; detects VFR, full range (`pc`/`yuvj*`), alpha, bit depth; skips attached pictures.
 - `Edits`: model operations used by the UI and tests: `HitTest`, `AddSegment`,
+  `AddEmptyClip` (black, default still-image duration; insertion index or append),
+  `SetEmptyClipLength` (positive frames, no media bound),
   `CanSplitAt`/`SplitAt` (not inside looped segments; sped segments split at the shown source frame), `Move`, `RemoveMedia` (also audio clips + replacement refs),
   `AddText`/`AddAudio` (first free lane; audio drops search from the dropped lane),
   `AddOverlay`/`AddBox`/`AddBlur` (first free overlay lane; alpha-capable media default to the
@@ -125,7 +129,9 @@ AvsEditor.slnx
   4. overlay media (`ov_<id>` pictures, `ovm_<id>` masks): loaded at **native** size in
      their own format (images `ImageSource(pixel_type="RGB32")` / `"Y8"` for masks;
      video `FFVideoSource` + `ConvertToY()` + `ColorYUV(levels="TV->PC")` for masks);
-  5. segments `sN = mX.Trim(in, length=n)` + speed `.AssumeFPS(fps×speed, sync_audio=true)
+  5. empty segments use `BlankClip` with explicit project size, pixel type, rational
+     FPS, silent float audio and `EmptyColor` (no source loading). Regular segments
+     use `sN = mX.Trim(in, length=n)` + speed `.AssumeFPS(fps×speed, sync_audio=true)
      .ChangeFPS(fps).ResampleAudio(rate).Trim(0, length=m)` + `.Loop(n)` + `.Amplify(vol)`, joined with `Dissolve`,
      `FadeOut0/FadeIn0(color)` or `++` (empty main track → `BlankClip` base sized to
      text/audio/overlays);
@@ -214,9 +220,12 @@ AvsEditor.slnx
     `InspectorLabel` style adds a left margin when `Grid.Column=2`; overlay Opacity
     spans columns 1–3. The overlay-kind description and all item-inspector action buttons
     (Delete / Edit in source viewer) are removed. Project → Settings… is the only remaining
-    inspector push button; text Bold/Italic checkboxes remain.
+    inspector push button; text Bold/Italic checkboxes remain. Empty main-track clips
+    make `SegLength` editable and show `SegEmptyColor`, hiding source range, speed/loop,
+    crop/scaling and audio fields in `SegmentFields`. Label and transitions remain.
   - `MainWindow.Project.cs` also has: audio-only import, "Replace audio with" bin
-    submenu, `AddAudioClip`, `AddOverlay` (+`CentreOverlay`), `AddBox`, `AddBlur`, `AddText`,
+    submenu, `AddEmptyClip` (E; after selected video segment or at end; switches to
+    Preview), `AddAudioClip`, `AddOverlay` (+`CentreOverlay`), `AddBox`, `AddBlur`, `AddText`,
     the "Add ▾" timeline-bar menu (`OnAddButtonClick`/`OnAddMenuOpened`),
     delete of any selected timeline item.
   - `MainWindow.Theme.cs`: requests a dark native title bar via DwmSetWindowAttribute
@@ -287,7 +296,7 @@ AvsEditor.slnx
   (tool paths with auto-detected hints), `ExportDialog` (output, CRF slider, preset/tune, native AAC / FDK AAC / qaac with
   unavailable choices disabled, progress/ETA, log, Play / Show in folder).
 
-## Tests (`tests/AvsEditor.Tests`, 121 tests, ~5 s + build)
+## Tests (`tests/AvsEditor.Tests`, 133 tests, ~5 s + build)
 
 - `CoreTests.cs`: rationals, JSON round trip (including overlays), prober parsing,
   generator snapshots, `EditsTests` (add/split/move/rescale/lanes/undo, overlay lane
@@ -309,6 +318,10 @@ AvsEditor.slnx
   boundaries including overlong items, FPS rescaling with nonzero in points and the
   saved test-project audio range. Pure model tests, no simulated mouse dragging.
 - `M3cTests.cs`: speed length formula (matches ChangeFPS), JSON, split, rescale, generator output.
+- `EmptyClipTests.cs`: 12 cases for insertion/defaults, editable length, split/move,
+  FPS, JSON/old media defaults, undo, generation/errors; installed-runtime checks for
+  all pixel formats, rational FPS, colour/silence, concatenation/dissolve, imported
+  video/audio joins and timed text. No external media or FFmpeg dependency.
 - `ExportTests.cs`: plan arguments, progress parsing, real
   exports (qaac, native AAC and FDK via `deps/ffmpeg`) verified with ffprobe,
   failing-script error log.

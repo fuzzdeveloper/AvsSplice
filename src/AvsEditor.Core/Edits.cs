@@ -29,6 +29,30 @@ public static class Edits
         return seg;
     }
 
+    /// <summary>Adds a black (or coloured) generated clip, after the chosen insertion index or at the end.</summary>
+    public static Segment AddEmptyClip(Project p, int? length = null, int color = 0x000000, int index = -1)
+    {
+        var seg = new Segment
+        {
+            Id = p.NewId("s"), EmptyColor = Math.Clamp(color, 0, 0xFFFFFF),
+            Out = Math.Max(1, length ?? p.Settings.DefaultImageFrames) - 1,
+        };
+        if (index < 0 || index > p.Timeline.Main.Count) p.Timeline.Main.Add(seg);
+        else p.Timeline.Main.Insert(index, seg);
+        return seg;
+    }
+
+    /// <summary>Changes empty-clip duration; no source-media limit applies.</summary>
+    public static bool SetEmptyClipLength(Segment seg, int length)
+    {
+        if (!seg.IsEmpty || length < 1 || length == seg.Length) return false;
+        seg.In = 0;
+        seg.Out = length - 1;
+        seg.Speed = 1;
+        seg.Loops = 1;
+        return true;
+    }
+
     public static bool CanSplitAt(Project p, int frame)
     {
         int idx = HitTest(p, frame);
@@ -56,7 +80,7 @@ public static class Edits
         var b = new Segment
         {
             Id = p.NewId("s"), MediaId = a.MediaId, In = a.In + ks, Out = a.Out, Fit = a.Fit, Label = a.Label,
-            TransitionOut = a.TransitionOut, Volume = a.Volume, Speed = a.Speed, Crop = a.Crop,
+            TransitionOut = a.TransitionOut, Volume = a.Volume, Speed = a.Speed, Crop = a.Crop, EmptyColor = a.EmptyColor,
         };
         a.Out = a.In + ks - 1;
         a.TransitionOut = null;
