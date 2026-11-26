@@ -1,4 +1,4 @@
-# AvsEditor – implementation overview
+# AvsSplice – implementation overview
 
 How the code is put together today. For goals, the agreed design, milestones and
 progress, see [`design.md`](design.md). Keep both files current when changing things.
@@ -6,33 +6,35 @@ progress, see [`design.md`](design.md). Keep both files current when changing th
 ## Build, run, test
 
 - .NET 10 SDK (10.0.404), C# + WPF, Windows x64 only. No Visual Studio; use the CLI:
-  - `dotnet build AvsEditor.slnx -nologo -v q` (build the **solution**: building
-    `src/AvsEditor.App` alone writes to `bin\Debug` while the app runs from
+  - `dotnet build AvsSplice.slnx -nologo -v q` (build the **solution**: building
+    `src/AvsSplice.App` alone writes to `bin\Debug` while the app runs from
     `bin\x64\Debug`, leaving a stale DLL).
   - `dotnet test -nologo` (optionally `--filter "FullyQualifiedName~Name"`).
   - Set `DOTNET_CLI_TELEMETRY_OPTOUT=1`.
-- App: `src\AvsEditor.App\bin\x64\Debug\net10.0-windows\AvsEditor.App.exe [file.avsproj | media file]`.
+- App: `src\AvsSplice.App\bin\x64\Debug\net10.0-windows\AvsSplice.App.exe [file.avsproj | media file]`.
   A project argument opens the project; a media argument (including `.avs`) imports it.
   A running app locks its DLLs (build "errors" MSB3026). Close it first or
-  `taskkill //F //IM AvsEditor.App.exe //IM AvsEditor.Host.exe`.
+  `taskkill //F //IM AvsSplice.App.exe //IM AvsSplice.Host.exe`.
 - Runtime dependencies: AviSynth+ 3.7.4 x64 (`C:\Windows\System32\AviSynth.dll`,
   C API interface 11), FFMS2 (`C:\Users\Fuzz\bin\ffms\x64\ffms2.dll`), ffprobe/ffmpeg,
   optional qaac (all in `C:\Users\Fuzz\bin`). Tool paths: File → Options, else app dir, else PATH.
-- Errors are logged to `%APPDATA%\AvsEditor\error.log`; settings in `%APPDATA%\AvsEditor\settings.json`.
+- Errors are logged to `%APPDATA%\AvsSplice\error.log`; settings in `%APPDATA%\AvsSplice\settings.json`.
+  `AppSettings.Load` only reads `%APPDATA%\AvsSplice\settings.json` (no migration from the
+  pre-rename `%APPDATA%\AvsEditor` folder; the app was never released).
 
 ## Projects
 
 ```
-AvsEditor.slnx
-├─ src/AvsEditor.Avs          P/Invoke wrapper of the AviSynth C API (no UI)
-├─ src/AvsEditor.FrameServer  pipe + shared-memory protocol and client
-├─ src/AvsEditor.Host         console exe: evaluates scripts out of process
-├─ src/AvsEditor.Core         model, JSON file, probing, edits/undo, script generator, export
-├─ src/AvsEditor.App          WPF UI (references Core, FrameServer, Host, and Avs for text bounds)
-└─ tests/AvsEditor.Tests      xUnit: unit + runtime tests (AviSynth, FFMS2, ffmpeg)
+AvsSplice.slnx
+├─ src/AvsSplice.Avs          P/Invoke wrapper of the AviSynth C API (no UI)
+├─ src/AvsSplice.FrameServer  pipe + shared-memory protocol and client
+├─ src/AvsSplice.Host         console exe: evaluates scripts out of process
+├─ src/AvsSplice.Core         model, JSON file, probing, edits/undo, script generator, export
+├─ src/AvsSplice.App          WPF UI (references Core, FrameServer, Host, and Avs for text bounds)
+└─ tests/AvsSplice.Tests      xUnit: unit + runtime tests (AviSynth, FFMS2, ffmpeg)
 ```
 
-### AvsEditor.Avs – AviSynth C API
+### AvsSplice.Avs – AviSynth C API
 
 - `Native/AvsNative.cs`: `LoadLibrary("AviSynth.dll")` + function pointers for the
   C API (`avs_create_script_environment`, `avs_invoke`, `avs_get_frame`, `avs_get_audio`, …).
@@ -42,9 +44,9 @@ AvsEditor.slnx
 - `Clip`: `Info` (video/audio format), `CopyFrameBgra(n, dest, stride)` for RGB32
   frames, `GetAudio(start, count, bytes)`.
 
-### AvsEditor.FrameServer + AvsEditor.Host – out-of-process preview
+### AvsSplice.FrameServer + AvsSplice.Host – out-of-process preview
 
-- The app starts `AvsEditor.Host.exe --pipe NAME`; a plugin crash kills only the host.
+- The app starts `AvsSplice.Host.exe --pipe NAME`; a plugin crash kills only the host.
 - `Protocol.cs`: length-prefixed messages over a named pipe; commands `Hello`, `Open`
   (path + preview matrix → `ScriptInfo`), `GetFrame`, `GetAudio`, `Close`, `Shutdown`.
   Frame (BGRA) and audio (float32 interleaved) data travel via a shared-memory section.
@@ -54,7 +56,7 @@ AvsEditor.slnx
   (script error, host OK) vs `HostCrashedException` (restart host). `Abort()` kills a
   host stuck in a long open (e.g. FFMS2 indexing).
 
-### AvsEditor.Core
+### AvsSplice.Core
 
 - `Model/`
   - `Project`: `Version` (=1), `Settings`, `Media[]`, `Timeline`, `NewId(prefix)`.
@@ -120,7 +122,7 @@ AvsEditor.slnx
      replaces the source's audio; silence (`BlankClip`) when there is none;
   3. audio-track media: `mN_a = FFAudioSource(...)` or the imported clip's own audio,
      normalized the same way (also used for main-track script audio and replacements).
-     For six channels into stereo, `AvsEditorDownmix51` checks the decoded speaker
+     For six channels into stereo, `AvsSpliceDownmix51` checks the decoded speaker
      mask (`0x3F` back or `0x60F` side). The centre and respective surround each
      contribute at −3 dB relative to their front, with fixed headroom and no LFE.
      Unknown/other masks keep the first two channels as before; no speaker order is
@@ -157,15 +159,15 @@ AvsEditor.slnx
   so an updated ffmpeg.exe is re-checked), so Export can offer FDK only when the
   selected ffmpeg build includes `libfdk_aac`.
 
-### AvsEditor.App (WPF)
+### AvsSplice.App (WPF)
 
 - `App.xaml.cs`: error logging, `DispatcherUnhandledException` → message box.
-- `Assets/Icons/AvsEditor.ico`: embedded as the executable icon via `ApplicationIcon`
+- `Assets/Icons/AvsSplice.ico`: embedded as the executable icon via `ApplicationIcon`
   and as a WPF resource for `MainWindow.Icon`. It includes 16–256 px frames; the 16,
-  20 and 24 px frames use `AvsEditor-small.svg`. `AvsProject.ico` is an optional
+  20 and 24 px frames use `AvsSplice-small.svg`. `AvsSpliceProject.ico` is an optional
   `.avsproj` icon for future packaging/association, not registered by the app.
   To regenerate the checked-in ICOs from their SVGs, install `resvg-py==0.5.0` and
-  run `python src/AvsEditor.App/Assets/Icons/build_icons.py`. No Python dependency
+  run `python src/AvsSplice.App/Assets/Icons/build_icons.py`. No Python dependency
   is required to build or run the app.
 - `AppSettings` (JSON in %APPDATA%): tool paths, last export settings, optional
   `bool? SimpleMode` (null/missing triggers the first-run mode choice), misc. `Tools`
@@ -190,7 +192,7 @@ AvsEditor.slnx
   media-bin status colours; Script tab secondary/warning text uses the shared palette.
 - `MainWindow` is split into partial files:
   - `MainWindow.xaml(.cs)`: layout (menus; media bin left; centre tabs **Preview / Script / Source**;
-    inspector right; timeline bottom), timeline regeneration to `%TEMP%\AvsEditor\<pid>\timeline.avs`
+    inspector right; timeline bottom), timeline regeneration to `%TEMP%\AvsSplice\<pid>\timeline.avs`
     with a 250 ms debounce, keyboard shortcuts. Preview always shows the timeline; Source
     appears when an available media file is selected in the bin (double-clicking a
     segment selects its media and opens Source for in/out editing). The two tabs share one
@@ -300,7 +302,7 @@ AvsEditor.slnx
   video, overlays, text, audio. Selection `TimelineSel(Kind, Index)`; `HitItem` → item +
   edge; drags: scrub, main-track right-edge trim (sped segments: source frames = timeline frames × speed;
   looped segments: right edge changes `Loops` in whole plays), segment reorder (insert marker), overlay/text/audio
-  move (frame + lane). Drop from media bin (`"AvsEditor.MediaId"`): main track →
+  move (frame + lane). Drop from media bin (`"AvsSplice.MediaId"`): main track →
   `MediaDropped(id, index)`, overlay lane → `OverlayDropped(id, lane, frame)`, audio lane
   → `AudioDropped(id, lane, frame)`. Ctrl+wheel zoom. No auto-fit mode: `FitAll` runs on
   "Zoom to fit" and project open (deferred via `_fitPending` until the control has a width);
@@ -349,7 +351,7 @@ AvsEditor.slnx
   collapses tune/audio rows and uses no tune/native AAC, without probing optional
   encoders or replacing saved Advanced tune/audio preferences.
 
-## Tests (`tests/AvsEditor.Tests`, 166 tests, ~8 s + build)
+## Tests (`tests/AvsSplice.Tests`, 166 tests, ~8 s + build)
 
 - `CoreTests.cs`: rationals, JSON round trip (including overlays), prober parsing,
   generator snapshots, `EditsTests` (add/split/move/rescale/lanes/undo, overlay lane

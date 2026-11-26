@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\Icons\AvsSplice.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="$(ApplicationIcon)" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AvsSplice.FrameServer\AvsSplice.FrameServer.csproj" />
+    <!-- Text bounds are measured with a one-frame core-AviSynth Subtitle script. -->
+    <ProjectReference Include="..\AvsSplice.Avs\AvsSplice.Avs.csproj" />
+    <!-- The host runs out-of-process; reference it so its exe is copied alongside the app. -->
+    <ProjectReference Include="..\AvsSplice.Host\AvsSplice.Host.csproj" />
+    <ProjectReference Include="..\AvsSplice.Core\AvsSplice.Core.csproj" />
+  </ItemGroup>
+</Project>

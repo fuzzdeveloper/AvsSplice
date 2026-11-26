@@ -1,0 +1,1032 @@
+using System.Text;
+using AvsSplice.Core.Model;
+using static AvsSplice.Core.Generation.AvsSyntax;
+
+namespace AvsSplice.Core.Generation;
+
+public sealed class GeneratorOptions
+{
+    /// <summary>Full path to ffms2.dll (emitted as LoadPlugin for sources decoded by FFMS2).</summary>
+    public string? Ffms2Path { get; set; }
+    /// <summary>Path of the project, for the header comment.</summary>
+    public string? ProjectPath { get; set; }
+}
+
+public sealed class GeneratedScript
+{
+    public string Text { get; init; } = "";
+    /// <summary>Problems that make the script unusable (it still renders a placeholder).</summary>
+    public IReadOnlyList<string> Errors { get; init; } = [];
+    /// <summary>Things that work but may not be what the user wants.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+    /// <summary>Total length of the timeline in frames.</summary>
+    public int FrameCount { get; init; }
+}
+
+/// <summary>
+/// Turns a <see cref="Project"/> into a readable AviSynth script.
+/// Main-track media are normalized to the project format (size, fps, pixel type,
+/// audio rate/channels; silence added if missing) so that ++ and Dissolve are safe.
+/// </summary>
+public sealed class ScriptGenerator
+{
+    private readonly Project _project;
+    private readonly ProjectSettings _s;
+    private readonly GeneratorOptions _options;
+    private readonly List<string> _errors = [];
+    private readonly List<string> _warnings = [];
+    private readonly StringBuilder _sb = new();
+    private bool _emittedDownmix51;
+
+    private ScriptGenerator(Project project, GeneratorOptions options)
+    {
+        _project = project;
+        _s = project.Settings;
+        _options = options;
+    }
+
+    public static GeneratedScript Generate(Project project, GeneratorOptions? options = null) =>
+        new ScriptGenerator(project, options ?? new()).GenerateTimeline();
+
+    /// <summary>
+    /// Full-length source preview: normalized video for picking in/out points, or audio over
+    /// a blank picture for the player transport.
+    /// </summary>
+    public static GeneratedScript GenerateMediaPreview(Project project, MediaItem media, FitMode? fit = null, GeneratorOptions? options = null) =>
+        new ScriptGenerator(project, options ?? new()).GenerateSingleMedia(media, fit);
+
+    // ---- Timeline --------------------------------------------------------------------
+
+    private GeneratedScript GenerateTimeline()
+    {
+        var main = _project.Timeline.Main;
+        Header();
+
+        // Each (media, fit) pair is loaded once and shared by all segments that use it.
+        var sources = new List<(string Var, MediaItem Media, FitMode Fit, CropRect? Crop, int Frames)>();
+        var segVars = new List<string>();
+        var validSegments = new List<Segment>();
+        foreach (var seg in main)
+        {
+            var media = _project.FindMedia(seg.MediaId);
+            if (!seg.IsEmpty && media == null) { _errors.Add($"Segment {seg.Id} refers to missing media '{seg.MediaId}'."); continue; }
+            if (!seg.IsEmpty && media!.Kind == MediaKind.Audio) { _errors.Add($"{media.FileName} is audio-only and can't be on the main track."); continue; }
+            string name = seg.IsEmpty ? "Empty clip" : media!.FileName;
+            if (seg.In < 0 || seg.Out < seg.In) { _errors.Add($"Segment {seg.Id} ({name}) has an invalid range {seg.In}..{seg.Out}."); continue; }
+            if (!(seg.Speed > 0) || double.IsInfinity(seg.Speed)) { _errors.Add($"Segment {seg.Id} ({name}) has an invalid speed {seg.Speed}."); continue; }
+            if (seg.Loops < 1) { _errors.Add($"Segment {seg.Id} ({name}) has an invalid loop count {seg.Loops}."); continue; }
+            if (seg.Length <= 0) { _errors.Add($"Segment {seg.Id} ({name}) is too short for speed {Float(seg.Speed)} (no frames left)."); continue; }
+            if (seg.Crop is { } c && (c.Left < 0 || c.Top < 0 || c.Right < 0 || c.Bottom < 0)) { _errors.Add($"Segment {seg.Id} ({name}) has a negative crop."); continue; }
+            if (seg.EmptyColor is < 0 or > 0xFFFFFF) { _errors.Add($"Segment {seg.Id} has an invalid empty-clip colour."); continue; }
+            validSegments.Add(seg);
+            if (seg.IsEmpty || media == null) continue;
+
+            var fit = seg.Fit ?? _s.Fit;
+            var crop = NormCrop(seg.Crop);
+            int idx = sources.FindIndex(x => x.Media == media && x.Fit == fit && x.Crop == crop);
+            if (idx < 0)
+            {
+                string v = SafeId(media.Id);
+                if (sources.Any(x => x.Media == media && x.Fit != fit)) v += "_" + fit.ToString().ToLowerInvariant();
+                if (crop != null) v += "_crop";
+                string unique = v;
+                for (int k = 2; sources.Any(x => x.Var == unique); k++) unique = v + k;
+                sources.Add((unique, media, fit, crop, seg.Out + 1));
+            }
+            else if (sources[idx].Frames < seg.Out + 1)
+            {
+                sources[idx] = sources[idx] with { Frames = seg.Out + 1 };
+            }
+        }
+
+        // Audio-track media, loaded once each.
+        var tl = _project.Timeline;
+        var audioClips = new List<(AudioClip Clip, MediaItem Media)>();
+        foreach (var a in tl.Audio)
+        {
+            var media = _project.FindMedia(a.MediaId);
+            if (media == null) { _errors.Add($"Audio clip {a.Id} refers to missing media '{a.MediaId}'."); continue; }
+            if (!media.CanProvideAudio) { _errors.Add($"{media.FileName} has no audio."); continue; }
+            if (a.In < 0 || a.Out < a.In || a.Start < 0) { _errors.Add($"Audio clip {a.Id} ({media.FileName}) has an invalid range."); continue; }
+            audioClips.Add((a, media));
+        }
+        var audioMedia = audioClips.Select(x => x.Media).Distinct().ToList();
+        var texts = tl.Texts.Where(t => t.Length > 0 && t.Start >= 0 && t.Text.Length > 0).ToList();
+
+        // Overlay pictures and masks: loaded at their native size in their own format (never fitted
+        // to the project), because Overlay does the placing and scaling itself.
+        var overlayItems = new List<(OverlayItem Item, MediaItem? Media, MediaItem? MaskMedia)>();
+        foreach (var o in tl.Overlays)
+        {
+            if (o.Length <= 0) { _errors.Add($"Overlay {OverlayLabel(o)} has no length."); continue; }
+            if (o.Start < 0) { _errors.Add($"Overlay {OverlayLabel(o)} starts before the start of the timeline."); continue; }
+            MediaItem? media = null, maskMedia = null;
+            if (o.Kind == OverlayKind.Media)
+            {
+                media = _project.FindMedia(o.MediaId);
+                if (media == null) { _errors.Add($"Overlay {OverlayLabel(o)} refers to missing media '{o.MediaId}'."); continue; }
+                if (media.Kind == MediaKind.Audio) { _errors.Add($"{media.FileName} is audio-only and can't be used as an overlay."); continue; }
+            }
+            else if (o.Width is not > 0 || o.Height is not > 0)
+            {
+                _errors.Add($"Overlay {OverlayLabel(o)} ({o.Kind.ToString().ToLowerInvariant()}) needs a positive width and height.");
+                continue;
+            }
+            if (o.Mask == OverlayMask.MaskClip && o.Kind != OverlayKind.Blur)
+            {
+                maskMedia = _project.FindMedia(o.MaskMediaId ?? "");
+                if (maskMedia == null) { _errors.Add($"Overlay {OverlayLabel(o)} has no mask media (or it is missing)."); continue; }
+                if (maskMedia.Kind == MediaKind.Audio) { _errors.Add($"{maskMedia.FileName} is audio-only and can't supply a mask."); continue; }
+            }
+            overlayItems.Add((o, media, maskMedia));
+        }
+
+        var overlaySources = new List<(string Var, MediaItem Media, bool AsMask, int Frames)>();
+        void NeedOverlaySource(MediaItem m, bool asMask, int frames)
+        {
+            int idx = overlaySources.FindIndex(x => x.Media == m && x.AsMask == asMask);
+            if (idx < 0) overlaySources.Add(((asMask ? "ovm_" : "ov_") + SafeId(m.Id), m, asMask, frames));
+            else if (overlaySources[idx].Frames < frames) overlaySources[idx] = overlaySources[idx] with { Frames = frames };
+        }
+        foreach (var (o, media, maskMedia) in overlayItems)
+        {
+            if (media != null) NeedOverlaySource(media, false, OverlayIn(o, media) + o.Length);
+            if (maskMedia != null) NeedOverlaySource(maskMedia, true, OverlayIn(o, maskMedia) + o.Length);
+        }
+
+        var allMedia = sources.Select(x => x.Media).Concat(audioMedia).Concat(overlaySources.Select(x => x.Media))
+            .Concat(sources.Select(x => AudioReplacement(x.Media)).OfType<MediaItem>());
+        EmitSourcePreamble(allMedia);
+
+        if (sources.Count > 0)
+        {
+            Line("# ---- media (normalized to project format) ----");
+            foreach (var src in sources)
+            {
+                EmitMedia(src.Var, src.Media, src.Fit, src.Frames, src.Crop);
+                Line();
+            }
+        }
+        if (audioMedia.Count > 0)
+        {
+            Line("# ---- audio-track media ----");
+            foreach (var m in audioMedia)
+            {
+                Line($"# {AudioVar(m)}: {Comment(m.FileName)}{(m.Info != null ? $" ({Comment(m.Info.ToString())})" : "")}");
+                EmitAudioLoad(AudioVar(m), m);
+            }
+            Line();
+        }
+        if (overlaySources.Count > 0)
+        {
+            Line("# ---- overlay media (native size, not fitted to the project) ----");
+            foreach (var src in overlaySources)
+            {
+                EmitOverlaySource(src.Var, src.Media, src.AsMask, src.Frames);
+                Line();
+            }
+        }
+
+        int length;
+        if (validSegments.Count == 0)
+        {
+            // Nothing on the main track: text/audio/overlays alone go over a blank clip.
+            int end = texts.Select(t => t.End + 1).Concat(audioClips.Select(x => x.Clip.End + 1))
+                .Concat(overlayItems.Select(x => x.Item.End + 1)).DefaultIfEmpty(0).Max();
+            if (end == 0)
+            {
+                EmitEmpty();
+                return Result(0);
+            }
+            Line("# ---- main track (empty) ----");
+            Line($"BlankClip(length={end}, width={_s.Width}, height={_s.Height}, fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, " +
+                 $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\", color={Color(_s.BorderColor)})");
+            length = end;
+            EmitOverlays(length, audioClips, texts, overlayItems);
+            return Result(length);
+        }
+
+        Line("# ---- main track ----");
+        for (int i = 0; i < validSegments.Count; i++)
+        {
+            var seg = validSegments[i];
+            var media = seg.IsEmpty ? null : _project.FindMedia(seg.MediaId);
+            var fit = seg.Fit ?? _s.Fit;
+            var crop = NormCrop(seg.Crop);
+            string mv = seg.IsEmpty
+                ? $"BlankClip(length={(long)seg.Out + 1}, width={_s.Width}, height={_s.Height}, fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, " +
+                  $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\", color={Color(seg.EmptyColor!.Value)})"
+                : sources.First(x => x.Media == media && x.Fit == fit && x.Crop == crop).Var;
+            string sv = "s" + (i + 1);
+            segVars.Add(sv);
+
+            string label = seg.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
+            if (media?.FramesAt(_s.Fps) is int total && seg.Out >= total)
+                _warnings.Add($"Segment {i + 1} ({media.FileName}) ends at frame {seg.Out}, past the end of the media ({(media.IsMeasured(_s.Fps) ? "" : "~")}{total} frames).");
+            // Order: trim -> speed -> loop -> volume (crop and fit happen in the source variable).
+            var fx = new List<string>();
+            var notes = new List<string>();
+            if (seg.HasSpeed)
+            {
+                var (sn, sd) = seg.SpeedRatio;
+                var fast = new Rational(_s.Fps.Num * sn, _s.Fps.Den * sd);
+                // ChangeFPS keeps the audio as is (slightly longer/shorter than the rounded video):
+                // Trim cuts or pads it to the video, so ++ and Loop stay in sync.
+                fx.Add($".AssumeFPS({fast.Num}, {fast.Den}, sync_audio=true).ChangeFPS({_s.Fps.Num}, {_s.Fps.Den}).ResampleAudio({_s.AudioRate}).Trim(0, length={seg.SpeedLength(seg.SourceLength)})");
+                notes.Add($"speed {Float((double)sn / sd)}x");
+            }
+            if (seg.Loops > 1)
+            {
+                fx.Add($".Loop({seg.Loops})");
+                notes.Add($"plays {seg.Loops} times");
+            }
+            if (Math.Abs(seg.Volume - 1) > 1e-9) fx.Add($".Amplify({Float(Math.Max(0, seg.Volume))})");
+            string extra = notes.Count > 0 ? $" ({string.Join(", ", notes)}: {seg.Length} frames)" : "";
+            Line($"{sv} = {mv}.Trim({seg.In}, length={seg.SourceLength}){string.Concat(fx)}  # seg {i + 1}{label}: {Comment(seg.IsEmpty ? "Empty clip" : media!.FileName)} [{seg.In}..{seg.Out}]{extra}");
+        }
+        Line();
+
+        // Join with transitions.
+        length = validSegments[0].Length;
+        Line("last = s1");
+        for (int i = 1; i < validSegments.Count; i++)
+        {
+            var prev = validSegments[i - 1];
+            var cur = validSegments[i];
+            var t = prev.TransitionOut;
+            string sv = segVars[i];
+            switch (t?.Kind ?? TransitionKind.Cut)
+            {
+                case TransitionKind.Dissolve when t!.Frames > 0:
+                {
+                    int n = t.Frames;
+                    int max = Math.Min(prev.Length, cur.Length);
+                    if (n > max)
+                    {
+                        _warnings.Add($"Dissolve between segments {i} and {i + 1} shortened from {n} to {max} frames (segments too short).");
+                        n = max;
+                    }
+                    Line($"last = Dissolve(last, {sv}, {n})");
+                    length += cur.Length - n;
+                    break;
+                }
+                case TransitionKind.FadeThroughColor when t!.Frames > 0:
+                {
+                    int nOut = Math.Min(t.Frames, prev.Length);
+                    int nIn = Math.Min(t.Frames, cur.Length);
+                    if (nOut < t.Frames || nIn < t.Frames)
+                        _warnings.Add($"Fade between segments {i} and {i + 1} shortened (segments too short).");
+                    Line($"last = last.FadeOut0({nOut}, color={Color(t.Color)}) ++ {sv}.FadeIn0({nIn}, color={Color(t.Color)})");
+                    length += cur.Length;
+                    break;
+                }
+                default:
+                    Line($"last = last ++ {sv}");
+                    length += cur.Length;
+                    break;
+            }
+        }
+
+        EmitOverlays(length, audioClips, texts, overlayItems);
+        return Result(length);
+    }
+
+    /// <summary>
+    /// Audio levels, audio clips, overlays, text, then global fades (which therefore apply to everything).
+    /// Overlays are drawn above the picture but below the text.
+    /// </summary>
+    private void EmitOverlays(int length, List<(AudioClip Clip, MediaItem Media)> audioClips, List<TextItem> texts,
+        List<(OverlayItem Item, MediaItem? Media, MediaItem? MaskMedia)> overlays)
+    {
+        EmitMainAudioLevels(length, audioClips.Select(x => x.Clip));
+        EmitAudioClips(length, audioClips);
+        EmitOverlayItems(length, overlays);
+        EmitTexts(length, texts);
+
+        var tl = _project.Timeline;
+        if (tl.FadeInFrames > 0 || tl.FadeOutFrames > 0)
+        {
+            Line();
+            Line("# ---- global fades ----");
+            if (tl.FadeInFrames > 0) Line($"FadeIn0({Math.Min(tl.FadeInFrames, length)}, color={Color(tl.FadeColor)})");
+            if (tl.FadeOutFrames > 0) Line($"FadeOut0({Math.Min(tl.FadeOutFrames, length)}, color={Color(tl.FadeColor)})");
+        }
+
+        Line();
+        Line("return last");
+    }
+
+    /// <summary>
+    /// Draws the overlay pictures over the main track. Each overlay splits the track into
+    /// "before / overlay frames / after" and splices the composited middle piece back in, so the
+    /// total length never changes. Lane order is stacking order (lane 0 first, so higher lanes
+    /// end up on top). Overlays never contribute audio.
+    /// </summary>
+    private void EmitOverlayItems(int length, List<(OverlayItem Item, MediaItem? Media, MediaItem? MaskMedia)> overlays)
+    {
+        foreach (var (o, _, _) in overlays.Where(x => x.Item.Start >= length))
+            _warnings.Add($"Overlay {OverlayLabel(o)} starts after the end of the video and is not shown.");
+        var shown = overlays.Where(x => x.Item.Start < length)
+            .OrderBy(x => x.Item.Lane).ThenBy(x => x.Item.Start).ThenBy(x => x.Item.Id).ToList();
+        if (shown.Count == 0) return;
+
+        Line();
+        Line("# ---- overlays (pictures over the main track; lane 0 first, so higher lanes are on top) ----");
+        int k = 0;
+        foreach (var (o, media, maskMedia) in shown)
+        {
+            k++;
+            int s = o.Start, e = Math.Min(o.End, length - 1), n = e - s + 1;
+            if (n < o.Length)
+                _warnings.Add($"Overlay {OverlayLabel(o)} is cut off at the end of the video ({o.Length - n} frames).");
+
+            if (o.Kind == OverlayKind.Blur)
+            {
+                EmitBlur(k, o, s, e, n, length);
+                continue;
+            }
+
+            string pic = "p" + k;
+            var (pw, ph) = EmitOverlayPicture(pic, o, media, n);
+            string? mask = EmitOverlayMask("m" + k, o, pic, maskMedia, n, pw, ph);
+
+            var args = new List<string> { pic };
+            if (o.X != 0) args.Add($"x={o.X}");
+            if (o.Y != 0) args.Add($"y={o.Y}");
+            if (mask != null) args.Add($"mask={mask}");
+            if (o.Opacity < 1) args.Add($"opacity={Float(Math.Clamp(o.Opacity, 0, 1))}");
+            if (o.Mode != OverlayMode.Blend) args.Add($"mode={Quote(o.Mode.ToString().ToLowerInvariant())}");
+            bool odd = pw % 2 != 0 || ph % 2 != 0;
+            if (odd && _s.PixelType is PixelType.YV12 or PixelType.YV16) args.Add("use444=true");
+
+            string what = o.Kind == OverlayKind.Box ? "box" : "picture";
+            string label = o.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
+            string mode = o.Mode.ToString().ToLowerInvariant();
+            Line($"# overlay {k}{label}: {what} at frames {s}..{e} ({mode}{(mask != null ? ", masked" : "")})");
+            Line($"o{k} = last.Trim({s}, length={n})");
+            Line($"o{k} = Overlay(o{k}, {string.Join(", ", args)})");
+            string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
+            string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
+            Line($"last = {before}o{k}{after}");
+        }
+    }
+
+    /// <summary>
+    /// A blur box: the region of the picture beneath it (main track and lower lanes, not text) is
+    /// scaled down to 2/strength of its size, blurred and scaled back up (as in the user's BlurBox
+    /// scripts), then overlaid in place. Opacity and fades work as for other overlays. The region
+    /// is clipped to the frame and its size made even so it works on 4:2:0 projects.
+    /// </summary>
+    private void EmitBlur(int k, OverlayItem o, int s, int e, int n, int length)
+    {
+        int W = _s.Width, H = _s.Height;
+        int x0 = Math.Max(0, o.X), y0 = Math.Max(0, o.Y);
+        int x1 = Math.Min(W, o.X + (o.Width ?? 0)), y1 = Math.Min(H, o.Y + (o.Height ?? 0));
+        // Even size (grow towards the frame edge when possible) for subsampled formats.
+        if ((x1 - x0) % 2 != 0) { if (x1 < W) x1++; else x0 = Math.Max(0, x0 - 1); }
+        if ((y1 - y0) % 2 != 0) { if (y1 < H) y1++; else y0 = Math.Max(0, y0 - 1); }
+        int w = x1 - x0, h = y1 - y0;
+        if (w < 2 || h < 2)
+        {
+            _warnings.Add($"Blur {OverlayLabel(o)} is outside the frame and has no effect.");
+            return;
+        }
+        int strength = Math.Clamp(o.BlurStrength, 2, 100);
+        int sw = Math.Clamp((int)Math.Round(w * 2.0 / strength / 2) * 2, 4, Math.Max(4, w));
+        int sh = Math.Clamp((int)Math.Round(h * 2.0 / strength / 2) * 2, 4, Math.Max(4, h));
+
+        string pic = "p" + k;
+        string label = o.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
+        Line($"# overlay {k}{label}: blur {w}x{h} at ({x0}, {y0}), frames {s}..{e} (strength {strength})");
+        Line($"o{k} = last.Trim({s}, length={n})");
+        Line($"{pic} = o{k}.BilinearResize({sw}, {sh}, {x0}, {y0}, {w}, {h}).Blur(1.0).BilinearResize({w}, {h})");
+        string? mask = EmitOverlayMask("m" + k, o, pic, null, n, w, h, ignoreMaskSetting: true);
+
+        var args = new List<string> { pic, $"x={x0}", $"y={y0}" };
+        if (mask != null) args.Add($"mask={mask}");
+        if (o.Opacity < 1) args.Add($"opacity={Float(Math.Clamp(o.Opacity, 0, 1))}");
+        Line($"o{k} = Overlay(o{k}, {string.Join(", ", args)})");
+        string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
+        string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
+        Line($"last = {before}o{k}{after}");
+    }
+
+    /// <summary>Emits the overlay picture clip and returns its size in pixels.</summary>
+    private (int Width, int Height) EmitOverlayPicture(string pic, OverlayItem o, MediaItem? media, int n)
+    {
+        if (o.Kind == OverlayKind.Box)
+        {
+            int bw = o.Width ?? 0, bh = o.Height ?? 0;
+            Line($"{pic} = BlankClip(last, length={n}, width={bw}, height={bh}, pixel_type=\"RGB32\", color={Color(o.BoxColor)})");
+            return (bw, bh);
+        }
+
+        var m = media!;
+        string src = "ov_" + SafeId(m.Id);
+        int inFrame = OverlayIn(o, m);
+        int avail = n;
+        if (m.Kind != MediaKind.Image && m.FramesAt(_s.Fps) is int total)
+        {
+            int left = total - inFrame;
+            if (left <= 0)
+            {
+                _warnings.Add($"Overlay {OverlayLabel(o)} starts past the end of {m.FileName}; its last frame is held.");
+                inFrame = Math.Max(0, total - 1);
+                avail = 1;
+            }
+            else if (left < n)
+            {
+                _warnings.Add($"Overlay {OverlayLabel(o)} runs past the end of {m.FileName}; its last frame is held.");
+                avail = left;
+            }
+        }
+        Line($"{pic} = {src}.Trim({inFrame}, length={avail})");
+        if (avail < n)
+            Line($"{pic} = {pic}.Loop(-1, {avail - 1}, {avail - 1}).Trim(0, length={n})  # hold the last frame");
+
+        int ow = m.Info?.Width ?? 0, oh = m.Info?.Height ?? 0;
+        int w = o.Width is int rw && rw > 0 ? rw : 0;
+        int h = o.Height is int rh && rh > 0 ? rh : 0;
+        if (w == 0 && h == 0) { w = ow; h = oh; }
+        else if (w == 0 && ow > 0 && oh > 0) w = Math.Max(1, (int)Math.Round((double)ow * h / oh));
+        else if (h == 0 && ow > 0 && oh > 0) h = Math.Max(1, (int)Math.Round((double)oh * w / ow));
+        if (w > 0 && h > 0 && (w != ow || h != oh))
+        {
+            bool rgb = m.Kind == MediaKind.Image || (m.Info?.PixelFormat is { } pf && IsRgbFormat(pf));
+            if ((w % 2 != 0 || h % 2 != 0) && !rgb)
+                Line($"{pic} = {pic}.ConvertToRGB32()  # odd size: resize in RGB (subsampled YUV resizers need even sizes)");
+            Line($"{pic} = {pic}.{_s.Resizer}({w}, {h})  # stretch {ow}x{oh} -> {w}x{h}");
+        }
+        else if (ow <= 0 || oh <= 0)
+        {
+            _warnings.Add($"{m.FileName} has not been probed; its overlay size is unknown.");
+        }
+        return (w > 0 ? w : ow, h > 0 ? h : oh);
+    }
+
+    /// <summary>
+    /// Emits the mask clip for an overlay (white = opaque, black = transparent), or null when
+    /// none is needed. Fades are implemented by ramping this mask, so an overlay with a fade but
+    /// no mask gets a plain white mask.
+    /// </summary>
+    private string? EmitOverlayMask(string mask, OverlayItem o, string pic, MediaItem? maskMedia, int n, int pw, int ph, bool ignoreMaskSetting = false)
+    {
+        bool fades = o.FadeIn > 0 || o.FadeOut > 0;
+        bool defined = false;
+        switch (ignoreMaskSetting ? OverlayMask.None : o.Mask)
+        {
+            case OverlayMask.Alpha:
+                Line($"{mask} = {pic}.ConvertToRGB32().ShowAlpha(pixel_type=\"y\")  # alpha channel as mask");
+                defined = true;
+                break;
+
+            case OverlayMask.ColorKey:
+                Line($"{mask} = {pic}.ConvertToRGB32().ResetMask().ColorKeyMask({Color(o.KeyColor)}, {Math.Clamp(o.KeyTolerance, 0, 255)}).ShowAlpha(pixel_type=\"y\")  # colour key {Color(o.KeyColor)}");
+                defined = true;
+                break;
+
+            case OverlayMask.MaskClip:
+            {
+                var mm = maskMedia!;
+                string src = "ovm_" + SafeId(mm.Id);
+                int inFrame = OverlayIn(o, mm);
+                int avail = n;
+                if (mm.Kind != MediaKind.Image && mm.FramesAt(_s.Fps) is int total)
+                {
+                    int left = total - inFrame;
+                    if (left <= 0) { inFrame = Math.Max(0, total - 1); avail = 1; }
+                    else if (left < n) avail = left;
+                }
+                Line($"{mask} = {src}.Trim({inFrame}, length={avail})");
+                if (avail < n)
+                    Line($"{mask} = {mask}.Loop(-1, {avail - 1}, {avail - 1}).Trim(0, length={n})  # hold the last frame");
+                int mw = mm.Info?.Width ?? 0, mh = mm.Info?.Height ?? 0;
+                if (mw > 0 && mh > 0 && pw > 0 && ph > 0 && (mw != pw || mh != ph))
+                {
+                    _warnings.Add($"Mask {mm.FileName} ({mw}x{mh}) is resized to the overlay size ({pw}x{ph}).");
+                    Line($"{mask} = {mask}.{_s.Resizer}({pw}, {ph})");
+                }
+                defined = true;
+                break;
+            }
+        }
+
+        if (!defined)
+        {
+            if (!fades) return null;
+            Line($"{mask} = BlankClip({pic}, length={n}, pixel_type=\"Y8\", colors=[255])  # white mask to fade");
+        }
+        if (o.FadeIn > 0) Line($"{mask} = {mask}.FadeIn0({Math.Min(o.FadeIn, n)})");
+        if (o.FadeOut > 0) Line($"{mask} = {mask}.FadeOut0({Math.Min(o.FadeOut, n)})");
+        return mask;
+    }
+
+    /// <summary>
+    /// Emits an overlay picture or mask source at its native size and format. Unlike the main
+    /// track it is not fitted to the project: Overlay places and scales it.
+    /// </summary>
+    private void EmitOverlaySource(string v, MediaItem media, bool asMask, int frames)
+    {
+        var info = media.Info;
+        string path = Quote(media.Path);
+        string what = asMask ? "mask" : "overlay";
+        Line($"# {v}: {what} {Comment(media.FileName)}{(info != null ? $" ({Comment(info.ToString())})" : "")}");
+        if (info == null)
+            _warnings.Add($"{media.FileName} has not been probed; assuming its size and format are usable.");
+
+        if (media.Kind == MediaKind.Image)
+        {
+            frames = Math.Max(1, frames);
+            Line($"{v} = ImageSource({path}, end={frames - 1}, pixel_type=\"{(asMask ? "Y8" : "RGB32")}\").AssumeFPS({_s.Fps.Num}, {_s.Fps.Den})");
+            return;
+        }
+
+        if (media.IsScript)
+            Line($"{v} = {ScriptVideo(media)}.KillAudio()");
+        else
+        {
+            Line($"{v} = FFVideoSource({path}, fpsnum={_s.Fps.Num}, fpsden={_s.Fps.Den})");
+            if (info is { BitDepth: > 8 }) Line($"{v} = {v}.ConvertBits(8)");
+        }
+        if (asMask)
+        {
+            Line($"{v} = {v}.ConvertToY()");
+            if (info is not { IsFullRange: true })
+                Line($"{v} = {v}.ColorYUV(levels=\"TV->PC\")  # mask: TV range -> full range");
+        }
+        else if (info is { IsFullRange: true } && info.PixelFormat is { } pf && !IsRgbFormat(pf))
+        {
+            Line($"{v} = {v}.ColorYUV(levels=\"PC->TV\")  # full-range source");
+        }
+    }
+
+    /// <summary>Source frame an overlay starts at (images ignore <see cref="OverlayItem.In"/>).</summary>
+    private static int OverlayIn(OverlayItem o, MediaItem m) => m.Kind == MediaKind.Image ? 0 : o.In;
+
+    private static string OverlayLabel(OverlayItem o) => o.Label is { Length: > 0 } l ? l : o.Id;
+
+    /// <summary>Scales the main track's audio under audio clips whose MainVolume isn't 1 (overlaps: lowest wins).</summary>
+    private void EmitMainAudioLevels(int length, IEnumerable<AudioClip> clips)
+    {
+        var ducking = clips.Where(c => Math.Abs(c.MainVolume - 1) > 1e-9 && c.Start < length).ToList();
+        if (ducking.Count == 0) return;
+
+        // Piecewise-constant level: the lowest MainVolume of the clips covering each frame.
+        var cuts = new SortedSet<int> { 0, length };
+        foreach (var c in ducking) { cuts.Add(c.Start); cuts.Add(Math.Min(length, c.End + 1)); }
+        var bounds = cuts.ToList();
+        var pieces = new List<(int Start, int Length, double Level)>();
+        for (int i = 0; i + 1 < bounds.Count; i++)
+        {
+            int s = bounds[i], n = bounds[i + 1] - s;
+            if (n <= 0) continue;
+            double level = ducking.Where(c => c.Start <= s && c.End >= s).Select(c => Math.Max(0, c.MainVolume)).DefaultIfEmpty(1).Min();
+            if (pieces.Count > 0 && Math.Abs(pieces[^1].Level - level) < 1e-9)
+                pieces[^1] = pieces[^1] with { Length = pieces[^1].Length + n };
+            else
+                pieces.Add((s, n, level));
+        }
+
+        Line();
+        Line("# ---- main-track audio levels under audio clips ----");
+        Line("d = last");
+        for (int i = 0; i < pieces.Count; i++)
+        {
+            var (s, n, level) = pieces[i];
+            string amp = Math.Abs(level - 1) < 1e-9 ? "" : $".Amplify({Float(level)})";
+            Line(i == 0 ? $"last = d.Trim({s}, length={n}){amp}" : $"last = last ++ d.Trim({s}, length={n}){amp}");
+        }
+    }
+
+    private void EmitAudioClips(int length, List<(AudioClip Clip, MediaItem Media)> clips)
+    {
+        if (clips.Count == 0) return;
+        Line();
+        Line("# ---- audio tracks ----");
+        int k = 0;
+        foreach (var (a, media) in clips)
+        {
+            k++;
+            if (a.Start >= length)
+            {
+                _warnings.Add($"Audio clip {media.FileName} starts after the end of the video and is not heard.");
+                continue;
+            }
+            int n = Math.Min(a.Length, length - a.Start);
+            if (n < a.Length)
+                _warnings.Add($"Audio clip {media.FileName} is cut off at the end of the video ({a.Length - n} frames).");
+            if (media.FramesAt(_s.Fps) is int total && a.Out >= total + 1)
+                _warnings.Add($"Audio clip {media.FileName} runs past the end of the file (silence is added).");
+
+            string v = "a" + k;
+            string label = a.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
+            Line($"# {v}{label}: {Comment(media.FileName)} [{a.In}..{a.In + n - 1}] at frame {a.Start}");
+            Line($"{v} = AudioDub(BlankClip(last, length={a.In + n}), {AudioVar(media)}).Trim({a.In}, length={n})");
+            var fx = new List<string>();
+            if (Math.Abs(a.Volume - 1) > 1e-9) fx.Add($".Amplify({Float(Math.Max(0, a.Volume))})");
+            if (a.FadeIn > 0) fx.Add($".FadeIn0({Math.Min(a.FadeIn, n)})");
+            if (a.FadeOut > 0) fx.Add($".FadeOut0({Math.Min(a.FadeOut, n)})");
+            if (fx.Count > 0) Line($"{v} = {v}{string.Concat(fx)}");
+            string before = a.Start > 0 ? $"BlankClip(last, length={a.Start}) ++ " : "";
+            int rest = length - a.Start - n;
+            string after = rest > 0 ? $" ++ BlankClip(last, length={rest})" : "";
+            if (before.Length + after.Length > 0) Line($"{v} = {before}{v}{after}");
+            Line($"last = MixAudio(last, {v}, 1.0, 1.0)");
+        }
+    }
+
+    private void EmitTexts(int length, List<TextItem> texts)
+    {
+        if (texts.Count == 0) return;
+        Line();
+        Line("# ---- text ----");
+        int k = 0;
+        foreach (var t in texts)
+        {
+            k++;
+            if (t.Start >= length)
+            {
+                _warnings.Add($"Text \"{Shorten(t.Text)}\" starts after the end of the video and is not shown.");
+                continue;
+            }
+            int s = t.Start, e = Math.Min(t.End, length - 1);
+            string call = SubtitleCall(t, s, e);
+            int fi = Math.Min(t.FadeIn, e - s + 1), fo = Math.Min(t.FadeOut, e - s + 1);
+            Line($"# text {k}: frames {s}..{e}");
+            if (fi <= 0 && fo <= 0)
+            {
+                Line($"last = last.{call}");
+                continue;
+            }
+            // Fades: blend between the clip without and with the text (Merge weight animated).
+            string tv = "t" + k;
+            Line($"{tv} = last.{call}");
+            if (fi > 0) Line($"{tv} = Animate(last, {s - 1}, {s + fi - 1}, \"Merge\", {tv}, 0.0, {tv}, 1.0)  # fade in");
+            Line(fo > 0
+                ? $"last = Animate({tv}, {e - fo}, {e + 1}, \"Merge\", last, 0.0, last, 1.0)  # fade out"
+                : $"last = {tv}");
+        }
+    }
+
+    private static string SubtitleCall(TextItem t, int first, int last)
+    {
+        string text = t.Text.Replace("\r\n", "\n").Replace('\r', '\n');
+        bool multiline = text.Contains('\n');
+        var args = new List<string> { QuoteAny(text.Replace("\n", "\\n")) };
+        if (t.X is double x) args.Add($"x={Float(x)}");
+        if (t.Y is double y) args.Add($"y={Float(y)}");
+        args.Add($"first_frame={first}");
+        args.Add($"last_frame={last}");
+        args.Add($"font={QuoteAny(t.Font)}");
+        args.Add($"size={Float(t.Size)}");
+        args.Add($"text_color={Color(t.Color)}");
+        args.Add(t.HaloColor is int h ? $"halo_color={Color(h)}" : "halo_color=$FF000000");
+        args.Add($"align={Math.Clamp(t.Align, 1, 9)}");
+        if (multiline) args.Add("lsp=0");
+        if (!t.Bold) args.Add("bold=false");
+        if (t.Italic) args.Add("italic=true");
+        if (text.Any(c => c > 127) || t.Font.Any(c => c > 127)) args.Add("utf8=true");
+        return $"Subtitle({string.Join(", ", args)})";
+    }
+
+    private static string Shorten(string s) => s.Length <= 30 ? Comment(s) : Comment(s[..27]) + "...";
+
+    private static string AudioVar(MediaItem m) => SafeId(m.Id) + "_a";
+
+    private GeneratedScript GenerateSingleMedia(MediaItem media, FitMode? fit)
+    {
+        Header();
+        if (media.Kind == MediaKind.Audio)
+        {
+            EmitSourcePreamble([media]);
+            EmitAudioLoad("a", media);
+            // Use decoded sample count, not the container estimate. Round up to play the last partial frame.
+            Line($"n = Max(1, Ceil(AudioLengthF(a) / AudioRate(a) * {_s.Fps.Num} / {_s.Fps.Den}))");
+            Line($"v = BlankClip(length=n, width=64, height=64, pixel_type=\"RGB32\", fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, audio_rate=0, color=$000000)");
+            Line("return AudioDub(v, a)");
+            return Result(media.Info is { } info ? Math.Max(1, (int)Math.Ceiling(info.DurationSeconds * _s.Fps.Value)) : 0);
+        }
+        EmitSourcePreamble(AudioReplacement(media) is { } rep ? [media, rep] : [media]);
+        int frames = media.Kind == MediaKind.Image ? _s.DefaultImageFrames : 0;
+        EmitMedia("m", media, fit ?? _s.Fit, frames);
+        Line();
+        Line("return m");
+        return Result(media.FramesAt(_s.Fps) ?? frames);
+    }
+
+    // ---- Pieces ------------------------------------------------------------------------
+
+    private void Header()
+    {
+        Line("# Generated by AvsSplice – changes here are overwritten when the project is saved.");
+        if (_options.ProjectPath != null) Line($"# Project: {Comment(_options.ProjectPath)}");
+        Line($"# Format: {_s.Width}x{_s.Height} {_s.PixelType} @ {_s.Fps} fps, {_s.AudioRate} Hz {_s.AudioChannels}ch");
+        Line();
+    }
+
+    private MediaItem? AudioReplacement(MediaItem media) =>
+        media.AudioReplacementId is { } id && _project.FindMedia(id) is { CanProvideAudio: true } rep ? rep : null;
+
+    private static string ScriptVar(MediaItem media) => "avs_src_" + SafeId(media.Id);
+
+    private string ScriptVideo(MediaItem media) =>
+        $"{ScriptVar(media)}.ChangeFPS({_s.Fps.Num}, {_s.Fps.Den}).ConvertBits(8)";
+
+    private void EmitSourcePreamble(IEnumerable<MediaItem> media)
+    {
+        var all = media.Distinct().ToList();
+        if (all.Any(m => m.Kind != MediaKind.Image && !m.IsScript))
+        {
+            Line(string.IsNullOrEmpty(_options.Ffms2Path)
+                ? "# ffms2.dll path not configured – relying on plugin autoload"
+                : $"LoadPlugin({Quote(_options.Ffms2Path)})");
+            Line();
+        }
+
+        var scripts = all.Where(m => m.IsScript).ToList();
+        if (scripts.Count == 0) return;
+        Line("# ---- AviSynth sources (one import per file; local variables stay in the helper scope) ----");
+        Line("function AvsSpliceImportSource(string avs_path) {");
+        Line("    return Import(avs_path, utf8=true)");
+        Line("}");
+        foreach (var m in scripts)
+            Line($"{ScriptVar(m)} = AvsSpliceImportSource({Quote(m.Path)})");
+        Line();
+    }
+
+    private void EmitEmpty()
+    {
+        int len = Math.Max(1, _s.Fps.FramesFor(1));
+        Line("# (timeline is empty)");
+        Line($"BlankClip(length={len}, width={_s.Width}, height={_s.Height}, fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, " +
+             $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\")");
+        Line("return last");
+    }
+
+    /// <summary>
+    /// Emits <c>v = …</c> lines that load a media item and normalize it to the project format.
+    /// <paramref name="frames"/> is the length needed (only used for still images).
+    /// </summary>
+    private void EmitMedia(string v, MediaItem media, FitMode fit, int frames, CropRect? crop = null)
+    {
+        var info = media.Info;
+        string path = Quote(media.Path);
+        Line($"# {v}: {Comment(media.FileName)}{(info != null ? $" ({Comment(info.ToString())})" : "")}");
+        if (info == null)
+            _warnings.Add($"{media.FileName} has not been probed; assuming it matches the project format.");
+
+        bool isRgb;
+        switch (media.Kind)
+        {
+            case MediaKind.Image:
+                frames = Math.Max(1, frames);
+                Line($"{v} = ImageSource({path}, end={frames - 1}, pixel_type=\"RGB32\").AssumeFPS({_s.Fps.Num}, {_s.Fps.Den})");
+                isRgb = true;
+                break;
+
+            case MediaKind.Video when media.IsScript:
+                Line($"{v} = {ScriptVideo(media)}");
+                // Work in RGB or 4:4:4 when changing geometry, so odd crop offsets are valid.
+                if (crop != null || (info != null && (info.Width != _s.Width || info.Height != _s.Height)))
+                    Line($"{v} = IsRGB({v}) ? {v} : {v}.ConvertToYUV444()");
+                isRgb = false; // actual color family is queried by the script; no ffprobe format to infer
+                break;
+
+            default:
+                if (info?.IsVariableFrameRate == true)
+                    Line("# variable frame rate source: FFMS2 converts to constant rate by timestamp");
+                else if (info != null && info.Fps.IsValid && info.Fps != _s.Fps)
+                    Line($"# {info.Fps.Value:0.###} fps -> {_s.Fps.Value:0.###} fps (frames duplicated/dropped by timestamp)");
+                Line($"{v} = FFVideoSource({path}, fpsnum={_s.Fps.Num}, fpsden={_s.Fps.Den})");
+                isRgb = info?.PixelFormat is { } pf && IsRgbFormat(pf);
+                if (info is { BitDepth: > 8 }) Line($"{v} = {v}.ConvertBits(8)");
+                if (info is { IsFullRange: true } && !isRgb)
+                    Line($"{v} = {v}.ColorYUV(levels=\"PC->TV\")  # full-range source");
+                break;
+        }
+
+        var (w, h) = EmitCrop(v, media, info, crop, isRgb);
+        EmitFit(v, w, h, fit);
+        EmitPixelType(v, media, info, isRgb);
+        EmitAudio(v, media, info);
+    }
+
+    private static CropRect? NormCrop(CropRect? c) => c == null || c.IsEmpty ? null : c;
+
+    /// <summary>
+    /// Emits <c>Crop</c> (in source pixels, before fitting) and returns the size left. Subsampled
+    /// YUV sources can only be cropped by whole chroma samples (even values for 4:2:0), so odd
+    /// values are rounded down to fit, with a warning.
+    /// </summary>
+    private (int Width, int Height) EmitCrop(string v, MediaItem media, MediaInfo? info, CropRect? crop, bool isRgb)
+    {
+        int w = info?.Width ?? 0, h = info?.Height ?? 0;
+        if (crop == null) return (w, h);
+
+        int mx = 1, my = 1;
+        if (!isRgb && media.Kind != MediaKind.Image && !media.IsScript)
+        {
+            string pf = info?.PixelFormat ?? "yuv420p";
+            if (pf.StartsWith("yuv411") || pf.StartsWith("yuvj411")) mx = 4;
+            else if (pf.StartsWith("yuv422") || pf.StartsWith("yuvj422")) mx = 2;
+            else if (!(pf.StartsWith("yuv444") || pf.StartsWith("yuvj444") || pf.StartsWith("gray") || pf.StartsWith("y8"))) (mx, my) = (2, 2);
+        }
+        int l = crop.Left / mx * mx, r = crop.Right / mx * mx, t = crop.Top / my * my, b = crop.Bottom / my * my;
+        if (l != crop.Left || r != crop.Right || t != crop.Top || b != crop.Bottom)
+            _warnings.Add($"Crop of {media.FileName} rounded to multiples of {mx}x{my} pixels for its chroma subsampling ({l}, {t}, {r}, {b}).");
+        if (w > 0 && h > 0 && (l + r >= w || t + b >= h))
+        {
+            _errors.Add($"Crop of {media.FileName} ({l}, {t}, {r}, {b}) removes the whole {w}x{h} picture; ignored.");
+            return (w, h);
+        }
+        if (l + r + t + b == 0) return (w, h);
+        string size = w > 0 && h > 0 ? $" -> {w - l - r}x{h - t - b}" : "";
+        Line($"{v} = {v}.Crop({l}, {t}, {-r}, {-b})  # crop left/top/right/bottom{size}");
+        return w > 0 && h > 0 ? (w - l - r, h - t - b) : (w, h);
+    }
+
+    private void EmitFit(string v, int w, int h, FitMode fit)
+    {
+        if (w <= 0 || h <= 0) return;
+        int W = _s.Width, H = _s.Height;
+        if (w == W && h == H) return;
+        string r = _s.Resizer;
+
+        switch (fit)
+        {
+            case FitMode.Stretch:
+                Line($"{v} = {v}.{r}({W}, {H})");
+                break;
+
+            case FitMode.Fill:
+            {
+                double scale = Math.Max((double)W / w, (double)H / h);
+                double cw = W / scale, ch = H / scale;
+                double left = (w - cw) / 2, top = (h - ch) / 2;
+                if (left < 0.01 && top < 0.01)
+                    Line($"{v} = {v}.{r}({W}, {H})");
+                else
+                    Line($"{v} = {v}.{r}({W}, {H}, {Float(left)}, {Float(top)}, {Float(cw)}, {Float(ch)})  # fill (crop overflow)");
+                break;
+            }
+
+            default: // Fit
+            {
+                double scale = Math.Min((double)W / w, (double)H / h);
+                int nw = Even(w * scale), nh = Even(h * scale);
+                nw = Math.Min(nw, W);
+                nh = Math.Min(nh, H);
+                if (Math.Abs(nw - W) <= 2) nw = W;
+                if (Math.Abs(nh - H) <= 2) nh = H;
+                int left = (W - nw) / 2 / 2 * 2, top = (H - nh) / 2 / 2 * 2;
+                int right = W - nw - left, bottom = H - nh - top;
+                string resize = nw == w && nh == h ? "" : $".{r}({nw}, {nh})";
+                string pad = left + right + top + bottom == 0 ? ""
+                    : $".AddBorders({left}, {top}, {right}, {bottom}, color={Color(_s.BorderColor)})";
+                Line($"{v} = {v}{resize}{pad}  # fit {w}x{h} into {W}x{H}");
+                break;
+            }
+        }
+    }
+
+    private void EmitPixelType(string v, MediaItem media, MediaInfo? info, bool isRgb)
+    {
+        string target = _s.PixelType.ToString();
+        string? current = media.IsScript ? null
+            : isRgb ? (media.Kind == MediaKind.Image ? "RGB32" : null) : YuvFamily(info?.PixelFormat);
+        if (current == target) return;
+        string matrix = _s.Height >= 720 ? "Rec709" : "Rec601";
+        bool involvesRgb = isRgb || _s.PixelType == PixelType.RGB32 || current == null;
+        Line(involvesRgb
+            ? $"{v} = {v}.ConvertTo{target}(matrix=\"{matrix}\")"
+            : $"{v} = {v}.ConvertTo{target}()");
+    }
+
+    private void EmitAudio(string v, MediaItem media, MediaInfo? info)
+    {
+        if (media.Kind == MediaKind.Video && media.AudioReplacementId != null)
+        {
+            if (AudioReplacement(media) is { } rep)
+            {
+                string a = v + "_audio";
+                Line($"# audio replaced by {Comment(rep.FileName)}");
+                EmitAudioLoad(a, rep);
+                Line($"{v} = AudioDub({v}, {a})");
+                if (rep.Info != null && info != null && info.DurationSeconds > 0 &&
+                    Math.Abs(rep.Info.DurationSeconds - info.DurationSeconds) > 1.0)
+                    _warnings.Add($"Replacement audio {rep.FileName} ({rep.Info.DurationSeconds:0.0} s) differs in length from {media.FileName} ({info.DurationSeconds:0.0} s).");
+                return;
+            }
+            _errors.Add($"Replacement audio for {media.FileName} is missing or has no audio; using the original.");
+        }
+
+        if (media.Kind == MediaKind.Video && (info == null || info.HasAudio))
+        {
+            string a = v + "_audio";
+            EmitAudioLoad(a, media);
+            Line($"{v} = AudioDub({v}, {a})");
+        }
+        else
+        {
+            Line($"{v} = AudioDub({v}, BlankClip({v}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\"))  # silence");
+        }
+    }
+
+    /// <summary>Loads audio and converts it to the project's sample type, rate and channels.</summary>
+    private void EmitAudioLoad(string a, MediaItem media)
+    {
+        var info = media.Info;
+        string resample = info != null && info.AudioRate > 0 && info.AudioRate != _s.AudioRate ? $".ResampleAudio({_s.AudioRate})" : "";
+        string source = media.IsScript ? $"{ScriptVar(media)}.KillVideo()" : $"FFAudioSource({Quote(media.Path)})";
+        Line($"{a} = {source}.ConvertAudioToFloat(){resample}");
+        // KillVideo drops the channel mask in AviSynth+ 3.7.4; read it from the original clip.
+        if (info != null) EmitChannelFix(a, info.AudioChannels, media.IsScript ? ScriptVar(media) : a);
+    }
+
+    private void EmitChannelFix(string a, int channels, string layoutSource)
+    {
+        int want = _s.AudioChannels;
+        if (channels == want || channels <= 0) return;
+        if (want == 1)
+        {
+            Line($"{a} = {a}.ConvertToMono()");
+        }
+        else if (channels == 1)
+        {
+            string args = string.Join(", ", Enumerable.Repeat(a, want));
+            Line($"{a} = MergeChannels({args})  # mono -> {want}ch");
+        }
+        else if (channels == 6 && want == 2)
+        {
+            EmitDownmix51();
+            Line($"{a} = AvsSpliceDownmix51({a}, {layoutSource}.GetChannelMask())");
+        }
+        else if (channels > want)
+        {
+            _warnings.Add($"{channels}-channel audio is reduced to its first {want} channels (no downmix).");
+            Line($"{a} = {a}.GetChannel({string.Join(", ", Enumerable.Range(1, want))})  # first {want} of {channels} channels");
+        }
+        else
+        {
+            // Fewer channels than wanted (e.g. stereo into 5.1): pad with silence.
+            string silent = $"BlankClip({a}, channels={want - channels})";
+            Line($"{a} = MergeChannels({a}, {silent})");
+        }
+    }
+
+    private void EmitDownmix51()
+    {
+        if (_emittedDownmix51) return;
+        _emittedDownmix51 = true;
+        Line("function AvsSpliceDownmix51(clip a, int mask) {");
+        Line("    # Match the decoded 5.1 (back or side) speaker layout, not just the channel count.");
+        Line("    if (a.AudioChannels() != 6 || (mask != $3F && mask != $60F)) {");
+        Line("        return a.GetChannel(1, 2)  # unknown/other layout: no speaker positions assumed");
+        Line("    }");
+        Line("    # FL, FR, FC, LFE, SL, SR: centre and surrounds at -3 dB relative to fronts.");
+        Line("    # Omit LFE and scale the weights so each side sums to 1 (headroom).");
+        Line("    fc = a.GetChannel(3)");
+        Line("    l = MixAudio(MixAudio(a.GetChannel(1), fc, 0.41421356, 0.29289322), a.GetChannel(5), 1.0, 0.29289322)");
+        Line("    r = MixAudio(MixAudio(a.GetChannel(2), fc, 0.41421356, 0.29289322), a.GetChannel(6), 1.0, 0.29289322)");
+        Line("    return MonoToStereo(l, r).SetChannelMask(true, 3)");
+        Line("}");
+        Line();
+    }
+
+    // ---- Helpers ----------------------------------------------------------------------
+
+    private static int Even(double x) => Math.Max(2, (int)Math.Round(x / 2) * 2);
+
+    private static bool IsRgbFormat(string pf) =>
+        pf.StartsWith("rgb") || pf.StartsWith("bgr") || pf.StartsWith("argb") || pf.StartsWith("abgr") ||
+        pf.StartsWith("gbr") || pf.StartsWith("0rgb") || pf.StartsWith("0bgr") || pf == "pal8";
+
+    /// <summary>What FFMS2 delivers for an ffmpeg YUV pixel format, after ConvertBits(8).</summary>
+    private static string? YuvFamily(string? pf)
+    {
+        if (pf == null) return null;
+        if (pf.StartsWith("yuv420") || pf.StartsWith("yuvj420") || pf.StartsWith("nv12") || pf.StartsWith("nv21") ||
+            pf.StartsWith("p010") || pf.StartsWith("p016")) return "YV12";
+        if (pf.StartsWith("yuv422") || pf.StartsWith("yuvj422")) return "YV16";
+        if (pf.StartsWith("yuv444") || pf.StartsWith("yuvj444")) return "YV24";
+        return null;
+    }
+
+    private static string SafeId(string id)
+    {
+        var sb = new StringBuilder();
+        foreach (char c in id) sb.Append(char.IsAsciiLetterOrDigit(c) ? c : '_');
+        if (sb.Length == 0 || char.IsDigit(sb[0])) sb.Insert(0, 'm');
+        return sb.ToString();
+    }
+
+    private void Line(string s = "") => _sb.Append(s).Append("\r\n");
+
+    private GeneratedScript Result(int frames) => new()
+    {
+        Text = _sb.ToString(),
+        Errors = _errors,
+        Warnings = _warnings,
+        FrameCount = frames,
+    };
+}

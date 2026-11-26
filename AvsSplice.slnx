@@ -1,0 +1,22 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AvsSplice.App/AvsSplice.App.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="src/AvsSplice.Avs/AvsSplice.Avs.csproj" />
+    <Project Path="src/AvsSplice.Core/AvsSplice.Core.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="src/AvsSplice.FrameServer/AvsSplice.FrameServer.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="src/AvsSplice.Host/AvsSplice.Host.csproj">
+      <Platform Project="x64" />
+    </Project>
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AvsSplice.Tests/AvsSplice.Tests.csproj">
+      <Platform Project="x64" />
+    </Project>
+  </Folder>
+</Solution>

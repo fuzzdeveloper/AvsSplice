@@ -1,0 +1,21 @@
+<Window x:Class="AvsSplice.App.Dialogs.ModeChoiceDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Welcome to AvsSplice" Width="480" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <StackPanel Margin="20">
+        <TextBlock Text="Which mode would you like to use?" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,14" />
+        <TextBlock Text="Simple mode" FontWeight="SemiBold" />
+        <TextBlock Text="Timing specified in seconds, simplified controls. Overlays, scripts, speed, loops, crop and advanced format/export options are hidden."
+                   TextWrapping="Wrap" Margin="0,4,0,12" />
+        <TextBlock Text="Advanced mode" FontWeight="SemiBold" />
+        <TextBlock Text="Timing specified in frames, with access to all editing, project-format and export controls."
+                   TextWrapping="Wrap" Margin="0,4,0,12" />
+        <TextBlock Text="You can change modes any time using View → Simple mode."
+                   TextWrapping="Wrap" Foreground="Gray" Margin="0,0,0,16" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="SimpleButton" Content="Simple mode" Padding="12,5" Margin="0,0,8,0" Click="OnSimple" />
+            <Button x:Name="AdvancedButton" Content="Advanced mode" Padding="12,5" IsDefault="True" Click="OnAdvanced" />
+        </StackPanel>
+    </StackPanel>
+</Window>

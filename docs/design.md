@@ -1,4 +1,4 @@
-# AvsEditor – design draft
+# AvsSplice – design draft
 
 Status: **agreed draft**. Decisions log at the bottom. How the code is
 structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
@@ -6,8 +6,8 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 ## Progress (keep updated)
 
 Last updated: M3c (speed, loop, crop, blur box + UI feedback round) done and tested by
-the user; preview overlay/text dragging added (181 tests). Next: M4 (custom code),
-to be planned.
+the user; preview overlay/text dragging added (181 tests). The app was renamed
+**AvsSplice** (see the decisions log). Next: M4 (custom code), to be planned.
 
 | Milestone | State | Commits |
 |---|---|---|
@@ -183,7 +183,7 @@ In points (user feedback round 2, after trying M3b):
   and `Edits.ApplySettings` rescales them when the frame rate changes (rounding that
   pushes `In` past the rescaled source is fixed up then).
 
-### M3c-a (built) – speed, loops, crop, blur boxes in the model and the generator
+### M3c-a (built, tested) – speed, loops, crop, blur boxes in the model and the generator
 
 Agreed with the user before building:
 
@@ -221,7 +221,7 @@ frames (speed is fps-independent). 22 new tests (86 total).
 
 Done in M3c-b (UI): see below.
 
-### M3c-b (done, tested by the user) – UI for speed, loops, crop, blur
+### M3c-b (done, tested) – UI for speed, loops, crop, blur
 
 - Segment inspector: **Speed** (refused with a status message when it would leave no
   frames), **Loop** (number of plays, 1 = once; tooltip explains freeze frames), **Crop** (four boxes
@@ -577,12 +577,12 @@ AvsPmod and VirtualDub2 (GPLv2) are **reference only** – no code is copied.
 
 | Project | Type | Purpose |
 |---|---|---|
-| `AvsEditor.FrameServer` | class lib | Pipe/shared-memory protocol + client used by the app (and tests). |
-| `AvsEditor.Core` | class lib (M1) | Project model, JSON (de)serialization, script generator. No UI, no native code. Unit-tested. |
-| `AvsEditor.Avs` | class lib | P/Invoke wrapper over the AviSynth **C API** (dynamic load of `AviSynth.dll`). |
-| `AvsEditor.Host` | console exe | Out-of-process frame server: loads a script, serves frames/audio over a named pipe + shared memory. A crashing plugin kills the host, not the editor. |
-| `AvsEditor.App` | WPF exe | UI: media bin, timeline, inspector, preview, script view, code editor (AvalonEdit), export. |
-| `AvsEditor.Tests` | xUnit | Generator snapshot tests (+ optional runtime tests when AviSynth is present). |
+| `AvsSplice.FrameServer` | class lib | Pipe/shared-memory protocol + client used by the app (and tests). |
+| `AvsSplice.Core` | class lib (M1) | Project model, JSON (de)serialization, script generator. No UI, no native code. Unit-tested. |
+| `AvsSplice.Avs` | class lib | P/Invoke wrapper over the AviSynth **C API** (dynamic load of `AviSynth.dll`). |
+| `AvsSplice.Host` | console exe | Out-of-process frame server: loads a script, serves frames/audio over a named pipe + shared memory. A crashing plugin kills the host, not the editor. |
+| `AvsSplice.App` | WPF exe | UI: media bin, timeline, inspector, preview, script view, code editor (AvalonEdit), export. |
+| `AvsSplice.Tests` | xUnit | Generator snapshot tests (+ optional runtime tests when AviSynth is present). |
 
 ## Project model (JSON, `*.avsproj`)
 
@@ -774,3 +774,12 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
   (user spotted fading clips looking a pixel wider, then the slope line too).
 - Main-track labels are drawn in a third pass after the transition/global-fade wedges;
   drawing them with the fills put the translucent fades on top of the label text.
+- The app is called **AvsSplice** (was AvsEditor), renamed to avoid confusion with
+  legacy AVS Video Editor (AVS4YOU). Everything was renamed in one pass:
+  projects/namespaces (`AvsSplice.*`), solution, exe/host names, window/dialog titles,
+  icon files (`AvsSplice.ico`, `AvsSpliceProject.*`), temp/pipe names, drag format,
+  docs. The repo folder stays `avisynth-editor`. Generated scripts
+  now name their helpers `AvsSpliceImportSource`/`AvsSpliceDownmix51` (scripts are
+  regenerated on save, so no compatibility concern). The `.avsproj` project extension is
+  unchanged. There is no migration of old `%APPDATA%\AvsEditor` settings (the app has
+  not been released, so no need).

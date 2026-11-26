@@ -1,0 +1,935 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using AvsSplice.App.Controls;
+using AvsSplice.Core;
+using AvsSplice.Core.Generation;
+using AvsSplice.Core.Media;
+using AvsSplice.Core.Model;
+
+namespace AvsSplice.App;
+
+/// <summary>Row in the media bin.</summary>
+public sealed record MediaRow(string Id, string Title, string Details, string Status, Brush StatusBrush, string Path);
+
+public partial class MainWindow
+{
+    private Project _project = new();
+    private string? _projectPath;
+    private bool _dirty;
+    private bool _matchFirstClip;
+    private readonly UndoHistory _history = new();
+    private readonly ObservableCollection<MediaRow> _mediaRows = [];
+    /// <summary>Transient per-media status ("Indexing…", errors).</summary>
+    private readonly Dictionary<string, (string Text, bool Error)> _mediaStatus = [];
+
+    // Source viewer state.
+    private MediaItem? _sourceMedia;
+    private Segment? _sourceSegment;
+    private int? _markIn, _markOut;
+    private bool _refreshingBin;
+
+    // ---- Project lifecycle -------------------------------------------------------------
+
+    private void SetProject(Project project, string? path)
+    {
+        _project = project;
+        _projectPath = path;
+        _dirty = false;
+        _history.Clear();
+        _mediaStatus.Clear();
+        _sourceMedia = null;
+        _sourceSegment = null;
+        _markIn = _markOut = null;
+        SetMode(PreviewMode.Timeline);
+        MediaList.SelectedItem = null;
+        MediaList.ItemsSource = _mediaRows;
+        Timeline.Project = project;
+        Timeline.Selection = TimelineSel.None;
+        Timeline.Playhead = 0;
+        _modeFrames[PreviewMode.Timeline] = 0;
+        _modeFrames[PreviewMode.Source] = 0;
+        _openTimelineScript = null;
+        RefreshAll();
+        Timeline.FitAll();
+        ShowTimeline(0);
+        MeasureUnmeasured();
+    }
+
+    private void RefreshAll()
+    {
+        UpdateTitle();
+        RefreshBin();
+        Timeline.Refresh();
+        RefreshInspector();
+    }
+
+    /// <summary>Call before modifying the project (records an undo step).</summary>
+    private void Checkpoint(string label, string? coalesceKey = null) => _history.Checkpoint(_project, label, coalesceKey);
+
+    /// <summary>Call after modifying the project.</summary>
+    private void ProjectChanged(bool regenerate = true)
+    {
+        _dirty = true;
+        RefreshAll();
+        if (regenerate) ScheduleRegenerate();
+    }
+
+    private void UpdateTitle()
+    {
+        string name = _projectPath != null ? Path.GetFileNameWithoutExtension(_projectPath) : "Untitled";
+        Title = $"{(_dirty ? "*" : "")}{name} – AvsSplice";
+        UndoItem.Header = _history.UndoLabel is { } u ? $"_Undo {u}" : "_Undo";
+        RedoItem.Header = _history.RedoLabel is { } r ? $"_Redo {r}" : "_Redo";
+        var s = _project.Settings;
+        StatusRight.Text = $"{s.Width}×{s.Height}  {Dialogs.ProjectSettingsDialog.FormatFps(s.Fps)} fps  {s.PixelType}  {s.AudioRate} Hz {(s.AudioChannels == 1 ? "mono" : s.AudioChannels == 2 ? "stereo" : s.AudioChannels + "ch")}";
+    }
+
+    private void Undo()
+    {
+        var p = _history.Undo(_project);
+        if (p != null) ReplaceProject(p);
+    }
+
+    private void Redo()
+    {
+        var p = _history.Redo(_project);
+        if (p != null) ReplaceProject(p);
+    }
+
+    private void ReplaceProject(Project p)
+    {
+        var sel = Timeline.Selection;
+        _project = p;
+        Timeline.Project = p;
+        Timeline.Selection = sel;
+        if (_sourceMedia != null) _sourceMedia = p.FindMedia(_sourceMedia.Id);
+        _sourceSegment = null;
+        ProjectChanged();
+    }
+
+    private void OnUndo(object sender, ExecutedRoutedEventArgs e) => Undo();
+    private void OnRedo(object sender, ExecutedRoutedEventArgs e) => Redo();
+    private void CanUndo(object sender, CanExecuteRoutedEventArgs e) => e.CanExecute = _history.CanUndo;
+    private void CanRedo(object sender, CanExecuteRoutedEventArgs e) => e.CanExecute = _history.CanRedo;
+
+    private bool ConfirmDiscard()
+    {
+        if (!_dirty) return true;
+        var r = MessageBox.Show(this, "Save changes to the current project?", "AvsSplice",
+            MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+        if (r == MessageBoxResult.Cancel) return false;
+        if (r == MessageBoxResult.Yes) return SaveProject(saveAs: false);
+        return true;
+    }
+
+    private void OnClosing(object? sender, CancelEventArgs e)
+    {
+        if (!ConfirmDiscard()) e.Cancel = true;
+    }
+
+    private void OnNew(object sender, ExecutedRoutedEventArgs e)
+    {
+        if (!ConfirmDiscard()) return;
+        var dlg = new Dialogs.ProjectSettingsDialog(new ProjectSettings(), isNew: true, simpleMode: SimpleMode) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+        SetProject(new Project { Settings = dlg.Result }, null);
+        _matchFirstClip = dlg.MatchFirstClipChecked;
+        SetStatus(_matchFirstClip ? "New project – its format will match the first video you add." : "New project.");
+    }
+
+    private void OnOpen(object sender, ExecutedRoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Filter = "AvsSplice projects (*.avsproj)|*.avsproj",
+            InitialDirectory = _projectPath != null ? Path.GetDirectoryName(_projectPath) : null,
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        if (IsProjectPath(dlg.FileName)) OpenProject(dlg.FileName);
+        else SetStatus("Open expects an .avsproj file. Use File → Import media (Ctrl+I) for clips.");
+    }
+
+    private static bool IsProjectPath(string path) =>
+        Path.GetExtension(path).Equals(ProjectFile.Extension, StringComparison.OrdinalIgnoreCase);
+
+    private static bool SamePath(string a, string b) =>
+        string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+
+    private bool IsOwnGeneratedScript(string path) =>
+        _projectPath != null && SamePath(path, Path.ChangeExtension(_projectPath, ".avs"));
+
+    private bool CanWriteGeneratedScript(string path)
+    {
+        if (!_project.Media.Any(m => m.IsScript && SamePath(m.Path, path))) return true;
+        MessageBox.Show(this, $"{Path.GetFileName(path)} is an imported source. Choose a different name to avoid overwriting it.",
+            "Save", MessageBoxButton.OK, MessageBoxImage.Warning);
+        return false;
+    }
+
+    private void OpenProject(string path)
+    {
+        if (!ConfirmDiscard()) return;
+        try
+        {
+            var p = ProjectFile.Load(path);
+            SetProject(p, Path.GetFullPath(path));
+            _settings.AddRecent(_projectPath!);
+            _settings.Save();
+            RebuildRecentMenu();
+            var missing = p.Media.Where(m => !File.Exists(m.Path)).ToList();
+            foreach (var m in missing) _mediaStatus[m.Id] = ("File not found", true);
+            if (missing.Count > 0) RefreshBin();
+            SetStatus(missing.Count > 0 ? $"Opened {Path.GetFileName(path)} – {missing.Count} media file(s) missing." : $"Opened {Path.GetFileName(path)}.");
+        }
+        catch (Exception ex)
+        {
+            App.Log($"Open project {path}: {ex}");
+            if (Timeline.Project == null) SetProject(new Project(), null);
+            MessageBox.Show(this, $"Could not open the project:\n\n{ex.Message}", "AvsSplice", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void OnSave(object sender, ExecutedRoutedEventArgs e) => SaveProject(saveAs: false);
+    private void OnSaveAs(object sender, ExecutedRoutedEventArgs e) => SaveProject(saveAs: true);
+
+    /// <summary>Saves the .avsproj and writes the generated .avs next to it.</summary>
+    private bool SaveProject(bool saveAs)
+    {
+        string? path = _projectPath;
+        if (saveAs || path == null)
+        {
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "AvsSplice project (*.avsproj)|*.avsproj",
+                FileName = path != null ? Path.GetFileName(path) : "project.avsproj",
+                InitialDirectory = path != null ? Path.GetDirectoryName(path)
+                    : _project.Media.FirstOrDefault() is { } m ? Path.GetDirectoryName(m.Path) : null,
+            };
+            if (dlg.ShowDialog(this) != true) return false;
+            path = dlg.FileName;
+        }
+        try
+        {
+            string avs = Path.ChangeExtension(Path.GetFullPath(path), ".avs");
+            if (!CanWriteGeneratedScript(avs)) return false;
+            ProjectFile.Save(_project, path);
+            _projectPath = Path.GetFullPath(path);
+            var g = ScriptGenerator.Generate(_project, GeneratorOptions());
+            File.WriteAllText(avs, g.Text);
+            _dirty = false;
+            _settings.AddRecent(_projectPath);
+            _settings.Save();
+            RebuildRecentMenu();
+            UpdateTitle();
+            ShowGeneratedScript(g);
+            SetStatus($"Saved {Path.GetFileName(_projectPath)} and {Path.GetFileName(avs)}.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Could not save:\n\n{ex.Message}", "AvsSplice", MessageBoxButton.OK, MessageBoxImage.Error);
+            return false;
+        }
+    }
+
+    private void OnProjectSettings(object sender, RoutedEventArgs e)
+    {
+        // Move logical and keyboard focus to the timeline so inspector fields are free to
+        // refresh after settings change. Pending field edits commit at the old project rate.
+        FocusManager.SetFocusedElement(this, Timeline);
+        Keyboard.Focus(Timeline);
+        var dlg = new Dialogs.ProjectSettingsDialog(_project.Settings, isNew: false, simpleMode: SimpleMode) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+        // Also establish the target after modal activation, before any frame values change.
+        FocusManager.SetFocusedElement(this, Timeline);
+        Keyboard.Focus(Timeline);
+        bool fpsChanged = dlg.Result.Fps != _project.Settings.Fps;
+        Checkpoint("Change project settings");
+        Edits.ApplySettings(_project, dlg.Result);
+        _matchFirstClip = false;
+        ProjectChanged();
+        if (fpsChanged) MeasureUnmeasured();
+    }
+
+    // ---- Importing media ----------------------------------------------------------------------
+
+    private void OnImport(object sender, ExecutedRoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Multiselect = true,
+            Filter = "Video, audio, images and AviSynth scripts|*.avs;*.mp4;*.mkv;*.avi;*.mov;*.webm;*.m4v;*.ts;*.mts;*.m2ts;*.wmv;*.flv;*.mpg;*.mpeg;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.wav;*.mp3;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.wma;*.ac3|All files (*.*)|*.*",
+        };
+        if (dlg.ShowDialog(this) == true) ImportMedia(dlg.FileNames);
+    }
+
+    private async void ImportMedia(IEnumerable<string> paths)
+    {
+        var project = _project;
+        MediaProber? prober = null;
+        bool warnedMissingProbe = false;
+        foreach (var raw in paths)
+        {
+            string path = Path.GetFullPath(raw);
+            if (Path.GetExtension(path).Equals(".avsi", StringComparison.OrdinalIgnoreCase))
+            {
+                SetStatus($"{Path.GetFileName(path)} is a script library. Import an .avs file that returns a video clip instead.");
+                continue;
+            }
+            if (_project.Media.Any(m => string.Equals(m.Path, path, StringComparison.OrdinalIgnoreCase)))
+            {
+                SetStatus($"{Path.GetFileName(path)} is already in the project.");
+                continue;
+            }
+            bool script = MediaItem.IsScriptPath(path);
+            if (script && IsOwnGeneratedScript(path))
+            {
+                SetStatus("Can't import this project's own generated script.");
+                continue;
+            }
+            if (!script && prober == null)
+            {
+                if (Tools.Ffprobe is { } ffprobe) prober = new MediaProber(ffprobe);
+                else
+                {
+                    if (!warnedMissingProbe)
+                        MessageBox.Show(this, "ffprobe.exe was not found. Set its location in File → Options.", "Import", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    warnedMissingProbe = true;
+                    continue;
+                }
+            }
+
+            SetStatus($"Reading {Path.GetFileName(path)}…");
+            MediaInfo info;
+            int? nativeFrames = null;
+            try
+            {
+                if (script)
+                {
+                    var avs = await _measurer.MeasureAsync(path);
+                    if (!ReferenceEquals(project, _project)) return;
+                    if (!avs.HasVideo || avs.FrameCount <= 0 || avs.Fps <= 0)
+                    {
+                        SetStatus($"{Path.GetFileName(path)} must return a clip with video frames.");
+                        continue;
+                    }
+                    info = new MediaInfo
+                    {
+                        Container = "AviSynth", HasVideo = true, Width = avs.Width, Height = avs.Height,
+                        Fps = new Rational(avs.FpsNumerator, avs.FpsDenominator), DurationSeconds = avs.FrameCount / avs.Fps,
+                        HasAudio = avs.HasAudio, AudioRate = avs.AudioRate, AudioChannels = avs.AudioChannels,
+                    };
+                    nativeFrames = avs.FrameCount;
+                }
+                else info = await prober!.ProbeAsync(path);
+            }
+            catch (Exception ex)
+            {
+                if (!ReferenceEquals(project, _project)) return;
+                SetStatus($"Could not import {Path.GetFileName(path)}: {FirstLine(ex.Message)}");
+                continue;
+            }
+            if (!ReferenceEquals(project, _project)) return;
+            if (_project.Media.Any(m => SamePath(m.Path, path))) continue; // another import may have finished first
+            if (script && IsOwnGeneratedScript(path))
+            {
+                SetStatus("Can't import this project's own generated script.");
+                continue;
+            }
+            var kind = script ? MediaKind.Video : MediaProber.GuessKind(path, info);
+            if (kind != MediaKind.Audio && !info.HasVideo || kind == MediaKind.Audio && !info.HasAudio)
+            {
+                SetStatus($"{Path.GetFileName(path)} has no usable video or audio stream.");
+                continue;
+            }
+
+            Checkpoint("Import media");
+            var item = new MediaItem { Id = _project.NewId("m"), Path = path, Kind = kind, Info = info };
+            _project.Media.Add(item);
+            if (_matchFirstClip && kind == MediaKind.Video)
+            {
+                _matchFirstClip = false;
+                Edits.ApplySettings(_project, Edits.MatchMedia(_project.Settings, info));
+                SetStatus($"Project format set from {item.FileName}: {_project.Settings.Width}×{_project.Settings.Height} @ {Dialogs.ProjectSettingsDialog.FormatFps(_project.Settings.Fps)} fps"
+                          + (info.IsVariableFrameRate ? " (variable frame rate source – kept the project frame rate)" : ""));
+            }
+            else SetStatus($"Imported {item.FileName}.");
+            if (nativeFrames != null && info.Fps == _project.Settings.Fps)
+            {
+                item.FrameCount = nativeFrames;
+                item.FrameCountFps = info.Fps;
+            }
+            ProjectChanged();
+            SelectMedia(item.Id);
+            if (!item.IsMeasured(_project.Settings.Fps)) _ = MeasureAsync(item);
+        }
+    }
+
+    private void MeasureUnmeasured()
+    {
+        foreach (var m in _project.Media.ToList())
+            if (!m.IsMeasured(_project.Settings.Fps) && File.Exists(m.Path)) _ = MeasureAsync(m);
+    }
+
+    /// <summary>Gets the exact frame count by opening the normalized source (FFMS2 files are indexed here).</summary>
+    private async Task MeasureAsync(MediaItem item)
+    {
+        // Images have no length; audio-only files have no picture to open (ffprobe's duration is used).
+        if (item.Kind is MediaKind.Image or MediaKind.Audio) return;
+        var fps = _project.Settings.Fps;
+        _mediaStatus[item.Id] = (item.IsScript ? "Measuring…" : "Indexing…", false);
+        RefreshBin();
+        try
+        {
+            var g = ScriptGenerator.GenerateMediaPreview(_project, item, options: GeneratorOptions());
+            string path = Path.Combine(_tempDir, $"measure_{item.Id}.avs");
+            await File.WriteAllTextAsync(path, g.Text);
+            var info = await _measurer.MeasureAsync(path);
+            if (_project.Settings.Fps != fps || !ReferenceEquals(_project.FindMedia(item.Id), item)) return;
+            _mediaStatus.Remove(item.Id);
+            item.FrameCount = info.FrameCount;
+            item.FrameCountFps = fps;
+
+            // Segments added from the duration estimate may run past the real end.
+            foreach (var seg in _project.Timeline.Main.Where(s => s.MediaId == item.Id))
+            {
+                if (seg.Out >= info.FrameCount) seg.Out = Math.Max(seg.In, info.FrameCount - 1);
+            }
+            RefreshAll();
+            ScheduleRegenerate();
+        }
+        catch (Exception ex)
+        {
+            if (_project.Settings.Fps != fps || !ReferenceEquals(_project.FindMedia(item.Id), item)) return;
+            _mediaStatus[item.Id] = ("Can't load: " + FirstLine(ex.Message), true);
+            RefreshBin();
+        }
+    }
+
+    private static string FirstLine(string s) => s.Split('\n', 2)[0].Trim();
+
+    // ---- Media bin ---------------------------------------------------------------------------------
+
+    private void RefreshBin()
+    {
+        // Refreshing rows briefly clears WPF selection. Don't hide/switch the Source tab for that.
+        _refreshingBin = true;
+        try { RebuildMediaRows(); }
+        finally { _refreshingBin = false; }
+        UpdateSourceTab();
+    }
+
+    private void RebuildMediaRows()
+    {
+        string? selected = (MediaList.SelectedItem as MediaRow)?.Id;
+        _mediaRows.Clear();
+        foreach (var m in _project.Media)
+        {
+            string details = m.Info?.ToString() ?? "";
+            if (m.IsScript) details = $"AviSynth script, {details}";
+            if (m.Kind == MediaKind.Image) details = $"image, {m.Info?.Width}×{m.Info?.Height}" + (m.Info?.HasAlpha == true ? ", alpha" : "");
+            if (m.FramesAt(_project.Settings.Fps) is int n) details += $"\n{(m.IsMeasured(_project.Settings.Fps) ? "" : "~")}{n} frames";
+            var (status, error) = _mediaStatus.TryGetValue(m.Id, out var st) ? st : ("", false);
+            int uses = Uses(m);
+            if (status == "" && uses > 0) status = $"used {uses}×";
+            if (m.AudioReplacementId != null && _project.FindMedia(m.AudioReplacementId) is { } rep)
+                status = (status.Length > 0 ? status + ", " : "") + $"audio from {rep.FileName}";
+            _mediaRows.Add(new MediaRow(m.Id, m.FileName, details, status, (Brush)FindResource(error ? "DarkError" : "DarkAccent"), m.Path));
+        }
+        if (selected != null) SelectMedia(selected);
+    }
+
+    /// <summary>Segments, audio clips and audio replacements using a media item.</summary>
+    private int Uses(MediaItem m) =>
+        _project.Timeline.Main.Count(s => s.MediaId == m.Id) + _project.Timeline.Audio.Count(a => a.MediaId == m.Id)
+        + _project.Timeline.Overlays.Count(o => o.MediaId == m.Id || o.MaskMediaId == m.Id)
+        + _project.Media.Count(o => o.AudioReplacementId == m.Id);
+
+    private void SelectMedia(string id)
+    {
+        var row = _mediaRows.FirstOrDefault(r => r.Id == id);
+        if (row != null) MediaList.SelectedItem = row;
+    }
+
+    private MediaItem? SelectedMedia => MediaList.SelectedItem is MediaRow r ? _project.FindMedia(r.Id) : null;
+
+    private void OnMediaSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        RefreshMediaInfo();
+        if (!_refreshingBin) UpdateSourceTab();
+    }
+
+    private void OnMediaDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (SelectedMedia is { } m) ShowSource(m, null);
+    }
+
+    // ---- Audio replacement (media bin context menu) ----
+
+    private void OnReplaceAudioMenuOpened(object sender, RoutedEventArgs e)
+    {
+        ReplaceAudioMenu.Items.Clear();
+        var m = SelectedMedia;
+        if (m == null || m.Kind != MediaKind.Video) return;
+        void Add(string header, string? id, bool enabled = true)
+        {
+            var item = new MenuItem { Header = header.Replace("_", "__"), IsCheckable = true, IsChecked = m.AudioReplacementId == id, IsEnabled = enabled };
+            item.Click += (_, _) => SetAudioReplacement(m, id);
+            ReplaceAudioMenu.Items.Add(item);
+        }
+        Add(m.Info?.HasAudio == false ? "(none – silence)" : "(the file's own audio)", null);
+        var others = _project.Media.Where(o => o != m && o.CanProvideAudio).ToList();
+        if (others.Count > 0) ReplaceAudioMenu.Items.Add(new Separator());
+        foreach (var o in others) Add(o.FileName, o.Id);
+    }
+
+    private void OnMediaContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        ReplaceAudioMenu.IsEnabled = SelectedMedia is { Kind: MediaKind.Video };
+        AddAsOverlayMenu.IsEnabled = SelectedMedia is { Kind: MediaKind.Video or MediaKind.Image };
+        AddAsAudioMenu.Visibility = SelectedMedia is { Kind: MediaKind.Video, CanProvideAudio: true } ? Visibility.Visible : Visibility.Collapsed;
+        // Keep the submenu arrow: it is filled when opened.
+        if (ReplaceAudioMenu.Items.Count == 0) ReplaceAudioMenu.Items.Add(new MenuItem { Header = "(none)" });
+    }
+
+    private void SetAudioReplacement(MediaItem m, string? id)
+    {
+        if (m.AudioReplacementId == id) return;
+        Checkpoint("Replace audio");
+        m.AudioReplacementId = id;
+        ProjectChanged();
+        SetStatus(id == null ? $"{m.FileName} uses its own audio." : $"{m.FileName} now uses the audio of {_project.FindMedia(id)?.FileName}.");
+    }
+
+    private void OnMediaShowSource(object sender, RoutedEventArgs e) => ShowSelectedSource();
+
+    private Point _binDragStart;
+    private void OnMediaMouseDown(object sender, MouseButtonEventArgs e) => _binDragStart = e.GetPosition(MediaList);
+
+    private void OnMediaMouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || SelectedMedia is not { } m) return;
+        var d = e.GetPosition(MediaList) - _binDragStart;
+        if (Math.Abs(d.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(d.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        if (e.OriginalSource is DependencyObject src && FindAncestor<ListBoxItem>(src) == null) return;
+        DragDrop.DoDragDrop(MediaList, new DataObject(TimelineView.MediaDragFormat, m.Id), DragDropEffects.Copy);
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? d) where T : DependencyObject
+    {
+        while (d != null && d is not T) d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+        return d as T;
+    }
+
+    private void OnAddSelectedMedia(object sender, RoutedEventArgs e)
+    {
+        if (SelectedMedia is not { } m) { SetStatus("Select media in the bin first."); return; }
+        if (m.Kind == MediaKind.Audio) AddAudioClip(m, Timeline.Playhead, lane: null);
+        else AddToTimeline(m, 0, null);
+    }
+
+    private void OnAddSelectedMediaAudio(object sender, RoutedEventArgs e)
+    {
+        if (SelectedMedia is { } m) AddAudioClip(m, Timeline.Playhead, lane: null);
+    }
+
+    private void OnMediaDroppedOnTimeline(string mediaId, int index)
+    {
+        if (_project.FindMedia(mediaId) is { } m) AddToTimeline(m, 0, null, index);
+    }
+
+    private void OnAudioDroppedOnTimeline(string mediaId, int lane, int frame)
+    {
+        if (_project.FindMedia(mediaId) is { } m) AddAudioClip(m, frame, lane);
+    }
+
+    private void OnOverlayDroppedOnTimeline(string mediaId, int lane, int frame)
+    {
+        if (_project.FindMedia(mediaId) is { } m) AddOverlay(m, frame, lane);
+    }
+
+    /// <summary>Puts a media item over the picture (above the video, below the text), centred in the frame.</summary>
+    private void AddOverlay(MediaItem m, int frame, int? lane = null)
+    {
+        if (SimpleMode) return;
+        if (m.Kind == MediaKind.Audio) { SetStatus($"{m.FileName} is audio-only: it cannot be an overlay."); return; }
+        Checkpoint("Add overlay");
+        var o = Edits.AddOverlay(_project, m, frame, lane: lane);
+        CentreOverlay(o);
+        Timeline.Selection = new TimelineSel(TimelineItemKind.Overlay, _project.Timeline.Overlays.IndexOf(o));
+        ProjectChanged();
+        SetStatus($"Added {m.FileName} as an overlay on overlay lane {o.Lane + 1} at {Timecode.Format(_project.Settings.Fps.SecondsFor(o.Start))}.");
+    }
+
+    /// <summary>Default placement: centred in the frame.</summary>
+    private void CentreOverlay(OverlayItem o)
+    {
+        var s = _project.Settings;
+        int? w = o.Width, h = o.Height;
+        if (o.Kind == OverlayKind.Media)
+        {
+            var info = _project.FindMedia(o.MediaId)?.Info;
+            w ??= info?.Width > 0 ? info.Width : null;
+            h ??= info?.Height > 0 ? info.Height : null;
+        }
+        if (w is > 0 && h is > 0)
+        {
+            o.X = (s.Width - w.Value) / 2;
+            o.Y = (s.Height - h.Value) / 2;
+        }
+    }
+
+    /// <summary>Adds a semi-transparent colour plate at the playhead (a backing bar for text, a dimmed region, …).</summary>
+    private void AddBox()
+    {
+        if (SimpleMode) return;
+        var s = _project.Settings;
+        int width = Math.Max(16, s.Width / 2), height = Math.Max(16, s.Height / 6);
+        int start = Timeline.Playhead;
+        Checkpoint("Add box");
+        var o = Edits.AddBox(_project, start, Math.Max(1, s.Fps.FramesFor(3)), width, height);
+        o.X = (s.Width - width) / 2;
+        o.Y = (int)(s.Height * 0.72);
+        o.Opacity = 0.7;
+        Timeline.Selection = new TimelineSel(TimelineItemKind.Overlay, _project.Timeline.Overlays.IndexOf(o));
+        ProjectChanged();
+        SetStatus($"Added a {width}×{height} box on overlay lane {o.Lane + 1} at {Timecode.Format(s.Fps.SecondsFor(start))}.");
+    }
+
+    private void OnAddOverlay(object sender, RoutedEventArgs e)
+    {
+        if (SelectedMedia is not { } m) { SetStatus("Select media in the bin first (or drop it on an overlay lane)."); return; }
+        AddOverlay(m, Timeline.Playhead);
+    }
+
+    private void OnAddBox(object sender, RoutedEventArgs e) => AddBox();
+
+    /// <summary>Adds a blur box (blurs the picture beneath it, not the text) at the playhead, centred.</summary>
+    private void AddBlur()
+    {
+        if (SimpleMode) return;
+        var s = _project.Settings;
+        int start = Timeline.Playhead;
+        Checkpoint("Add blur box");
+        var o = Edits.AddBlur(_project, start, Math.Max(1, s.Fps.FramesFor(3)));
+        Timeline.Selection = new TimelineSel(TimelineItemKind.Overlay, _project.Timeline.Overlays.IndexOf(o));
+        ProjectChanged();
+        SetStatus($"Added a {o.Width}×{o.Height} blur box on overlay lane {o.Lane + 1} at {Timecode.Format(s.Fps.SecondsFor(start))}.");
+    }
+
+    private void OnAddBlur(object sender, RoutedEventArgs e) => AddBlur();
+
+    /// <summary>The "Add ▾" button opens its menu below itself.</summary>
+    private void OnAddButtonClick(object sender, RoutedEventArgs e)
+    {
+        AddMenu.PlacementTarget = AddButton;
+        AddMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        AddMenu.IsOpen = true;
+    }
+
+    private void OnAddMenuOpened(object sender, RoutedEventArgs e)
+    {
+        var m = SelectedMedia;
+        AddMenuOverlay.IsEnabled = m is { Kind: MediaKind.Video or MediaKind.Image };
+        AddMenuAudio.IsEnabled = m is { CanProvideAudio: true };
+        AddMenuOverlay.ToolTip = AddMenuOverlay.IsEnabled ? null : "Select a video or image in the media bin first";
+        AddMenuAudio.ToolTip = AddMenuAudio.IsEnabled ? null : "Select media with audio in the media bin first";
+        ToolTipService.SetShowOnDisabled(AddMenuOverlay, true);
+        ToolTipService.SetShowOnDisabled(AddMenuAudio, true);
+    }
+
+    private void OnAddSelectedMediaOverlay(object sender, RoutedEventArgs e)
+    {
+        if (SelectedMedia is { } m) AddOverlay(m, Timeline.Playhead);
+    }
+
+    /// <summary>Puts a media item's audio on an audio lane (the first free one when <paramref name="lane"/> is null).</summary>
+    private void AddAudioClip(MediaItem m, int frame, int? lane)
+    {
+        if (!m.CanProvideAudio) { SetStatus($"{m.FileName} has no audio."); return; }
+        Checkpoint("Add audio clip");
+        var clip = Edits.AddAudio(_project, m, frame, lane: lane);
+        Timeline.Selection = new TimelineSel(TimelineItemKind.Audio, _project.Timeline.Audio.IndexOf(clip));
+        ProjectChanged();
+        SetStatus($"Added the audio of {m.FileName} on audio lane {clip.Lane + 1} at {Timecode.Format(_project.Settings.Fps.SecondsFor(clip.Start))}.");
+    }
+
+    private void AddEmptyClip()
+    {
+        int index = Timeline.SelectedIndex >= 0 ? Timeline.SelectedIndex + 1 : -1;
+        Checkpoint("Add empty clip");
+        var seg = Edits.AddEmptyClip(_project, index: index);
+        Timeline.SelectedIndex = _project.Timeline.Main.IndexOf(seg);
+        int start = _project.Timeline.LayoutMain().Starts[Timeline.SelectedIndex];
+        _modeFrames[PreviewMode.Timeline] = start;
+        ShowTimeline();
+        ProjectChanged();
+        SetStatus($"Added an empty clip ({seg.Length} frames). Change its length and colour in the inspector.");
+    }
+
+    private void OnAddEmptyClip(object sender, RoutedEventArgs e) => AddEmptyClip();
+
+    /// <summary>Adds a range of media after the selected segment (or at <paramref name="index"/>, or the end).</summary>
+    private void AddToTimeline(MediaItem m, int @in, int? @out, int index = -1)
+    {
+        if (_mediaStatus.TryGetValue(m.Id, out var st) && st.Error)
+        {
+            SetStatus($"{m.FileName}: {st.Text}");
+            return;
+        }
+        if (index < 0 && Timeline.SelectedIndex >= 0) index = Timeline.SelectedIndex + 1;
+        Checkpoint("Add to timeline");
+        var seg = Edits.AddSegment(_project, m, @in, @out, index);
+        int idx = _project.Timeline.Main.IndexOf(seg);
+        Timeline.SelectedIndex = idx;
+        ProjectChanged();
+        var (starts, _) = _project.Timeline.LayoutMain();
+        SetStatus($"Added {m.FileName} [{seg.In}..{seg.Out}] at {Timecode.Format(_project.Settings.Fps.SecondsFor(starts[idx]))}.");
+        if (_mode == PreviewMode.Timeline) _modeFrames[PreviewMode.Timeline] = starts[idx];
+    }
+
+    private void OnRemoveMedia(object sender, RoutedEventArgs e) => RemoveSelectedMedia();
+
+    private void RemoveSelectedMedia()
+    {
+        if (SelectedMedia is not { } m) return;
+        int uses = Uses(m);
+        if (uses > 0 && MessageBox.Show(this, $"{m.FileName} is used {uses} time(s) (segments, audio clips or audio replacement). Remove it and those uses?", "Remove media",
+                MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        Checkpoint("Remove media");
+        Edits.RemoveMedia(_project, m);
+        if (_sourceMedia == m)
+        {
+            _sourceMedia = null;
+            _sourceSegment = null;
+        }
+        ProjectChanged();
+    }
+
+    // ---- Source viewer ---------------------------------------------------------------------------------
+
+    private static bool CanShowSource(MediaItem? media) => media != null && File.Exists(media.Path);
+
+    private void UpdateSourceTab()
+    {
+        var media = SelectedMedia;
+        if (!CanShowSource(media))
+        {
+            if (SourceTab.IsSelected) ShowTimeline();
+            SourceTab.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        SourceTab.Visibility = Visibility.Visible;
+        if (SourceTab.IsSelected)
+        {
+            if (media != _sourceMedia) ShowSource(media!, null);
+            else UpdateMarks();
+        }
+    }
+
+    private void ShowSelectedSource()
+    {
+        if (SelectedMedia is { } media)
+            ShowSource(media, media == _sourceMedia && _sourceSegment != null && _project.Timeline.Main.Contains(_sourceSegment) ? _sourceSegment : null);
+        else SetStatus("Select a file in the media bin to preview it on its own.");
+    }
+
+    private void EditSegmentInSource(int idx)
+    {
+        if (idx < 0 || idx >= _project.Timeline.Main.Count) return;
+        var seg = _project.Timeline.Main[idx];
+        if (_project.FindMedia(seg.MediaId) is { } m) ShowSource(m, seg, editSegment: true);
+    }
+
+    private async void ShowSource(MediaItem m, Segment? segment, int keepFrame = -1, bool editSegment = false)
+    {
+        if (!CanShowSource(m))
+        {
+            SetStatus($"{m.FileName}: file not found.");
+            UpdateSourceTab();
+            return;
+        }
+
+        Preview.Stop();
+        bool sameMedia = _sourceMedia == m;
+        _sourceMedia = m;
+        _sourceSegment = segment;
+        SelectMedia(m.Id);
+        SetMode(PreviewMode.Source);
+        _openTimelineScript = null;
+        if (editSegment && segment != null)
+        {
+            _markIn = segment.In;
+            _markOut = segment.Out;
+        }
+        else if (!sameMedia)
+        {
+            _markIn = _markOut = null;
+        }
+        Preview.Badge = "Source: " + m.FileName + (segment != null ? "  (editing segment)" : "");
+
+        var g = ScriptGenerator.GenerateMediaPreview(_project, m, segment?.Fit, GeneratorOptions());
+        string path = Path.Combine(_tempDir, "source.avs");
+        File.WriteAllText(path, g.Text);
+        int frame = keepFrame >= 0 ? keepFrame : editSegment && segment != null ? segment.In : sameMedia ? _modeFrames[PreviewMode.Source] : 0;
+        int loadId = ++_previewLoadId;
+        var open = Preview.OpenAsync(path, frame, $"Loading {m.FileName}… (first open may index the file)",
+            clearPrevious: true, pictureNote: m.Kind == MediaKind.Audio ? "Audio-only preview" : null);
+        UpdateMarks();
+        string? err = await open;
+        if (loadId != _previewLoadId || _sourceMedia != m) return;
+        if (err != null) SetStatus($"{m.FileName}: {FirstLine(err.Replace("Script error:", "").Trim())}");
+        else if (Preview.Info is { } info && m.Kind == MediaKind.Video && !m.IsMeasured(_project.Settings.Fps))
+        {
+            m.FrameCount = info.FrameCount;
+            m.FrameCountFps = _project.Settings.Fps;
+            RefreshBin();
+        }
+        UpdateMarks();
+    }
+
+    private void UpdateMarks()
+    {
+        bool audioOnly = _sourceMedia?.Kind == MediaKind.Audio;
+        SourceRangeBar.Visibility = audioOnly ? Visibility.Collapsed : Visibility.Visible;
+        Preview.SetMarks(audioOnly ? null : _markIn, audioOnly ? null : _markOut);
+        int? len = _markIn != null || _markOut != null
+            ? (_markOut ?? (Preview.Info?.FrameCount - 1 ?? 0)) - (_markIn ?? 0) + 1 : null;
+        MarkText.Text = $"in {(_markIn?.ToString() ?? "start")}  out {(_markOut?.ToString() ?? "end")}" +
+                        (len is int l && l > 0 ? $"  ({Timecode.Format(_project.Settings.Fps.SecondsFor(l))})" : "");
+        MarkInButton.IsEnabled = MarkOutButton.IsEnabled = SourceAddButton.IsEnabled = UpdateSegmentButton.IsEnabled = Preview.Info is { FrameCount: > 0 };
+        UpdateSegmentButton.Visibility = _sourceSegment != null && _project.Timeline.Main.Contains(_sourceSegment)
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SetMarkIn()
+    {
+        _markIn = Preview.CurrentFrame;
+        if (_markOut < _markIn) _markOut = null;
+        UpdateMarks();
+    }
+
+    private void SetMarkOut()
+    {
+        _markOut = Preview.CurrentFrame;
+        if (_markIn > _markOut) _markIn = null;
+        UpdateMarks();
+    }
+
+    private void OnMarkIn(object sender, RoutedEventArgs e) => SetMarkIn();
+    private void OnMarkOut(object sender, RoutedEventArgs e) => SetMarkOut();
+
+    private (int In, int Out)? SourceRange()
+    {
+        if (_sourceMedia?.Kind == MediaKind.Audio || Preview.Info is not { FrameCount: > 0 } || !SourceTab.IsSelected) return null;
+        int last = Preview.Info.FrameCount - 1;
+        int a = Math.Clamp(_markIn ?? 0, 0, last), b = Math.Clamp(_markOut ?? last, 0, last);
+        return a <= b ? (a, b) : (b, a);
+    }
+
+    private void OnSourceAdd(object sender, RoutedEventArgs e)
+    {
+        if (_sourceMedia == null || SourceRange() is not { } r) return;
+        AddToTimeline(_sourceMedia, r.In, r.Out);
+        _sourceSegment = null;
+        UpdateMarks();
+    }
+
+    private void OnSourceUpdate(object sender, RoutedEventArgs e)
+    {
+        if (_sourceSegment == null || SourceRange() is not { } r || !_project.Timeline.Main.Contains(_sourceSegment)) return;
+        Checkpoint("Change segment range");
+        _sourceSegment.In = r.In;
+        _sourceSegment.Out = r.Out;
+        Timeline.SelectedIndex = _project.Timeline.Main.IndexOf(_sourceSegment);
+        ProjectChanged();
+        SetStatus($"Segment set to [{r.In}..{r.Out}].");
+    }
+
+    private void OnEditSegmentInSource(object sender, RoutedEventArgs e) => EditSegmentInSource(Timeline.SelectedIndex);
+
+    // ---- Timeline edits ------------------------------------------------------------------------------------
+
+    private void Split()
+    {
+        int frame = Timeline.Playhead;
+        if (!Edits.CanSplitAt(_project, frame))
+        {
+            int at = Edits.HitTest(_project, frame);
+            SetStatus(at >= 0 && _project.Timeline.Main[at].Loops > 1
+                ? (SimpleMode ? "A looped segment can't be split. Switch to Advanced mode to change its Loop setting."
+                    : "A looped segment can't be split: set its Loop back to 1 first.")
+                : "Nothing to split here (the playhead is on a segment boundary or outside the timeline).");
+            return;
+        }
+        Checkpoint("Split");
+        var b = Edits.SplitAt(_project, frame)!;
+        Timeline.SelectedIndex = _project.Timeline.Main.IndexOf(b);
+        ProjectChanged();
+    }
+
+    private void OnSplit(object sender, RoutedEventArgs e) => Split();
+
+    /// <summary>Deletes the selected segment, text item or audio clip.</summary>
+    private void DeleteSelectedSegment()
+    {
+        var (kind, idx) = Timeline.Selection;
+        var tl = _project.Timeline;
+        switch (kind)
+        {
+            case TimelineItemKind.Segment:
+                Checkpoint("Delete segment");
+                tl.Main.RemoveAt(idx);
+                Timeline.SelectedIndex = Math.Min(idx, tl.Main.Count - 1);
+                break;
+            case TimelineItemKind.Overlay:
+                if (SimpleMode) return;
+                Checkpoint("Delete overlay");
+                tl.Overlays.RemoveAt(idx);
+                Timeline.Selection = TimelineSel.None;
+                break;
+            case TimelineItemKind.Text:
+                Checkpoint("Delete text");
+                tl.Texts.RemoveAt(idx);
+                Timeline.Selection = TimelineSel.None;
+                break;
+            case TimelineItemKind.Audio:
+                Checkpoint("Delete audio clip");
+                tl.Audio.RemoveAt(idx);
+                Timeline.Selection = TimelineSel.None;
+                break;
+            default:
+                return;
+        }
+        ProjectChanged();
+    }
+
+    private void AddText()
+    {
+        var fps = _project.Settings.Fps;
+        int start = Timeline.Playhead;
+        Checkpoint("Add text");
+        var t = Edits.AddText(_project, start, Math.Max(1, fps.FramesFor(3)), "Text");
+        Timeline.Selection = new TimelineSel(TimelineItemKind.Text, _project.Timeline.Texts.IndexOf(t));
+        ProjectChanged();
+        SetStatus($"Added text at {Timecode.Format(fps.SecondsFor(start))} on text lane {t.Lane + 1}.");
+        // Ready to type.
+        Dispatcher.BeginInvoke(() => { TextBody.Focus(); TextBody.SelectAll(); }, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    private void OnAddText(object sender, RoutedEventArgs e) => AddText();
+
+    private void OnTimelineItemDoubleClicked(TimelineSel item)
+    {
+        if (item.Kind == TimelineItemKind.Segment) EditSegmentInSource(item.Index);
+        else if (item.Kind == TimelineItemKind.Text) { TextBody.Focus(); TextBody.SelectAll(); }
+    }
+
+    private void OnDeleteSegment(object sender, RoutedEventArgs e) => DeleteSelectedSegment();
+}
