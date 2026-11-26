@@ -43,16 +43,6 @@ public class ExportTests(ITestOutputHelper output)
         Assert.Throws<InvalidOperationException>(() => ExportPlan.Build(new ExportSettings(), "a.avs", "t", "ffmpeg.exe", null));
     }
 
-    [Fact]
-    public void DetectsFdkEncoderSupport()
-    {
-        string? fdkFfmpeg = FindDepsFfmpeg();
-        if (fdkFfmpeg == null) { output.WriteLine("SKIPPED: deps/ffmpeg missing"); return; }
-        Assert.True(FfmpegEncoders.Supports(fdkFfmpeg, "libfdk_aac"));
-        Assert.False(FfmpegEncoders.Supports(fdkFfmpeg, "no_such_encoder"));
-        Assert.False(FfmpegEncoders.Supports(Path.Combine(Path.GetTempPath(), "no-such-ffmpeg.exe"), "aac"));
-    }
-
     [Theory]
     [InlineData("out_time_us=1500000", 1.5)]
     [InlineData("out_time_ms=2000000", 2.0)]

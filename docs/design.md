@@ -22,7 +22,8 @@ the user. Next: M4 (custom code), to be planned.
 | M3c-b Speed/loop/crop/blur UI, "Add ▾" menu | ✅ done, tested by user | `9c5e3fe` … `02e033a` |
 | M4 custom code, M5 polish | planned | |
 
-122 tests pass, clean build, 0 warnings. Export now offers native ffmpeg AAC,
+121 tests pass (removed `DetectsFdkEncoderSupport`, which assumed the local deps
+ffmpeg had FDK support), clean build, 0 warnings. Export now offers native ffmpeg AAC,
 FDK AAC (`libfdk_aac` VBR, only when the selected ffmpeg lists it) and qaac in
 that UI order; default preference is qaac → FDK → native. A follow-up fixed missing dialogue in
 `vids/pe.mkv`: its English AAC is 5.1, and the previous stereo normalization took
@@ -37,7 +38,7 @@ option were removed: Ctrl+O opens projects only, and video export uses the timel
 The centre tabs are now **Preview** (always the timeline), **Script** (generated code),
 and **Source** (only when an available media file is selected). Source follows bin selection
 while active and returns to Preview if no available media is selected. Audio-only files can
-be played in isolation with the usual transport and without video in/out controls. F2/F3 and double-click
+be played in isolation with the usual transport and without video in/out controls. F2/F4 and double-click
 still work. Imported scripts remain external dependencies
 (not editable sub-timelines); keep
 their files and plugins available and import only scripts you trust. If a script
@@ -57,7 +58,7 @@ don't reach WPF, so the agent can't drive it.
 
 1. Audio-only files import (bin shows `~N frames` from ffprobe; no `MediaMeasurer`).
    "Add to timeline" puts them on the first free audio lane at the playhead.
-   Double-click/F3 now opens audio-only Source preview.
+   Double-click/F4 now opens audio-only Source preview.
 2. `TimelineView`: header gutter; under the main track, text lanes and audio
    lanes, each group showing only its used lanes (min 1, no empty spare lane – user's
    request). Dragging an item below the last lane creates one new lane, only if the
@@ -353,6 +354,15 @@ Done in M3c-b (UI): see below.
   startup/title bar, File menu, text inspector, alignment dropdown, Bold toggle,
   Script tab, Add menu including disabled entries, and unchanged light Project settings
   dialog. User to review appearance, hover and mouse interactions; no drag automation.
+
+### Timeline bar alignment (implemented)
+
+- Add/Delete/Split remain on the left; Zoom to fit and Export video remain in that
+  order on the right of the same bar. Timeline info is centred in the remaining
+  space, with ellipsis when space is tight.
+- View menu now lists Timeline (F2), Script (F3), Source (F4); keyboard bindings,
+  Source tooltip and shortcut help match.
+- Clean solution build (0 warnings/errors); visual review left to the user.
 
 ### Windows icons (implemented)
 

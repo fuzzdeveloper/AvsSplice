@@ -82,17 +82,18 @@
                 <MenuItem x:Name="UndoItem" Header="_Undo" InputGestureText="Ctrl+Z" Command="Undo" />
                 <MenuItem x:Name="RedoItem" Header="_Redo" InputGestureText="Ctrl+Y" Command="Redo" />
                 <Separator />
-                <MenuItem Header="_Split at playhead" InputGestureText="S" Click="OnSplit" />
                 <MenuItem Header="Add _text at playhead" InputGestureText="T" Click="OnAddText" />
                 <MenuItem Header="Add _overlay from selected media" Click="OnAddOverlay" />
-                <MenuItem Header="Add _box (plate) at playhead" InputGestureText="B" Click="OnAddBox" />
-                <MenuItem Header="Add b_lur box at playhead" InputGestureText="U" Click="OnAddBlur" />
+                <MenuItem Header="Add _box at playhead" InputGestureText="B" Click="OnAddBox" />
+                <MenuItem Header="Add bl_ur box at playhead" InputGestureText="U" Click="OnAddBlur" />
+                <Separator />
                 <MenuItem Header="_Delete selected" InputGestureText="Del" Click="OnDeleteSegment" />
+                <MenuItem Header="_Split at playhead" InputGestureText="S" Click="OnSplit" />
             </MenuItem>
             <MenuItem Header="_View">
                 <MenuItem Header="_Timeline" InputGestureText="F2" Click="OnShowTimeline" />
-                <MenuItem Header="_Source viewer" InputGestureText="F3" Click="OnShowSource" />
-                <MenuItem Header="Generated s_cript" InputGestureText="F4" Click="OnShowScriptTab" />
+                <MenuItem Header="_Script" InputGestureText="F3" Click="OnShowScriptTab" />
+                <MenuItem Header="S_ource" InputGestureText="F4" Click="OnShowSource" />
                 <Separator />
                 <MenuItem Header="Preview colour _matrix" x:Name="MatrixMenu">
                     <MenuItem Header="Auto (709 for HD, else 601)" Tag="Auto" IsCheckable="True" IsChecked="True" Click="OnMatrix" />
@@ -198,7 +199,7 @@
                                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
                         </DockPanel>
                     </TabItem>
-                    <TabItem Header="Source" x:Name="SourceTab" Visibility="Collapsed" ToolTip="Preview the selected media on its own (F3)">
+                    <TabItem Header="Source" x:Name="SourceTab" Visibility="Collapsed" ToolTip="Preview the selected media on its own (F4)">
                         <DockPanel>
                             <Border x:Name="SourceRangeBar" DockPanel.Dock="Bottom" Background="#FF303034" Padding="6,4">
                                 <WrapPanel>
@@ -464,25 +465,34 @@
 
             <!-- Timeline -->
             <DockPanel Grid.Row="2" Background="#FF252526">
-                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4">
-                    <Button Style="{StaticResource BarButton}" x:Name="AddButton" Content="Add ▾" Click="OnAddButtonClick" ToolTip="Add text, a box, a blur box, or the selected media as an overlay or audio, at the playhead">
-                        <Button.ContextMenu>
-                            <ContextMenu x:Name="AddMenu" Opened="OnAddMenuOpened">
-                                <MenuItem Header="_Text" InputGestureText="T" Click="OnAddText" />
-                                <MenuItem Header="_Box (colour plate)" InputGestureText="B" Click="OnAddBox" />
-                                <MenuItem Header="B_lur box" InputGestureText="U" Click="OnAddBlur" />
-                                <Separator />
-                                <MenuItem x:Name="AddMenuOverlay" Header="_Overlay from selected media" Click="OnAddOverlay" />
-                                <MenuItem x:Name="AddMenuAudio" Header="_Audio from selected media" Click="OnAddSelectedMediaAudio" />
-                            </ContextMenu>
-                        </Button.ContextMenu>
-                    </Button>
-                    <Button Style="{StaticResource BarButton}" x:Name="DeleteButton" Content="Delete [Del]" Click="OnDeleteSegment" ToolTip="Delete the selected segment, overlay, text or audio clip" />
-                    <Button Style="{StaticResource BarButton}" x:Name="SplitButton" Content="Split [S]" Click="OnSplit" ToolTip="Split the segment under the playhead" />
-                    <Button Style="{StaticResource BarButton}" Content="Zoom to fit" Click="OnZoomTimelineFit" ToolTip="Ctrl+wheel zooms, wheel scrolls" />
-                    <Button x:Name="ExportButton" Style="{StaticResource BarButton}" Content="Export video…" Command="{StaticResource ExportCommand}" ToolTip="Render to MP4 with x264 + AAC (Ctrl+E)" />
-                    <TextBlock x:Name="TimelineInfo" Foreground="#FFAAAAAA" VerticalAlignment="Center" Margin="10,0" />
-                </StackPanel>
+                <Grid DockPanel.Dock="Top" Margin="4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                        <Button Style="{StaticResource BarButton}" x:Name="AddButton" Content="Add ▾" Click="OnAddButtonClick" ToolTip="Add text, a box, a blur box, or the selected media as an overlay or audio, at the playhead">
+                            <Button.ContextMenu>
+                                <ContextMenu x:Name="AddMenu" Opened="OnAddMenuOpened">
+                                    <MenuItem Header="_Text" InputGestureText="T" Click="OnAddText" />
+                                    <MenuItem Header="_Box (colour plate)" InputGestureText="B" Click="OnAddBox" />
+                                    <MenuItem Header="B_lur box" InputGestureText="U" Click="OnAddBlur" />
+                                    <Separator />
+                                    <MenuItem x:Name="AddMenuOverlay" Header="_Overlay from selected media" Click="OnAddOverlay" />
+                                    <MenuItem x:Name="AddMenuAudio" Header="_Audio from selected media" Click="OnAddSelectedMediaAudio" />
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                        <Button Style="{StaticResource BarButton}" x:Name="DeleteButton" Content="Delete [Del]" Click="OnDeleteSegment" ToolTip="Delete the selected segment, overlay, text or audio clip" />
+                        <Button Style="{StaticResource BarButton}" x:Name="SplitButton" Content="Split [S]" Click="OnSplit" ToolTip="Split the segment under the playhead" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" x:Name="TimelineInfo" Foreground="#FFAAAAAA" VerticalAlignment="Center" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="10,0" />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal">
+                        <Button Style="{StaticResource BarButton}" Content="Zoom to fit" Click="OnZoomTimelineFit" ToolTip="Ctrl+wheel zooms, wheel scrolls" />
+                        <Button x:Name="ExportButton" Style="{StaticResource BarButton}" Content="Export video…" Command="{StaticResource ExportCommand}" ToolTip="Render to video file (Ctrl+E)" />
+                    </StackPanel>
+                </Grid>
                 <ScrollBar x:Name="TimelineScroll" DockPanel.Dock="Bottom" Orientation="Horizontal" Scroll="OnTimelineScroll" />
                 <ctl:TimelineView x:Name="Timeline" />
             </DockPanel>

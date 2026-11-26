@@ -287,7 +287,7 @@ AvsEditor.slnx
   (tool paths with auto-detected hints), `ExportDialog` (output, CRF slider, preset/tune, native AAC / FDK AAC / qaac with
   unavailable choices disabled, progress/ETA, log, Play / Show in folder).
 
-## Tests (`tests/AvsEditor.Tests`, 122 tests, ~5 s + build)
+## Tests (`tests/AvsEditor.Tests`, 121 tests, ~5 s + build)
 
 - `CoreTests.cs`: rationals, JSON round trip (including overlays), prober parsing,
   generator snapshots, `EditsTests` (add/split/move/rescale/lanes/undo, overlay lane
@@ -309,7 +309,7 @@ AvsEditor.slnx
   boundaries including overlong items, FPS rescaling with nonzero in points and the
   saved test-project audio range. Pure model tests, no simulated mouse dragging.
 - `M3cTests.cs`: speed length formula (matches ChangeFPS), JSON, split, rescale, generator output.
-- `ExportTests.cs`: plan arguments, FFmpeg encoder detection, progress parsing, real
+- `ExportTests.cs`: plan arguments, progress parsing, real
   exports (qaac, native AAC and FDK via `deps/ffmpeg`) verified with ffprobe,
   failing-script error log.
 - Runtime tests return early (pass) when media/tools are missing. Never use

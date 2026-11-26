@@ -131,8 +131,8 @@ public partial class MainWindow : Window
             _openTimelineScript = null;
             ++_previewLoadId;
             Preview.ShowPlaceholder(_project.Media.Count == 0
-                ? "Import media or .avs clips (Ctrl+I or drop them here),\nthen add them to the timeline."
-                : "Drag media from the bin onto the timeline below,\nor double-click media to choose in/out points.");
+                ? "Import media (Ctrl+I or drop them into media bin on left),\nthen add it to the timeline."
+                : "Drag media from the media bin on left, to the timeline below.");
             return;
         }
         if (g.Text == _openTimelineScript && Preview.Info != null)
@@ -206,8 +206,8 @@ public partial class MainWindow : Window
         switch (e.Key)
         {
             case Key.F2: ShowTimeline(); e.Handled = true; return;
-            case Key.F3: ShowSelectedSource(); e.Handled = true; return;
-            case Key.F4: CenterTabs.SelectedItem = ScriptTab; e.Handled = true; return;
+            case Key.F3: CenterTabs.SelectedItem = ScriptTab; e.Handled = true; return;
+            case Key.F4: ShowSelectedSource(); e.Handled = true; return;
             case Key.F5: ReloadPreview(); e.Handled = true; return;
         }
 
@@ -322,8 +322,9 @@ public partial class MainWindow : Window
         "Left / Right\tPrevious / next frame (Shift: 1 s, Ctrl: 10 s)\n" +
         "Home / End\tFirst / last frame\n" +
         "Ctrl+G\tGo to frame\n\n" +
-        "F2 / F3\tTimeline / source preview\n" +
-        "F4\tGenerated script\n" +
+        "F2\tTimeline preview\n" +
+        "F3\tScript\n" +
+        "F4\tSource preview\n" +
         "F5\tReload preview\n" +
         "S\tSplit segment at playhead\n" +
         "Up / Down\tSelect the previous / next item (video, overlays, text, audio)\n" +

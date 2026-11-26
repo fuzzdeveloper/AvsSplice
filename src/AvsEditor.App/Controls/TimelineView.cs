@@ -362,7 +362,7 @@ public sealed class TimelineView : FrameworkElement
         {
             if (_project.Timeline.Main.Count == 0)
             {
-                var ft = Text("Drag media here from the bin, or select media and press “Add to timeline”.", 12, dpi, TextBrush);
+                var ft = Text("Drag media here, or select media and press “Add to timeline”.", 12, dpi, TextBrush);
                 dc.DrawText(ft, new Point(LeftPad + 6, TrackTop + TrackHeight / 2 - ft.Height / 2));
             }
             else DrawMainTrack(dc, w, dpi);
