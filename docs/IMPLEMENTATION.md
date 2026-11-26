@@ -28,7 +28,7 @@ AvsEditor.slnx
 ├─ src/AvsEditor.FrameServer  pipe + shared-memory protocol and client
 ├─ src/AvsEditor.Host         console exe: evaluates scripts out of process
 ├─ src/AvsEditor.Core         model, JSON file, probing, edits/undo, script generator, export
-├─ src/AvsEditor.App          WPF UI (references Core, FrameServer, Host)
+├─ src/AvsEditor.App          WPF UI (references Core, FrameServer, Host, and Avs for text bounds)
 └─ tests/AvsEditor.Tests      xUnit: unit + runtime tests (AviSynth, FFMS2, ffmpeg)
 ```
 
@@ -264,7 +264,18 @@ AvsEditor.slnx
   dialog keeps system styling. Accept writes uppercase six-digit hex; optional outline
   is still disabled by clearing its field manually.
 - `Controls/PreviewPanel`: wraps `PreviewEngine` + transport (play, step, frame box,
-  scrubber with in/out marks, volume, zoom). Also `Timecode.Format`.
+  scrubber with in/out marks, volume, zoom). Also `Timecode.Format`. The picture has a
+  `SelectionCanvas` inside the scroll content: `SetDragTarget(PreviewDragTarget?)` draws
+  the selected overlay/text box and handles move drags (Shift axis lock, Escape cancel),
+  raising `DragCompleted(x, y)` only on mouse-up. Geometry is in project pixels and is
+  transformed through the displayed picture rect, so it follows fit/100% zoom,
+  letterboxing and scrolling; items outside the frame/letterbox are clipped.
+- `Preview/TextBoundsMeasurer`: evaluates a one-frame `BlankClip(...).Subtitle(...)` in
+  the app process to measure the actual text/outline pixels, cached per text/style/position
+  (max 64 entries). It also exposes `DefaultAnchor` (left 8 / centre W/2 / right W-8;
+  top 0 / middle H/2 / bottom H-2), which reproduces AviSynth's omitted-X/Y positions.
+  Any measurement failure falls back to the anchor-only selection. `MainWindow` uses it
+  to build `PreviewDragTarget` and applies a single checkpoint on drag completion.
 - Audio trimming: `Edits.TrimPinnedIn` is shared by audio and overlay edge drags;
   it always enforces the available source length (no exception for old overlong items).
   `AudioMaxLength` provides the source remaining after `In`; `SetAudioIn` preserves length
@@ -281,7 +292,9 @@ AvsEditor.slnx
   when `In` goes down). Drags clamp to `OverlayMaxLength` and keep the current value as a
   floor so an already-too-long item doesn't jump.
 - `Controls/TimelineView`: custom-drawn `FrameworkElement`: header gutter, ruler, main
-  track (segments, dissolve/fade wedges, global fades), overlay lanes, text lanes, audio
+  track (segments, dissolve/fade wedges, global fades; wedges are clipped to the item
+  rect, no outline, so no white line spills past a clip edge; the video lane draws in three
+  passes – fills, then wedges, then labels, so a fade never covers a segment label), overlay lanes, text lanes, audio
   lanes (each group = used lanes, min 1; dragging below the last lane adds one only if the
   item's lane keeps other items; height follows), playhead. Row order top to bottom:
   video, overlays, text, audio. Selection `TimelineSel(Kind, Index)`; `HitItem` → item +
@@ -362,6 +375,8 @@ AvsEditor.slnx
   FPS, JSON/old media defaults, undo, generation/errors; installed-runtime checks for
   all pixel formats, rational FPS, colour/silence, concatenation/dissolve, imported
   video/audio joins and timed text. No external media or FFmpeg dependency.
+- `PreviewDragTests.cs`: default text anchors for all nine alignments, explicit X/Y
+  fallbacks, real runtime Subtitle bounds, and implicit-vs-explicit default positions.
 - `SimpleModeTests.cs`: 29 timing conversion/validation/common-rate round-trip/high-FPS
   preservation and optional app-mode JSON cases, plus STA-WPF property/dialog-OK
   checks for hidden overlay geometry/selection, hidden project-format preservation

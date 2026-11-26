@@ -43,6 +43,7 @@ public partial class MainWindow : Window
         Preview.Volume = _settings.Volume;
         Preview.VolumeChanged += v => _settings.Volume = v;
         Preview.FrameChanged += OnPreviewFrameChanged;
+        Preview.DragCompleted += OnPreviewDragCompleted;
         CenterTabs.SelectionChanged += OnCenterTabChanged;
         RebuildRecentMenu();
 
@@ -82,6 +83,7 @@ public partial class MainWindow : Window
         if (_mode != mode)
         {
             _mode = mode;
+            Preview.SetDragTarget(null);
             if (mode == PreviewMode.Source)
             {
                 TimelinePreviewHost.Content = null;
@@ -179,6 +181,7 @@ public partial class MainWindow : Window
     {
         _modeFrames[_mode] = frame;
         if (_mode == PreviewMode.Timeline) Timeline.Playhead = frame;
+        RefreshPreviewDragTarget();
     }
 
     private void OnTimelineSeek(int frame)
@@ -351,7 +354,8 @@ public partial class MainWindow : Window
         "Ctrl+I\t\tImport media\n\n" +
         "Timeline: drag a video-lane item's right edge to trim; edit its In point in the inspector. " +
         "Drag segments to reorder. Drag either edge of text/audio items to trim, or their bodies to move them (also to another lane). " +
-        "Drop media on an audio lane to add its audio. Double-click a segment to edit it in the source viewer. Ctrl+wheel to zoom." +
+        "Drop media on an audio lane to add its audio. Double-click a segment to edit it in the source viewer. Ctrl+wheel to zoom. " +
+        "With an overlay or text selected at the playhead, drag its box in the preview to set X/Y (Shift locks an axis; Esc cancels)." +
         (SimpleMode ? "" : "\n\nOverlay items also move/trim. Drop media on an overlay lane to place a picture over the video (higher lanes draw on top; text stays above overlays). A looped segment's right edge changes its loop count."),
         "AvsEditor Help");
 
@@ -377,6 +381,7 @@ public partial class MainWindow : Window
     {
         _settings.Save();
         Preview.Shutdown();
+        _textBounds.Dispose();
         _measurer.Dispose();
         try { Directory.Delete(_tempDir, true); } catch { /* ignore */ }
     }

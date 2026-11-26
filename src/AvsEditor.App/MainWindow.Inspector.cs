@@ -91,6 +91,7 @@ public partial class MainWindow
         {
             _refreshingInspector = false;
         }
+        RefreshPreviewDragTarget();
         RefreshMediaInfo();
     }
 

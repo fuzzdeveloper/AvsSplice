@@ -3,10 +3,20 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
 using AvsEditor.App.Preview;
 using AvsEditor.FrameServer;
 
 namespace AvsEditor.App.Controls;
+
+public enum PreviewDragTargetKind { Overlay, Text }
+
+/// <summary>
+/// A selected timeline item's movable area, in project pixels. <see cref="X"/>/<see cref="Y"/> are the
+/// model values the drag starts from (overlay top-left, or text anchor).
+/// </summary>
+public sealed record PreviewDragTarget(
+    PreviewDragTargetKind Kind, Rect Bounds, Point Anchor, bool ShowAnchor, double X, double Y);
 
 /// <summary>Video preview + transport bound to a <see cref="PreviewEngine"/> (one host process).</summary>
 public partial class PreviewPanel : UserControl
@@ -19,10 +29,24 @@ public partial class PreviewPanel : UserControl
     private int _openSequence;
     private int? _markIn, _markOut;
 
+    private PreviewDragTarget? _dragTarget;
+    private bool _dragging;
+    private PreviewDragTarget? _dragStartTarget;
+    private Point _dragMouseStart;
+    private double _dragX, _dragY;
+    private Rect _dragBounds;
+    private Point _dragAnchor;
+
+    private static readonly Brush DragStroke = new SolidColorBrush(Color.FromRgb(0x4E, 0xA1, 0xFF));
+    private static readonly Brush DragFill = new SolidColorBrush(Color.FromArgb(0x28, 0x4E, 0xA1, 0xFF));
+    private static readonly Brush AnchorStroke = new SolidColorBrush(Color.FromRgb(0xFF, 0xC1, 0x07));
+    private static readonly Brush AnchorFill = new SolidColorBrush(Color.FromArgb(0xD0, 0xFF, 0xFF, 0xFF));
+
     public PreviewPanel()
     {
         InitializeComponent();
         CompositionTarget.Rendering += OnRendering;
+        PreviewImage.SizeChanged += (_, _) => DrawSelection();
         UpdateTransport();
     }
 
@@ -30,6 +54,8 @@ public partial class PreviewPanel : UserControl
     public event Action<int>? FrameChanged;
     /// <summary>Raised when the volume slider moves.</summary>
     public event Action<double>? VolumeChanged;
+    /// <summary>Raised when a selection drag ends (new model X/Y in project pixels).</summary>
+    public event Action<double, double>? DragCompleted;
 
     public ScriptInfo? Info => _info;
     public int CurrentFrame => _currentFrame;
@@ -62,7 +88,16 @@ public partial class PreviewPanel : UserControl
             var vis = value ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
             Scroller.HorizontalScrollBarVisibility = vis;
             Scroller.VerticalScrollBarVisibility = vis;
+            DrawSelection();
         }
+    }
+
+    /// <summary>Sets the selected item's movable area, or null to hide it.</summary>
+    public void SetDragTarget(PreviewDragTarget? target)
+    {
+        if (Equals(_dragTarget, target)) return;
+        _dragTarget = target;
+        if (!_dragging) DrawSelection();
     }
 
     // ---- Opening ----------------------------------------------------------------
@@ -87,6 +122,7 @@ public partial class PreviewPanel : UserControl
             var info = await _engine.OpenAsync(path);
             if (seq != _openSequence) return null; // superseded
             _info = info;
+            DrawSelection();
             if (!info.HasVideo)
             {
                 PreviewImage.Source = null;
@@ -129,6 +165,7 @@ public partial class PreviewPanel : UserControl
         _info = null;
         PreviewImage.Source = null;
         _bitmap = null;
+        DrawSelection();
         HideError();
         HideBusy();
         Placeholder.Text = text;
@@ -286,6 +323,210 @@ public partial class PreviewPanel : UserControl
             UpdateTransport();
             FrameChanged?.Invoke(_currentFrame);
         }
+    }
+
+    // ---- Selection drag target --------------------------------------------------------------
+
+    private void DrawSelection()
+    {
+        SelectionCanvas.Children.Clear();
+        SelectionCanvas.Cursor = Cursors.Arrow;
+        if (_info is not { HasVideo: true } || _info.Width <= 0 || _info.Height <= 0)
+        {
+            SelectionCanvas.Clip = null;
+            return;
+        }
+
+        var (scale, ox, oy, content) = ViewTransform();
+        if (content.IsEmpty)
+        {
+            SelectionCanvas.Clip = null;
+            return;
+        }
+        // Never paint the box over the letterbox/black surround.
+        SelectionCanvas.Clip = new RectangleGeometry(content);
+
+        var target = _dragging ? _dragStartTarget : _dragTarget;
+        if (target == null) return;
+
+        Rect bounds = _dragging ? _dragBounds : target.Bounds;
+        Point anchor = _dragging ? _dragAnchor : target.Anchor;
+        if (bounds.Width > 0 && bounds.Height > 0)
+        {
+            var rect = new Rectangle
+            {
+                Width = Math.Max(1, bounds.Width * scale),
+                Height = Math.Max(1, bounds.Height * scale),
+                Stroke = DragStroke,
+                StrokeThickness = 1.5,
+                Fill = DragFill,
+                IsHitTestVisible = false,
+            };
+            if (target.Kind == PreviewDragTargetKind.Text)
+                rect.StrokeDashArray = new DoubleCollection { 4, 3 };
+            Canvas.SetLeft(rect, ox + bounds.X * scale);
+            Canvas.SetTop(rect, oy + bounds.Y * scale);
+            SelectionCanvas.Children.Add(rect);
+        }
+
+        if (target.ShowAnchor)
+        {
+            double ax = ox + anchor.X * scale, ay = oy + anchor.Y * scale;
+            const double arm = 7;
+            foreach (var line in new[]
+            {
+                new Line { X1 = ax - arm, Y1 = ay, X2 = ax + arm, Y2 = ay },
+                new Line { X1 = ax, Y1 = ay - arm, X2 = ax, Y2 = ay + arm },
+            })
+            {
+                line.Stroke = AnchorStroke;
+                line.StrokeThickness = 1.5;
+                line.IsHitTestVisible = false;
+                SelectionCanvas.Children.Add(line);
+            }
+            var dot = new Ellipse
+            {
+                Width = 9, Height = 9, Fill = AnchorFill, Stroke = AnchorStroke,
+                StrokeThickness = 1.5, IsHitTestVisible = false,
+            };
+            Canvas.SetLeft(dot, ax - 4.5);
+            Canvas.SetTop(dot, ay - 4.5);
+            SelectionCanvas.Children.Add(dot);
+        }
+
+        if (_dragging) SelectionCanvas.Cursor = Cursors.SizeAll;
+    }
+
+    private (double Scale, double OffsetX, double OffsetY, Rect Content) ViewTransform()
+    {
+        if (_info is not { HasVideo: true } info || info.Width <= 0 || info.Height <= 0)
+            return (1, 0, 0, Rect.Empty);
+        double iw = PreviewImage.ActualWidth, ih = PreviewImage.ActualHeight;
+        if (iw <= 0 || ih <= 0) return (1, 0, 0, Rect.Empty);
+
+        double scale = ZoomFit ? Math.Min(iw / info.Width, ih / info.Height) : 1.0;
+        if (!(scale > 0) || double.IsInfinity(scale)) scale = 1;
+        double cw = info.Width * scale, ch = info.Height * scale;
+        double ox = (iw - cw) / 2, oy = (ih - ch) / 2;
+        return (scale, ox, oy, new Rect(ox, oy, cw, ch));
+    }
+
+    private Point ToProject(Point canvasPoint)
+    {
+        var (scale, ox, oy, _) = ViewTransform();
+        return new Point((canvasPoint.X - ox) / scale, (canvasPoint.Y - oy) / scale);
+    }
+
+    private bool HitDragTarget(Point projectPoint)
+    {
+        var target = _dragging ? _dragStartTarget : _dragTarget;
+        if (target == null) return false;
+        var (scale, _, _, _) = ViewTransform();
+        if (!(scale > 0)) scale = 1;
+        double pad = 4 / scale;
+        Rect b = target.Bounds;
+        if ((b.Width > 0 || b.Height > 0) &&
+            new Rect(b.X - pad, b.Y - pad, b.Width + 2 * pad, b.Height + 2 * pad).Contains(projectPoint))
+            return true;
+        if (!target.ShowAnchor) return false;
+        double r = 10 / scale;
+        double dx = projectPoint.X - target.Anchor.X, dy = projectPoint.Y - target.Anchor.Y;
+        return dx * dx + dy * dy <= r * r;
+    }
+
+    private void OnSelectionCanvasSizeChanged(object sender, SizeChangedEventArgs e) => DrawSelection();
+
+    private void OnSelectionMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_dragTarget is not { } target || _info == null) return;
+        var point = ToProject(e.GetPosition(SelectionCanvas));
+        if (!HitDragTarget(point)) return;
+
+        _dragStartTarget = target;
+        _dragMouseStart = point;
+        _dragX = target.X;
+        _dragY = target.Y;
+        _dragBounds = target.Bounds;
+        _dragAnchor = target.Anchor;
+        _dragging = true;
+        if (!SelectionCanvas.CaptureMouse())
+        {
+            _dragging = false;
+            _dragStartTarget = null;
+            return;
+        }
+        SelectionCanvas.Focus();
+        DrawSelection();
+        e.Handled = true;
+    }
+
+    private void OnSelectionMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_dragging)
+        {
+            SelectionCanvas.Cursor = HitDragTarget(ToProject(e.GetPosition(SelectionCanvas)))
+                ? Cursors.SizeAll : Cursors.Arrow;
+            return;
+        }
+        if (_dragStartTarget == null) return;
+
+        var point = ToProject(e.GetPosition(SelectionCanvas));
+        double dx = point.X - _dragMouseStart.X, dy = point.Y - _dragMouseStart.Y;
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+        {
+            if (Math.Abs(dx) >= Math.Abs(dy)) dy = 0;
+            else dx = 0;
+        }
+
+        double nx = Math.Round(_dragStartTarget.X + dx);
+        double ny = Math.Round(_dragStartTarget.Y + dy);
+        if (Math.Abs(nx - _dragX) < 0.001 && Math.Abs(ny - _dragY) < 0.001) return;
+
+        _dragX = nx;
+        _dragY = ny;
+        double ox = nx - _dragStartTarget.X, oy = ny - _dragStartTarget.Y;
+        _dragBounds = new Rect(_dragStartTarget.Bounds.X + ox, _dragStartTarget.Bounds.Y + oy,
+            _dragStartTarget.Bounds.Width, _dragStartTarget.Bounds.Height);
+        _dragAnchor = new Point(_dragStartTarget.Anchor.X + ox, _dragStartTarget.Anchor.Y + oy);
+        DrawSelection();
+        e.Handled = true;
+    }
+
+    private void OnSelectionMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_dragging) return;
+        _dragging = false;
+        SelectionCanvas.ReleaseMouseCapture();
+        SelectionCanvas.Cursor = Cursors.Arrow;
+        var start = _dragStartTarget;
+        _dragStartTarget = null;
+        if (start != null && (Math.Abs(_dragX - start.X) > 0.001 || Math.Abs(_dragY - start.Y) > 0.001))
+            DragCompleted?.Invoke(_dragX, _dragY);
+        DrawSelection();
+        e.Handled = true;
+    }
+
+    private void OnSelectionLostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (!_dragging) return;
+        _dragging = false;
+        _dragStartTarget = null;
+        DrawSelection();
+    }
+
+    private void OnSelectionKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || !_dragging) return;
+        _dragging = false;
+        _dragStartTarget = null;
+        SelectionCanvas.ReleaseMouseCapture();
+        DrawSelection();
+        e.Handled = true;
+    }
+
+    private void OnSelectionMouseLeave(object sender, MouseEventArgs e)
+    {
+        if (!_dragging) SelectionCanvas.Cursor = Cursors.Arrow;
     }
 
     // ---- UI state ---------------------------------------------------------------------------

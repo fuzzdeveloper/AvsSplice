@@ -11,6 +11,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\AvsEditor.FrameServer\AvsEditor.FrameServer.csproj" />
+    <!-- Text bounds are measured with a one-frame core-AviSynth Subtitle script. -->
+    <ProjectReference Include="..\AvsEditor.Avs\AvsEditor.Avs.csproj" />
     <!-- The host runs out-of-process; reference it so its exe is copied alongside the app. -->
     <ProjectReference Include="..\AvsEditor.Host\AvsEditor.Host.csproj" />
     <ProjectReference Include="..\AvsEditor.Core\AvsEditor.Core.csproj" />

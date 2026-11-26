@@ -442,6 +442,10 @@ public sealed class TimelineView : FrameworkElement
         var main = _project!.Timeline.Main;
         var (starts, length) = _project.Timeline.LayoutMain();
 
+        // Pass 1: clip fills. Pass 2: transitions and global fades. Pass 3: labels. The fades
+        // are translucent overlays drawn after the fills, so the labels have to come last or a
+        // fade would cover them (the video lane's own labels only; overlay/text/audio labels are
+        // already drawn after their item's fades).
         for (int i = 0; i < main.Count; i++)
         {
             var seg = main[i];
@@ -449,23 +453,6 @@ public sealed class TimelineView : FrameworkElement
             if (rect.Right < 0 || rect.X > w) continue;
             var media = _project.FindMedia(seg.MediaId);
             dc.DrawRectangle(SegmentBrush(seg.MediaId, media?.Kind), SegPen, rect);
-
-            if (rect.Width > 24)
-            {
-                dc.PushClip(new RectangleGeometry(new Rect(rect.X + 3, rect.Y, rect.Width - 6, rect.Height)));
-                string name = seg.Label is { Length: > 0 } l ? l : seg.IsEmpty ? "Empty clip" : media?.FileName ?? "(missing media)";
-                dc.DrawText(Text(name, 12, dpi, Brushes.White, bold: true), new Point(rect.X + 5, rect.Y + 4));
-                string range = seg.IsEmpty ? $"#{seg.EmptyColor:X6}  ({FormatDuration(seg.Length)})" : $"{seg.In}–{seg.Out}  ({FormatDuration(seg.Length)})";
-                dc.DrawText(Text(range, 11, dpi, TextBrush), new Point(rect.X + 5, rect.Y + 22));
-                var extra = new List<string>();
-                if (seg.Fit is { } fit) extra.Add(fit.ToString().ToLowerInvariant());
-                if (seg.HasSpeed) extra.Add(FormatNum(seg.Speed) + "×");
-                if (seg.Loops > 1) extra.Add(seg.SourceLength == 1 ? $"freeze ×{seg.Loops}" : $"loop ×{seg.Loops}");
-                if (seg.Crop is { IsEmpty: false }) extra.Add("crop");
-                if (Math.Abs(seg.Volume - 1) > 1e-9) extra.Add("vol " + FormatNum(seg.Volume));
-                if (extra.Count > 0) dc.DrawText(Text(string.Join("  ", extra), 10, dpi, TextBrush), new Point(rect.X + 5, rect.Y + 39));
-                dc.Pop();
-            }
         }
 
         // Transitions on top of the segments.
@@ -495,6 +482,28 @@ public sealed class TimelineView : FrameworkElement
         var fadeColor = RgbColor(tl.FadeColor);
         if (tl.FadeInFrames > 0) DrawFadeWedge(dc, XOf(0), Math.Max(3, tl.FadeInFrames * _ppf), toRight: true, fadeColor, TrackTop, TrackHeight);
         if (tl.FadeOutFrames > 0) DrawFadeWedge(dc, XOf(length), Math.Max(3, tl.FadeOutFrames * _ppf), toRight: false, fadeColor, TrackTop, TrackHeight);
+
+        // Pass 3: labels, on top of the fade wedges so fades never hide them.
+        for (int i = 0; i < main.Count; i++)
+        {
+            var seg = main[i];
+            var rect = SpanRect(starts[i], seg.Length, TrackTop, TrackHeight);
+            if (rect.Right < 0 || rect.X > w || rect.Width <= 24) continue;
+            var media = _project.FindMedia(seg.MediaId);
+            dc.PushClip(new RectangleGeometry(new Rect(rect.X + 3, rect.Y, rect.Width - 6, rect.Height)));
+            string name = seg.Label is { Length: > 0 } l ? l : seg.IsEmpty ? "Empty clip" : media?.FileName ?? "(missing media)";
+            dc.DrawText(Text(name, 12, dpi, Brushes.White, bold: true), new Point(rect.X + 5, rect.Y + 4));
+            string range = seg.IsEmpty ? $"#{seg.EmptyColor:X6}  ({FormatDuration(seg.Length)})" : $"{seg.In}–{seg.Out}  ({FormatDuration(seg.Length)})";
+            dc.DrawText(Text(range, 11, dpi, TextBrush), new Point(rect.X + 5, rect.Y + 22));
+            var extra = new List<string>();
+            if (seg.Fit is { } fit) extra.Add(fit.ToString().ToLowerInvariant());
+            if (seg.HasSpeed) extra.Add(FormatNum(seg.Speed) + "×");
+            if (seg.Loops > 1) extra.Add(seg.SourceLength == 1 ? $"freeze ×{seg.Loops}" : $"loop ×{seg.Loops}");
+            if (seg.Crop is { IsEmpty: false }) extra.Add("crop");
+            if (Math.Abs(seg.Volume - 1) > 1e-9) extra.Add("vol " + FormatNum(seg.Volume));
+            if (extra.Count > 0) dc.DrawText(Text(string.Join("  ", extra), 10, dpi, TextBrush), new Point(rect.X + 5, rect.Y + 39));
+            dc.Pop();
+        }
     }
 
     private void DrawOverlays(DrawingContext dc, double w, double dpi)
@@ -588,10 +597,10 @@ public sealed class TimelineView : FrameworkElement
     /// <summary>Triangle showing a fade: opaque colour at <paramref name="x"/>, transparent <paramref name="width"/> px away.</summary>
     private static void DrawFadeWedge(DrawingContext dc, double x, double width, bool toRight, Color c, double top, double height)
     {
+        double x2 = toRight ? x + width : x - width;
         var geo = new StreamGeometry();
         using (var g = geo.Open())
         {
-            double x2 = toRight ? x + width : x - width;
             g.BeginFigure(new Point(x, top), true, true);
             g.LineTo(new Point(x2, top), false, false);
             g.LineTo(new Point(x, top + height), false, false);
@@ -603,8 +612,11 @@ public sealed class TimelineView : FrameworkElement
         var faint = Color.FromArgb(0x20, c.R, c.G, c.B);
         var brush = new LinearGradientBrush(toRight ? strong : faint, toRight ? faint : strong,
             new Point(0, 0), new Point(1, 0));
-        var outline = new Pen(new SolidColorBrush(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF)), 1);
-        dc.DrawGeometry(brush, outline, geo);
+        // Keep the wedge inside the item: a 1 px pen is centred on the geometry, so an unclipped
+        // triangle spills half a pixel past the clip's left/right edge.
+        dc.PushClip(new RectangleGeometry(new Rect(toRight ? x : x2, top, width, height)));
+        dc.DrawGeometry(brush, null, geo);
+        dc.Pop();
     }
 
     private void DrawRuler(DrawingContext dc, double dpi)

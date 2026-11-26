@@ -42,8 +42,18 @@
         <!-- Picture -->
         <Grid Background="Black" ClipToBounds="True">
             <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled" Focusable="False">
-                <Image x:Name="PreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
-                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <Grid x:Name="PictureSurface" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Image x:Name="PreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                    <!-- Drag target for the selected overlay/text; kept in the scroll content so it follows the picture. -->
+                    <Canvas x:Name="SelectionCanvas" Background="Transparent" Focusable="True" ClipToBounds="True"
+                            Width="{Binding ActualWidth, ElementName=PreviewImage}"
+                            Height="{Binding ActualHeight, ElementName=PreviewImage}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                            SizeChanged="OnSelectionCanvasSizeChanged"
+                            MouseLeftButtonDown="OnSelectionMouseDown" MouseMove="OnSelectionMouseMove"
+                            MouseLeftButtonUp="OnSelectionMouseUp" MouseLeave="OnSelectionMouseLeave"
+                            LostMouseCapture="OnSelectionLostMouseCapture" KeyDown="OnSelectionKeyDown" />
+                </Grid>
             </ScrollViewer>
             <TextBlock x:Name="Placeholder" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                        Foreground="#FF888888" FontSize="15" TextWrapping="Wrap" Margin="20" />

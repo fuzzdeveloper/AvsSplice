@@ -6,7 +6,8 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 ## Progress (keep updated)
 
 Last updated: M3c (speed, loop, crop, blur box + UI feedback round) done and tested by
-the user. Next: M4 (custom code), to be planned.
+the user; preview overlay/text dragging added (181 tests). Next: M4 (custom code),
+to be planned.
 
 | Milestone | State | Commits |
 |---|---|---|
@@ -479,6 +480,35 @@ Done in M3c-b (UI): see below.
   First-run choice, visual layout, editing/undo, mode switching and mouse review
   are left to the user.
 
+### Preview selection dragging (implemented)
+
+- Selecting an overlay or text item that is active at the playhead draws a selection box
+  over the timeline preview. Overlays use their real displayed size (Width/Height, or the
+  media's native probed size; boxes/blur use their fields), clipped to the frame. Text uses
+  the actual `Subtitle()` pixels, measured by evaluating one frame of a tiny core-AviSynth
+  script (with the outline included) and cached per text/style/position; if measurement is
+  unavailable the text anchor is still draggable.
+- The box is hidden while the playhead is outside the item's range, and while Source mode
+  is showing. Dragging is visual-only: no timeline re-render until mouse-up, then one undo
+  checkpoint (`Move overlay` / `Move text`), explicit X/Y (text defaults become explicit),
+  inspector/timeline refresh and the normal preview regeneration.
+- Text X/Y is the anchor; the drawing includes a visible anchor crosshair. Drag starts only
+  inside the box/anchor, Shift locks an axis and Escape cancels. Move-only; no resize handles.
+- The selection follows fit/100% zoom, letterboxing and scrolling. Text/default anchor
+  positions match Subtitle's align rules (left 8 px, right W-8, centre W/2; top 0, middle
+  H/2, bottom H-2), verified against the installed runtime.
+
+### Timeline fade-wedge 1 px edges fixed (implemented)
+
+- Fade wedges were filled *and* outlined as a whole triangle. The 1 px outline is centred
+  on the geometry, so its vertical edge (the clip start/end) and top edge spilled half a
+  pixel outside the clip: fading clips showed a white 1 px line at their start/end and
+  looked a pixel bigger than neighbouring clips (user spotted it on the global fades and
+  on overlay/box fades). The outline is now gone entirely (user: "just remove the white
+  lines altogether") and the wedge is clipped to its item rect; the gradient fill alone
+  shows the fade. The video lane draws fills → wedges → labels, so the global fades no
+  longer cover the first/last segment's label (user spotted the fade over "Empty clip").
+
 ### Next: M4 (custom code) – to be planned with the user
 
 Open questions and next steps: [`next-steps.md`](next-steps.md).
@@ -487,10 +517,10 @@ Open questions and next steps: [`next-steps.md`](next-steps.md).
 
 - Text and audio clips are pinned to timeline frames; they don't follow main-track edits.
 - Audio-only media length is ffprobe's estimate (not measured); audio clip trims clamp to it.
-- Overlay placement is set in the inspector (X/Y/width/height); dragging overlays
-  around in the preview is deferred to the M5 polish milestone. Overlays still
-  don't auto-scale when the project size changes (only the frame-rate rescale in
-  `Edits.ApplySettings`).
+- Overlay/text placement can be changed in the inspector (X/Y/width/height) or by
+  dragging the selection box in the preview. Preview dragging is move-only (no resize
+  handles), and overlays still don't auto-scale when the project size changes (only the
+  frame-rate rescale in `Edits.ApplySettings`).
 - Text and overlay lanes are set only by dragging (not in the inspector) – accepted by
   the user.
 - The audio drop ghost shows the lane under the mouse even if the clip ends up on a lower free lane.
@@ -731,8 +761,16 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
   it (the start edge moves the start with the end fixed, the end edge changes the
   length). Lengths are capped at the frames the source has left after the in point,
   so an overlay can't hold its last frame longer than intended.
+- Preview selection dragging uses project-pixel boxes transformed through the displayed
+  picture rect (fit/zoom/letterbox/scroll). Text bounds come from a one-frame AviSynth
+  `Subtitle()` measurement, because WPF/GDI approximations do not match its font metrics;
+  the anchor remains usable if measurement fails. The model changes once on mouse-up.
 - Timeline fade wedges build their `LinearGradientBrush` from explicit
   `StartPoint`/`EndPoint`, not the `(colour, colour, angle)` constructor: WPF anchors
   the angle form at the bounding box origin, so angle 180 puts the gradient axis
   outside the geometry and the fade-out rendered as a flat opaque fill (user spotted
-  it: fade-outs looked more opaque than fade-ins).
+  it: fade-outs looked more opaque than fade-ins). The wedge is clipped to the item rect
+  with no outline at all, so nothing paints a white line along the clip's start/end
+  (user spotted fading clips looking a pixel wider, then the slope line too).
+- Main-track labels are drawn in a third pass after the transition/global-fade wedges;
+  drawing them with the fills put the translucent fades on top of the label text.

@@ -364,7 +364,7 @@
                                 <TextBlock Grid.Row="7" Style="{StaticResource InspectorLabel}" Text="Opacity" />
                                 <TextBox Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="3" x:Name="OverlayOpacity" Style="{StaticResource InspectorBox}" ToolTip="0 = invisible, 1 = fully opaque" />
                                 <TextBlock Grid.Row="8" Style="{StaticResource InspectorLabel}" Text="X" />
-                                <TextBox Grid.Row="8" Grid.Column="1" x:Name="OverlayX" Style="{StaticResource InspectorBox}" ToolTip="Position in project pixels (may be negative)" />
+                                <TextBox Grid.Row="8" Grid.Column="1" x:Name="OverlayX" Style="{StaticResource InspectorBox}" ToolTip="X position in project pixels (may be negative); also draggable in the preview" />
                                 <TextBlock Grid.Row="8" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Y" />
                                 <TextBox Grid.Row="8" Grid.Column="3" x:Name="OverlayY" Style="{StaticResource InspectorBox}" />
                                 <TextBlock Grid.Row="9" Style="{StaticResource InspectorLabel}" Text="Width" />
@@ -449,7 +449,7 @@
                                     <ComboBoxItem Content="3 – bottom right" Tag="3" />
                                 </ComboBox>
                                 <TextBlock Grid.Row="9" Style="{StaticResource InspectorLabel}" Text="X" />
-                                <TextBox Grid.Row="9" Grid.Column="1" x:Name="TextX" Style="{StaticResource InspectorBox}" ToolTip="Anchor X in pixels; empty = default for the alignment" />
+                                <TextBox Grid.Row="9" Grid.Column="1" x:Name="TextX" Style="{StaticResource InspectorBox}" ToolTip="Anchor X in pixels; empty = default for the alignment. Also draggable in the preview" />
                                 <TextBlock Grid.Row="9" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Y" />
                                 <TextBox Grid.Row="9" Grid.Column="3" x:Name="TextY" Style="{StaticResource InspectorBox}" ToolTip="Anchor Y in pixels; empty = default for the alignment" />
                                 <TextBlock Grid.Row="10" Style="{StaticResource InspectorLabel}" Text="Fade in" />
