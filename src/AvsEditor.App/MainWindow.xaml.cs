@@ -338,7 +338,8 @@ public partial class MainWindow : Window
         "Ctrl+Z / Ctrl+Y\tUndo / redo\n\n" +
         "Ctrl+N / O / S\tNew / open / save project\n" +
         "Ctrl+I\t\tImport media\n\n" +
-        "Timeline: drag edges to trim (on a looped segment this will change the loop count), " +
+        "Timeline: drag a video-lane item's right edge to trim (or change its loop count); " +
+        "edit its In point in the inspector. Drag either edge of overlay/text/audio items to trim, " +
         "drag segments to reorder, drag overlay/text/audio " +
         "items to move them (also to another lane), drop media on an audio lane to add " +
         "its audio, or on an overlay lane to place a picture over the video (higher " +

@@ -302,7 +302,7 @@
                                          ToolTip="1 = normal, 2 = twice as fast, 0.5 = half speed (frames are dropped or repeated; the audio pitch changes – set the volume to 0 to mute it)" />
                                 <TextBlock Grid.Row="7" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Loop" />
                                 <TextBox Grid.Row="7" Grid.Column="3" x:Name="SegLoops" Style="{StaticResource InspectorBox}"
-                                         ToolTip="How many times the segment plays (1 = once). For a freeze frame, split out one frame and loop it. Dragging looped segment edges changes this." />
+                                         ToolTip="How many times the segment plays (1 = once). For a freeze frame, split out one frame and loop it. Dragging a looped segment's right edge changes this." />
                                 <TextBlock Grid.Row="8" Style="{StaticResource InspectorLabel}" Text="Crop" />
                                 <Grid Grid.Row="8" Grid.Column="1" Grid.ColumnSpan="3">
                                     <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>

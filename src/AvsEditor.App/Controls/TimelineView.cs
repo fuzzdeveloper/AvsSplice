@@ -686,7 +686,9 @@ public sealed class TimelineView : FrameworkElement
             var r = ItemRect(it);
             if (r.Width < EdgeGrab * 3) continue; // too small to grab edges
             double d0 = Math.Abs(p.X - r.Left), d1 = Math.Abs(p.X - r.Right);
-            if (d0 < bestDist) { best = it; bestEdge = -1; bestDist = d0; }
+            // Main-track starts are fixed by preceding clips: trimming In moves the right
+            // edge, not the grabbed edge. Keep In edits in the inspector instead.
+            if (group != TimelineItemKind.Segment && d0 < bestDist) { best = it; bestEdge = -1; bestDist = d0; }
             if (d1 < bestDist) { best = it; bestEdge = 1; bestDist = d1; }
         }
         if (best.Kind != TimelineItemKind.None) return (best, bestEdge);
@@ -809,23 +811,24 @@ public sealed class TimelineView : FrameworkElement
         {
             case TimelineItemKind.Segment:
             {
+                if (startEdge) return; // Main-track left-edge trimming is disabled.
                 var seg = tl.Main[_dragItem.Index];
                 if (_origLoops > 1)
                 {
-                    // A looped segment (e.g. a freeze frame): either edge changes the number of
-                    // plays in whole steps; the source range stays as it is.
+                    // A looped segment (e.g. a freeze frame): the right edge changes the number
+                    // of plays in whole steps; the source range stays as it is.
                     int per = Math.Max(1, seg.SpeedLength(seg.SourceLength));
-                    int newLoops = Math.Max(1, (int)Math.Round((double)(_origLoops * per + (startEdge ? -d : d)) / per));
+                    int newLoops = Math.Max(1, (int)Math.Round((double)(_origLoops * per + d) / per));
                     if (newLoops == seg.Loops) return;
                     StartEdit("Change loop count");
                     seg.Loops = newLoops;
                     break;
                 }
-                // Timeline frames to source frames: a sped-up segment moves its in/out faster.
+                // Timeline frames to source frames: a sped-up segment moves its out point faster.
                 int sd = (int)Math.Round(d * (seg.Speed > 0 ? seg.Speed : 1));
                 int max = _project.FindMedia(seg.MediaId)?.FramesAt(Fps) is int total ? total - 1 : int.MaxValue;
-                int newIn = startEdge ? Math.Clamp(_origIn + sd, 0, _origOut) : seg.In;
-                int newOut = startEdge ? seg.Out : Math.Clamp(_origOut + sd, _origIn, max);
+                int newIn = seg.In;
+                int newOut = Math.Clamp(_origOut + sd, _origIn, max);
                 // Keep at least one timeline frame (very high speeds can round a short range to 0).
                 if (seg.SpeedLength(newOut - newIn + 1) < 1) return;
                 if (newIn == seg.In && newOut == seg.Out) return;

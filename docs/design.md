@@ -434,6 +434,16 @@ Done in M3c-b (UI): see below.
 - Export settings and encoding behaviour are unchanged. Clean solution build
   (0 warnings/errors); visual review left to the user.
 
+### Video-lane left-edge trimming removed (implemented)
+
+- Main-track items no longer offer left-edge trimming: their project start is fixed,
+  so changing In by dragging the left edge actually moved the right edge, sometimes
+  off-screen. In points remain editable in the inspector. Applies to all main-track
+  items, including empty clips and loops; right-edge trim/loop count and reordering
+  remain unchanged. Overlay/text/audio edge controls are unchanged.
+- Shortcut help and the loop tooltip reflect right-edge-only main-track trimming.
+  Mouse checks are left to the user; no drag automation attempted.
+
 ### Next: M4 (custom code) – to be planned with the user
 
 Open questions and next steps: [`next-steps.md`](next-steps.md).

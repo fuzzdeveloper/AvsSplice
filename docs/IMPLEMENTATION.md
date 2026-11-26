@@ -268,8 +268,8 @@ AvsEditor.slnx
   lanes (each group = used lanes, min 1; dragging below the last lane adds one only if the
   item's lane keeps other items; height follows), playhead. Row order top to bottom:
   video, overlays, text, audio. Selection `TimelineSel(Kind, Index)`; `HitItem` → item +
-  edge; drags: scrub, trim in/out (sped segments: source frames = timeline frames × speed;
-  looped segments: either edge changes `Loops` in whole plays), segment reorder (insert marker), overlay/text/audio
+  edge; drags: scrub, main-track right-edge trim (sped segments: source frames = timeline frames × speed;
+  looped segments: right edge changes `Loops` in whole plays), segment reorder (insert marker), overlay/text/audio
   move (frame + lane). Drop from media bin (`"AvsEditor.MediaId"`): main track →
   `MediaDropped(id, index)`, overlay lane → `OverlayDropped(id, lane, frame)`, audio lane
   → `AudioDropped(id, lane, frame)`. Ctrl+wheel zoom. No auto-fit mode: `FitAll` runs on
@@ -278,7 +278,10 @@ AvsEditor.slnx
   while the previous end was visible (`_lastContentEnd`). Shrinking never rescales.
   `SelectAdjacentItem(dir)` (Up/Down, from `MainWindow.OnPreviewKeyDown`) steps through all
   items in row order (segments, then overlay/text/audio lanes top-down, by start; starts at
-  the segment under the playhead) and scrolls the item into view.
+  the segment under the playhead) and scrolls the item into view. Main-track segments
+  now only expose right-edge trimming (Out, or loop count for looped segments);
+  left-edge trimming is disabled in hit testing and guarded in the trim handler.
+  In points remain inspector-editable. Other lane edge controls are unchanged.
 - `Preview/PreviewEngine`: open on a background thread (kills a stuck host), scrubbing =
   latest request wins, playback = decode-ahead queue (6 frames) presented against
   the audio clock (`AudioOutput`, WASAPI shared mode via NAudio) or a stopwatch when
