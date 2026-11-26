@@ -90,6 +90,22 @@ public sealed class TimelineView : FrameworkElement
         set { _project = value; Refresh(); }
     }
 
+    private bool _showOverlays = true;
+    /// <summary>UI visibility only: hidden overlays remain in the project and its output extent.</summary>
+    public bool ShowOverlays
+    {
+        get => _showOverlays;
+        set
+        {
+            if (_showOverlays == value) return;
+            ReleaseMouseCapture();
+            _showOverlays = value;
+            _overlayDropMarker = null;
+            if (!value && _sel.Kind == TimelineItemKind.Overlay) SetSelected(TimelineSel.None);
+            Refresh();
+        }
+    }
+
     public int Playhead
     {
         get => _playhead;
@@ -123,7 +139,7 @@ public sealed class TimelineView : FrameworkElement
 
     private TimelineSel Validate(TimelineSel s)
     {
-        if (_project == null || s.Index < 0) return TimelineSel.None;
+        if (_project == null || s.Index < 0 || (!ShowOverlays && s.Kind == TimelineItemKind.Overlay)) return TimelineSel.None;
         var tl = _project.Timeline;
         int count = s.Kind switch
         {
@@ -243,13 +259,13 @@ public sealed class TimelineView : FrameworkElement
     private Rational Fps => _project?.Settings.Fps is { IsValid: true } f ? f : Rational.Fps30;
 
     /// <summary>Lanes shown per group: used lanes, at least one.</summary>
-    private int OverlayLanes => (_project?.Timeline.Overlays.Select(o => o.Lane).DefaultIfEmpty(0).Max() ?? 0) + 1;
+    private int OverlayLanes => ShowOverlays ? (_project?.Timeline.Overlays.Select(o => o.Lane).DefaultIfEmpty(0).Max() ?? 0) + 1 : 0;
     private int TextLanes => (_project?.Timeline.Texts.Select(t => t.Lane).DefaultIfEmpty(0).Max() ?? 0) + 1;
     private int AudioLanes => (_project?.Timeline.Audio.Select(a => a.Lane).DefaultIfEmpty(0).Max() ?? 0) + 1;
 
     /// <summary>Overlays sit just below the video track (above it in the picture, below the text).</summary>
     private static double OverlayTop(int lane) => TrackTop + TrackHeight + GroupGap + lane * (OverlayLaneHeight + LaneGap);
-    private double TextTop(int lane) => OverlayTop(OverlayLanes) + GroupGap + lane * (TextLaneHeight + LaneGap);
+    private double TextTop(int lane) => OverlayTop(OverlayLanes) + (ShowOverlays ? GroupGap : 0) + lane * (TextLaneHeight + LaneGap);
     private double AudioTop(int lane) => TextTop(TextLanes) + GroupGap + lane * (AudioLaneHeight + LaneGap);
 
     private void UpdateHeight() => Height = AudioTop(AudioLanes) + 6;
@@ -366,7 +382,7 @@ public sealed class TimelineView : FrameworkElement
                 dc.DrawText(ft, new Point(LeftPad + 6, TrackTop + TrackHeight / 2 - ft.Height / 2));
             }
             else DrawMainTrack(dc, w, dpi);
-            DrawOverlays(dc, w, dpi);
+            if (ShowOverlays) DrawOverlays(dc, w, dpi);
             DrawTexts(dc, w, dpi);
             DrawAudio(dc, w, dpi);
 
@@ -1011,6 +1027,7 @@ public sealed class TimelineView : FrameworkElement
 
     private void SetSelected(TimelineSel s)
     {
+        s = Validate(s);
         if (_sel == s) return;
         _sel = s;
         InvalidateVisual();
@@ -1032,8 +1049,9 @@ public sealed class TimelineView : FrameworkElement
         var items = new List<(TimelineSel Sel, int Start, int Length)>();
         for (int i = 0; i < tl.Main.Count; i++)
             items.Add((new TimelineSel(TimelineItemKind.Segment, i), starts[i], tl.Main[i].Length));
-        items.AddRange(tl.Overlays.Select((o, i) => (o, i)).OrderBy(x => x.o.Lane).ThenBy(x => x.o.Start).ThenBy(x => x.i)
-            .Select(x => (new TimelineSel(TimelineItemKind.Overlay, x.i), x.o.Start, x.o.Length)));
+        if (ShowOverlays)
+            items.AddRange(tl.Overlays.Select((o, i) => (o, i)).OrderBy(x => x.o.Lane).ThenBy(x => x.o.Start).ThenBy(x => x.i)
+                .Select(x => (new TimelineSel(TimelineItemKind.Overlay, x.i), x.o.Start, x.o.Length)));
         items.AddRange(tl.Texts.Select((t, i) => (t, i)).OrderBy(x => x.t.Lane).ThenBy(x => x.t.Start).ThenBy(x => x.i)
             .Select(x => (new TimelineSel(TimelineItemKind.Text, x.i), x.t.Start, x.t.Length)));
         items.AddRange(tl.Audio.Select((a, i) => (a, i)).OrderBy(x => x.a.Lane).ThenBy(x => x.a.Start).ThenBy(x => x.i)

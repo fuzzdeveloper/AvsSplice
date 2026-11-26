@@ -22,7 +22,7 @@ the user. Next: M4 (custom code), to be planned.
 | M3c-b Speed/loop/crop/blur UI, "Add ▾" menu | ✅ done, tested by user | `9c5e3fe` … `02e033a` |
 | M4 custom code, M5 polish | planned | |
 
-133 tests pass, clean build, 0 warnings. Removed `DetectsFdkEncoderSupport`, which
+166 tests pass, clean build, 0 warnings. Removed `DetectsFdkEncoderSupport`, which
 assumed the local deps ffmpeg had FDK support; added 12 empty-clip cases. Export now offers native ffmpeg AAC,
 FDK AAC (`libfdk_aac` VBR, only when the selected ffmpeg lists it) and qaac in
 that UI order; default preference is qaac → FDK → native. A follow-up fixed missing dialogue in
@@ -443,6 +443,41 @@ Done in M3c-b (UI): see below.
   remain unchanged. Overlay/text/audio edge controls are unchanged.
 - Shortcut help and the loop tooltip reflect right-edge-only main-track trimming.
   Mouse checks are left to the user; no drag automation attempted.
+
+### Simple mode (implemented)
+
+- App-wide **View → Simple mode** checkbox, off in Advanced mode, saved alongside
+  tool paths rather than in projects. A missing/null setting triggers a first-run
+  modal choice explaining Simple/Advanced; Advanced is the default. Projects and
+  restarts keep the selected mode. Closing the welcome dialog chooses Advanced.
+- Simple mode hides all overlay lanes and their Add/Edit/bin menu entries, overlay
+  inspectors and keyboard access, plus the Script tab/F3 and Speed/Loop/Crop fields.
+  Hidden content/settings remain in the model, render and save normally. Switching
+  modes clears hidden overlay selection and refreshes inspector visibility/units.
+  No special handling for overlays beyond the main-track end (user explicitly
+  accepts existing behaviour; users are unlikely to switch back once using Advanced).
+- All inspector In/Out/Start/Length TextBoxes, including read-only ones, plus
+  transition duration and fades display seconds with two decimals. Editable fields
+  accept seconds rounded to the nearest project frame. Advanced still uses whole
+  frames. Out stays inclusive; conversion is UI-only. Range summaries, bin details
+  and Ctrl+G are unchanged. Pending edits commit in
+  the old units before switching. Unchanged rounded input preserves exact frames,
+  even above 100 fps where two decimals cannot represent every frame separately.
+- Timing tooltips are unit-neutral in both modes, including calculated Length/Out;
+  In/Out explain trimming. Main-volume tooltip
+  says "Original audio level while this clip plays" in both modes.
+- Simple export keeps output, quality and x264 preset with hints; tune and all audio
+  controls are hidden. Uses no tune/native AAC, retains Advanced tune/encoder
+  preferences, and does not probe optional encoders. Simple project settings keep
+  frame size/rate and Scaling, hiding colour format, audio, Resizer and default
+  content length without resetting hidden values.
+- **Help (F1)** replaces Keyboard shortcuts and begins with the current mode and
+  timing-unit guidance. Simple help omits hidden-feature shortcuts.
+- 29 new timing/settings/STA-WPF cases, including read-only timing/tooltip regressions
+  for segment/audio/overlay inspectors in both modes; all 166 tests pass and the solution builds
+  with 0 warnings/errors. Dialog OK/property checks only, no mouse/drag simulation.
+  First-run choice, visual layout, editing/undo, mode switching and mouse review
+  are left to the user.
 
 ### Next: M4 (custom code) – to be planned with the user
 

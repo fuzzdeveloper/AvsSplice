@@ -167,7 +167,8 @@ AvsEditor.slnx
   To regenerate the checked-in ICOs from their SVGs, install `resvg-py==0.5.0` and
   run `python src/AvsEditor.App/Assets/Icons/build_icons.py`. No Python dependency
   is required to build or run the app.
-- `AppSettings` (JSON in %APPDATA%): tool paths, last export settings, misc. `Tools`
+- `AppSettings` (JSON in %APPDATA%): tool paths, last export settings, optional
+  `bool? SimpleMode` (null/missing triggers the first-run mode choice), misc. `Tools`
   resolves ffprobe/ffmpeg/qaac/ffms2 (setting → app dir → PATH; qaac64/qaac; `ffms\x64`).
   Encoder availability (FDK) is checked per ffmpeg path in `Core.Export.FfmpegEncoders`.
 - `Themes/MainWindowDark.xaml`: always-dark palette and control templates, merged
@@ -232,6 +233,22 @@ AvsEditor.slnx
     (DWMWA_USE_IMMERSIVE_DARK_MODE) on source initialization; unsupported Windows
     versions can retain their native caption. Only affects the main window.
   - `MainWindow.Export.cs`: builds the timeline's `ExportSource` and shows `ExportDialog`.
+  - `MainWindow.SimpleMode.cs`: first-run `ModeChoiceDialog`, persisted View checkbox,
+    UI visibility and mode switching. Focus moves to the timeline before units change,
+    committing pending edits with the old units. Hides overlay actions/inspector,
+    Script/F3 and segment Speed/Loop/Crop; no project mutation. Timeline's `ShowOverlays`
+    removes overlay rows, drawing, hit testing and keyboard selection while retaining
+    output/scroll extents from the full model. No special out-of-range overlay handling.
+    `MainWindow.xaml.cs` guards hidden shortcuts and provides mode-aware Help (F1).
+- `TimingInput`: invariant-culture UI-only seconds/frame formatting/parsing, finite and
+  overflow validation, and unchanged-display preservation at high FPS. Inspector
+  `SetTimingBox` converts all timing TextBoxes, including calculated/read-only fields;
+  `_displayedTiming` retains the
+  last displayed frame value so focusing/leaving a rounded field cannot lose frames.
+  In/Out/Start/Length, transition length and fades use this path, not pixels or counts.
+  Timing tooltips are unit-neutral in both modes. Range summaries, media details
+  and Ctrl+G are untouched. `AssemblyInfo.cs` grants test access to
+  internal app types.
 - `Controls/ColorHexBox`: TextBox subclass preserving existing named fields and text
   editing/automation, with `PART_PickerButton` in its template and a read-only swatch
   brush DP updated as hex changes. `MainWindow.Resources.ColorInspectorBox` inherits
@@ -309,12 +326,17 @@ AvsEditor.slnx
 - `Dialogs/`: `ProjectSettingsDialog` (size presets, fps, pixel type, audio, Scaling/fit,
   Resizer dropdown, image length, match first clip). The resizer uses built-in filter
   names/default parameters, uses BilinearResize as default, and preserves unknown
-  names from existing projects as additional selectable entries. `OptionsDialog`
+  names from existing projects as additional selectable entries. In Simple mode,
+  colour format/audio/Resizer/default content length rows collapse; OK preserves
+  hidden settings (and rescales default duration from its original precision when
+  FPS changes). `ModeChoiceDialog` explains the modes on first run. `OptionsDialog`
   (tool paths with auto-detected hints), `ExportDialog` (output, CRF slider, separate
   preset/tune rows with selection-dependent grey hints, native AAC / FDK AAC / qaac with
-  unavailable choices disabled, progress/ETA, log, Play / Show in folder).
+  unavailable choices disabled, progress/ETA, log, Play / Show in folder). Simple mode
+  collapses tune/audio rows and uses no tune/native AAC, without probing optional
+  encoders or replacing saved Advanced tune/audio preferences.
 
-## Tests (`tests/AvsEditor.Tests`, 133 tests, ~5 s + build)
+## Tests (`tests/AvsEditor.Tests`, 166 tests, ~8 s + build)
 
 - `CoreTests.cs`: rationals, JSON round trip (including overlays), prober parsing,
   generator snapshots, `EditsTests` (add/split/move/rescale/lanes/undo, overlay lane
@@ -340,6 +362,13 @@ AvsEditor.slnx
   FPS, JSON/old media defaults, undo, generation/errors; installed-runtime checks for
   all pixel formats, rational FPS, colour/silence, concatenation/dissolve, imported
   video/audio joins and timed text. No external media or FFmpeg dependency.
+- `SimpleModeTests.cs`: 29 timing conversion/validation/common-rate round-trip/high-FPS
+  preservation and optional app-mode JSON cases, plus STA-WPF property/dialog-OK
+  checks for hidden overlay geometry/selection, hidden project-format preservation
+  and Simple export visibility/native-AAC choice. Unshown main-window panel checks
+  cover consistent read-only/editable timing units and unit-neutral tooltips in both modes.
+  Tests reference App and enable
+  WPF (`System.IO` explicitly retained as a global using). No mouse/drag simulation.
 - `ExportTests.cs`: plan arguments, progress parsing, real
   exports (qaac, native AAC and FDK via `deps/ffmpeg`) verified with ffprobe,
   failing-script error log.

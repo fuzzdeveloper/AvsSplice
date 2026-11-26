@@ -7,13 +7,20 @@ namespace AvsEditor.App.Dialogs;
 
 public partial class ProjectSettingsDialog : Window
 {
+    private readonly bool _simpleMode;
     public ProjectSettings Result { get; private set; }
     public bool MatchFirstClipChecked => MatchFirstClip.IsChecked == true;
 
     /// <param name="isNew">Shows the "match first clip" option.</param>
-    public ProjectSettingsDialog(ProjectSettings initial, bool isNew)
+    public ProjectSettingsDialog(ProjectSettings initial, bool isNew, bool simpleMode = false)
     {
         InitializeComponent();
+        _simpleMode = simpleMode;
+        if (simpleMode)
+        {
+            foreach (UIElement field in FormatGrid.Children)
+                if (Grid.GetRow(field) is 2 or 3 or 5 or 6) field.Visibility = Visibility.Collapsed;
+        }
         Title = isNew ? "New project" : "Project settings";
         Result = initial.Clone();
         MatchFirstClip.Visibility = isNew ? Visibility.Visible : Visibility.Collapsed;
@@ -65,7 +72,7 @@ public partial class ProjectSettingsDialog : Window
     private void OnOk(object sender, RoutedEventArgs e)
     {
         var s = Result.Clone();
-        var pt = Enum.Parse<PixelType>(TagOf(PixelTypeBox));
+        var pt = _simpleMode ? s.PixelType : Enum.Parse<PixelType>(TagOf(PixelTypeBox));
         int mod = pt == PixelType.RGB32 ? 1 : 2;
 
         if (!int.TryParse(WidthBox.Text, out int w) || !int.TryParse(HeightBox.Text, out int h) || w < 16 || h < 16 || w > 16384 || h > 16384)
@@ -83,7 +90,8 @@ public partial class ProjectSettingsDialog : Window
             ErrorText.Text = "Enter a frame rate such as 30, 29.97 or 30000/1001.";
             return;
         }
-        if (!double.TryParse(ImageSecondsBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double imgSec) || imgSec <= 0)
+        double imgSec = s.Fps.SecondsFor(s.DefaultImageFrames);
+        if (!_simpleMode && (!double.TryParse(ImageSecondsBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out imgSec) || !double.IsFinite(imgSec) || imgSec <= 0))
         {
             ErrorText.Text = "Enter a default content length in seconds.";
             return;
@@ -93,11 +101,17 @@ public partial class ProjectSettingsDialog : Window
         s.Height = h;
         s.Fps = fps;
         s.PixelType = pt;
-        s.AudioRate = int.Parse(TagOf(AudioRateBox), CultureInfo.InvariantCulture);
-        s.AudioChannels = int.Parse(TagOf(ChannelsBox), CultureInfo.InvariantCulture);
+        if (!_simpleMode)
+        {
+            s.AudioRate = int.Parse(TagOf(AudioRateBox), CultureInfo.InvariantCulture);
+            s.AudioChannels = int.Parse(TagOf(ChannelsBox), CultureInfo.InvariantCulture);
+            s.Resizer = TagOf(ResizerBox);
+        }
         s.Fit = Enum.Parse<FitMode>(TagOf(FitBox));
-        s.Resizer = TagOf(ResizerBox);
-        s.DefaultImageFrames = Math.Max(1, fps.FramesFor(imgSec));
+        // Use the original duration, not the rounded hidden textbox; a no-op must preserve
+        // all hidden settings, even nonstandard rates/channels/resizers from existing files.
+        if (!_simpleMode || fps != Result.Fps)
+            s.DefaultImageFrames = Math.Max(1, fps.FramesFor(imgSec));
         Result = s;
         DialogResult = true;
     }

@@ -63,6 +63,7 @@ public partial class MainWindow : Window
         Closed += OnClosed;
         Loaded += (_, _) =>
         {
+            ChooseInitialMode();
             SetProject(new Project(), null);
             var args = Environment.GetCommandLineArgs();
             if (args.Length > 1 && File.Exists(args[1]))
@@ -170,7 +171,7 @@ public partial class MainWindow : Window
         int len = g.FrameCount;
         TimelineInfo.Text = len > 0
             ? $"{_project.Timeline.Main.Count} segment(s), {len} frames ({Controls.Timecode.Format(_project.Settings.Fps.SecondsFor(len))})"
-              + (problems.Count > 0 ? $"  •  {problems.Count} problem(s) – see Script tab" : "")
+              + (problems.Count > 0 ? $"  •  {problems.Count} problem(s)" + (SimpleMode ? " – switch to Advanced mode to see the Script tab" : " – see Script tab") : "")
             : "";
     }
 
@@ -205,8 +206,9 @@ public partial class MainWindow : Window
         bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         switch (e.Key)
         {
+            case Key.F1: ShowHelp(); e.Handled = true; return;
             case Key.F2: ShowTimeline(); e.Handled = true; return;
-            case Key.F3: CenterTabs.SelectedItem = ScriptTab; e.Handled = true; return;
+            case Key.F3: if (!SimpleMode) CenterTabs.SelectedItem = ScriptTab; e.Handled = true; return;
             case Key.F4: ShowSelectedSource(); e.Handled = true; return;
             case Key.F5: ReloadPreview(); e.Handled = true; return;
         }
@@ -224,8 +226,8 @@ public partial class MainWindow : Window
                 case Key.S when _mode == PreviewMode.Timeline: Split(); e.Handled = true; return;
                 case Key.E: AddEmptyClip(); e.Handled = true; return;
                 case Key.T: AddText(); e.Handled = true; return;
-                case Key.B: AddBox(); e.Handled = true; return;
-                case Key.U: AddBlur(); e.Handled = true; return;
+                case Key.B: if (!SimpleMode) AddBox(); e.Handled = true; return;
+                case Key.U: if (!SimpleMode) AddBlur(); e.Handled = true; return;
                 // Up/Down step through the timeline items (1-frame segments are hard to click),
                 // unless a list, combo box, slider or menu has the keys.
                 case Key.Up or Key.Down when Keyboard.FocusedElement is not (ListBoxItem or ListBox or ComboBox or ComboBoxItem or Slider or MenuItem):
@@ -294,7 +296,10 @@ public partial class MainWindow : Window
     private void OnExit(object sender, RoutedEventArgs e) => Close();
     private void OnShowTimeline(object sender, RoutedEventArgs e) => ShowTimeline();
     private void OnShowSource(object sender, RoutedEventArgs e) => ShowSelectedSource();
-    private void OnShowScriptTab(object sender, RoutedEventArgs e) => CenterTabs.SelectedItem = ScriptTab;
+    private void OnShowScriptTab(object sender, RoutedEventArgs e)
+    {
+        if (!SimpleMode) CenterTabs.SelectedItem = ScriptTab;
+    }
 
     private void OnOptions(object sender, RoutedEventArgs e)
     {
@@ -318,34 +323,37 @@ public partial class MainWindow : Window
             File.WriteAllText(dlg.FileName, ScriptText.Text);
     }
 
-    private void OnShortcuts(object sender, RoutedEventArgs e) => MessageBox.Show(this,
+    private void OnHelp(object sender, RoutedEventArgs e) => ShowHelp();
+
+    private void ShowHelp() => MessageBox.Show(this,
+        (SimpleMode
+            ? "You are in Simple mode. Enter timing (In, Out, Start, Length, transitions and fades) in seconds."
+            : "You are in Advanced mode. Enter timing (In, Out, Start, Length, transitions and fades) in video frames (at the project's frame rate).") +
+        "\n\nKeyboard shortcuts\n\n" +
+        "F1\t\tHelp\n" +
         "Space\t\tPlay / pause\n" +
         "Left / Right\tPrevious / next frame (Shift: 1 s, Ctrl: 10 s)\n" +
         "Home / End\tFirst / last frame\n" +
         "Ctrl+G\t\tGo to frame\n\n" +
         "F2\t\tTimeline preview\n" +
-        "F3\t\tScript\n" +
+        (SimpleMode ? "" : "F3\t\tScript\n") +
         "F4\t\tSource preview\n" +
         "F5\t\tReload preview\n" +
         "E\t\tAdd an empty clip after the selected video segment (or at the end)\n" +
         "T\t\tAdd text at the playhead\n" +
-        "B\t\tAdd a colour box at the playhead\n" +
-        "U\t\tAdd a blur box at the playhead\n" +
-        "Del\t\tDelete the selected segment / overlay / text / audio\n" +
+        (SimpleMode ? "" : "B\t\tAdd a colour box at the playhead\nU\t\tAdd a blur box at the playhead\n") +
+        (SimpleMode ? "Del\t\tDelete the selected segment / text / audio\n" : "Del\t\tDelete the selected segment / overlay / text / audio\n") +
         "S\t\tSplit segment at playhead\n" +
         "Up / Down\tSelect the previous / next timeline item\n" +
         "Ctrl+wheel\tZoom timeline in/out\n" +
         "Ctrl+Z / Ctrl+Y\tUndo / redo\n\n" +
         "Ctrl+N / O / S\tNew / open / save project\n" +
         "Ctrl+I\t\tImport media\n\n" +
-        "Timeline: drag a video-lane item's right edge to trim (or change its loop count); " +
-        "edit its In point in the inspector. Drag either edge of overlay/text/audio items to trim, " +
-        "drag segments to reorder, drag overlay/text/audio " +
-        "items to move them (also to another lane), drop media on an audio lane to add " +
-        "its audio, or on an overlay lane to place a picture over the video (higher " +
-        "lanes are drawn on top, text always on top of that), double-click a segment to " +
-        "edit it in the source viewer, Ctrl+wheel to zoom.",
-        "Keyboard shortcuts");
+        "Timeline: drag a video-lane item's right edge to trim; edit its In point in the inspector. " +
+        "Drag segments to reorder. Drag either edge of text/audio items to trim, or their bodies to move them (also to another lane). " +
+        "Drop media on an audio lane to add its audio. Double-click a segment to edit it in the source viewer. Ctrl+wheel to zoom." +
+        (SimpleMode ? "" : "\n\nOverlay items also move/trim. Drop media on an overlay lane to place a picture over the video (higher lanes draw on top; text stays above overlays). A looped segment's right edge changes its loop count."),
+        "AvsEditor Help");
 
     private void OnDragOver(object sender, DragEventArgs e)
     {

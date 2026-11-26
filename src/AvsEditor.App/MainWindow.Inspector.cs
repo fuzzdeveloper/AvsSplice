@@ -12,13 +12,14 @@ public partial class MainWindow
 {
     private bool _refreshingInspector;
     private TextBox? _committingInspectorBox;
+    private readonly Dictionary<TextBox, int> _displayedTiming = [];
 
     private Segment? SelectedSegment =>
         Timeline.SelectedIndex >= 0 && Timeline.SelectedIndex < _project.Timeline.Main.Count
             ? _project.Timeline.Main[Timeline.SelectedIndex] : null;
 
     private OverlayItem? SelectedOverlay =>
-        Timeline.Selection is { Kind: TimelineItemKind.Overlay, Index: var i } && i < _project.Timeline.Overlays.Count
+        !SimpleMode && Timeline.Selection is { Kind: TimelineItemKind.Overlay, Index: var i } && i < _project.Timeline.Overlays.Count
             ? _project.Timeline.Overlays[i] : null;
 
     private TextItem? SelectedText =>
@@ -82,8 +83,8 @@ public partial class MainWindow
             ProjectFormatText.Text = $"{s.Width}×{s.Height}, {Dialogs.ProjectSettingsDialog.FormatFps(s.Fps)} fps, {s.PixelType}\n" +
                                      $"{s.AudioRate} Hz {(s.AudioChannels == 1 ? "mono" : s.AudioChannels == 2 ? "stereo" : s.AudioChannels + " channels")}, " +
                                      $"scaling: {s.Fit.ToString().ToLowerInvariant()}";
-            SetBox(FadeInBox, Int(_project.Timeline.FadeInFrames));
-            SetBox(FadeOutBox, Int(_project.Timeline.FadeOutFrames));
+            SetTimingBox(FadeInBox, _project.Timeline.FadeInFrames);
+            SetTimingBox(FadeOutBox, _project.Timeline.FadeOutFrames);
             SetBox(FadeColorBox, Hex(_project.Timeline.FadeColor));
         }
         finally
@@ -104,18 +105,18 @@ public partial class MainWindow
         {
             int row = Grid.GetRow(field);
             if (row is 4 or 5 or 7 or 8 or 9 || (row == 10 && Grid.GetColumn(field) >= 2))
-                field.Visibility = seg.IsEmpty ? Visibility.Collapsed : Visibility.Visible;
+                field.Visibility = seg.IsEmpty || (SimpleMode && row is 7 or 8) ? Visibility.Collapsed : Visibility.Visible;
         }
         SegEmptyColorLabel.Visibility = SegEmptyColor.Visibility = seg.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
         SetBox(SegEmptyColor, Hex(seg.EmptyColor ?? 0));
         SegLength.IsReadOnly = !seg.IsEmpty;
         SegMedia.ToolTip = media?.Path;
-        SetBox(SegIn, Int(seg.In));
-        SetBox(SegOut, Int(seg.Out));
+        SetTimingBox(SegIn, seg.In);
+        SetTimingBox(SegOut, seg.Out);
         int start = _project.Timeline.LayoutMain().Starts[idx];
-        SetBox(SegStart, Int(start));
-        SetBox(SegLength, Int(seg.Length));
-        SegLength.ToolTip = seg.IsEmpty ? "Empty clip length in project frames" : $"Calculated from {seg.SourceLength} source frames, speed and loop count";
+        SetTimingBox(SegStart, start);
+        SetTimingBox(SegLength, seg.Length);
+        SegLength.ToolTip = seg.IsEmpty ? "Duration of the empty clip" : "Calculated from the source range, speed and loop count";
         SegProjectRange.Text = ProjectRange(start, seg.Length);
         SetBox(SegSpeed, Num(seg.Speed));
         SetBox(SegLoops, Int(seg.Loops));
@@ -135,7 +136,7 @@ public partial class MainWindow
         bool hasT = !last && t != null && t.Kind != TransitionKind.Cut;
         TransFrames.IsEnabled = hasT;
         TransColor.IsEnabled = hasT && t!.Kind == TransitionKind.FadeThroughColor;
-        SetBox(TransFrames, Int(t?.Frames ?? 15));
+        SetTimingBox(TransFrames, t?.Frames ?? 15);
         SetBox(TransColor, Hex(t?.Color ?? 0));
         TransKind.ToolTip = last ? "This is the last segment." : null;
     }
@@ -151,11 +152,11 @@ public partial class MainWindow
             _ => media?.FileName ?? "(missing media)",
         };
         OverlayMedia.ToolTip = media?.Path;
-        SetBox(OverlayStart, Int(o.Start));
-        SetBox(OverlayLength, Int(o.Length));
+        SetTimingBox(OverlayStart, o.Start);
+        SetTimingBox(OverlayLength, o.Length);
         OverlayProjectRange.Text = ProjectRange(o.Start, o.Length);
-        SetBox(OverlayIn, Int(o.In));
-        SetBox(OverlayOut, Int(o.Out));
+        SetTimingBox(OverlayIn, o.In);
+        SetTimingBox(OverlayOut, o.Out);
         SetBox(OverlayOpacity, Num(o.Opacity));
         SetBox(OverlayX, Int(o.X));
         SetBox(OverlayY, Int(o.Y));
@@ -166,8 +167,8 @@ public partial class MainWindow
         SetBox(OverlayLabel, o.Label ?? "");
         SetBox(OverlayKeyColor, Hex(o.KeyColor));
         SetBox(OverlayKeyTolerance, Int(o.KeyTolerance));
-        SetBox(OverlayFadeIn, Int(o.FadeIn));
-        SetBox(OverlayFadeOut, Int(o.FadeOut));
+        SetTimingBox(OverlayFadeIn, o.FadeIn);
+        SetTimingBox(OverlayFadeOut, o.FadeOut);
         SelectTag(OverlayModeBox, o.Mode.ToString());
         SelectTag(OverlayMaskBox, o.Mask.ToString());
 
@@ -207,8 +208,8 @@ public partial class MainWindow
         TextGroup.Header = $"Text (lane {t.Lane + 1})";
         TextProjectRange.Text = ProjectRange(t.Start, t.Length);
         SetBox(TextBody, t.Text);
-        SetBox(TextStart, Int(t.Start));
-        SetBox(TextLength, Int(t.Length));
+        SetTimingBox(TextStart, t.Start);
+        SetTimingBox(TextLength, t.Length);
         SetBox(TextFont, t.Font);
         SetBox(TextSize, Num(t.Size));
         SetBox(TextColor, Hex(t.Color));
@@ -218,8 +219,8 @@ public partial class MainWindow
         SelectTag(TextAlign, Int(Math.Clamp(t.Align, 1, 9)));
         SetBox(TextX, t.X is double x ? Num(x) : "");
         SetBox(TextY, t.Y is double y ? Num(y) : "");
-        SetBox(TextFadeIn, Int(t.FadeIn));
-        SetBox(TextFadeOut, Int(t.FadeOut));
+        SetTimingBox(TextFadeIn, t.FadeIn);
+        SetTimingBox(TextFadeOut, t.FadeOut);
     }
 
     private void RefreshAudioPanel(AudioClip a)
@@ -228,16 +229,30 @@ public partial class MainWindow
         AudioGroup.Header = $"Audio clip (lane {a.Lane + 1})";
         AudioMedia.Text = media?.FileName ?? "(missing)";
         AudioMedia.ToolTip = media?.Path;
-        SetBox(AudioStart, Int(a.Start));
-        SetBox(AudioIn, Int(a.In));
-        SetBox(AudioOut, Int(a.Out));
-        SetBox(AudioLength, Int(a.Length));
+        SetTimingBox(AudioStart, a.Start);
+        SetTimingBox(AudioIn, a.In);
+        SetTimingBox(AudioOut, a.Out);
+        SetTimingBox(AudioLength, a.Length);
         AudioProjectRange.Text = ProjectRange(a.Start, a.Length);
         SetBox(AudioVolume, Num(a.Volume));
         SetBox(AudioMainVolume, Num(a.MainVolume));
-        SetBox(AudioFadeIn, Int(a.FadeIn));
-        SetBox(AudioFadeOut, Int(a.FadeOut));
+        SetTimingBox(AudioFadeIn, a.FadeIn);
+        SetTimingBox(AudioFadeOut, a.FadeOut);
         SetBox(AudioLabel, a.Label ?? "");
+    }
+
+    private static bool IsTimingBox(TextBox box) => box.Name is
+        nameof(SegIn) or nameof(SegOut) or nameof(SegLength) or nameof(TransFrames) or
+        nameof(OverlayStart) or nameof(OverlayLength) or nameof(OverlayIn) or nameof(OverlayFadeIn) or nameof(OverlayFadeOut) or
+        nameof(TextStart) or nameof(TextLength) or nameof(TextFadeIn) or nameof(TextFadeOut) or
+        nameof(AudioStart) or nameof(AudioLength) or nameof(AudioIn) or nameof(AudioFadeIn) or nameof(AudioFadeOut) or
+        nameof(FadeInBox) or nameof(FadeOutBox);
+
+    private void SetTimingBox(TextBox box, int frames)
+    {
+        if (!box.IsReadOnly && box.IsKeyboardFocused && box != _committingInspectorBox) return;
+        _displayedTiming[box] = frames;
+        box.Text = TimingInput.Format(frames, _project.Settings.Fps, SimpleMode);
     }
 
     private static string Int(int v) => v.ToString(Inv);
@@ -293,7 +308,7 @@ public partial class MainWindow
 
     private void CommitInspector(TextBox box)
     {
-        if (_refreshingInspector) return;
+        if (_refreshingInspector || box.IsReadOnly || !box.IsVisible) return;
         string text = box.Text.Trim();
         var seg = SelectedSegment;
         var ovl = SelectedOverlay;
@@ -301,7 +316,9 @@ public partial class MainWindow
         var clip = SelectedAudio;
         var tl = _project.Timeline;
 
-        bool Int(out int v) => int.TryParse(text, NumberStyles.Integer, Inv, out v) && v >= 0;
+        bool Int(out int v) => IsTimingBox(box)
+            ? TimingInput.TryParse(text, _project.Settings.Fps, SimpleMode, _displayedTiming.GetValueOrDefault(box), out v)
+            : int.TryParse(text, NumberStyles.Integer, Inv, out v) && v >= 0;
         // Crop: empty = 0.
         bool CropValue(out int v) { v = 0; return text.Length == 0 || Int(out v); }
         // X/Y may be negative (an overlay can sit partly off screen).

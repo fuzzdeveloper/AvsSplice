@@ -135,16 +135,18 @@
                 <Separator />
                 <MenuItem Header="Add _empty clip" InputGestureText="E" Click="OnAddEmptyClip" />
                 <MenuItem Header="Add _text at playhead" InputGestureText="T" Click="OnAddText" />
-                <MenuItem Header="Add _overlay from selected media" Click="OnAddOverlay" />
-                <MenuItem Header="Add _box at playhead" InputGestureText="B" Click="OnAddBox" />
-                <MenuItem Header="Add bl_ur box at playhead" InputGestureText="U" Click="OnAddBlur" />
+                <MenuItem x:Name="EditAddOverlay" Header="Add _overlay from selected media" Click="OnAddOverlay" />
+                <MenuItem x:Name="EditAddBox" Header="Add _box at playhead" InputGestureText="B" Click="OnAddBox" />
+                <MenuItem x:Name="EditAddBlur" Header="Add bl_ur box at playhead" InputGestureText="U" Click="OnAddBlur" />
                 <Separator />
                 <MenuItem Header="_Delete selected" InputGestureText="Del" Click="OnDeleteSegment" />
                 <MenuItem Header="_Split at playhead" InputGestureText="S" Click="OnSplit" />
             </MenuItem>
             <MenuItem Header="_View">
+                <MenuItem x:Name="SimpleModeItem" Header="_Simple mode" IsCheckable="True" Click="OnSimpleMode" />
+                <Separator />
                 <MenuItem Header="_Timeline" InputGestureText="F2" Click="OnShowTimeline" />
-                <MenuItem Header="_Script" InputGestureText="F3" Click="OnShowScriptTab" />
+                <MenuItem x:Name="ViewScript" Header="_Script" InputGestureText="F3" Click="OnShowScriptTab" />
                 <MenuItem Header="S_ource" InputGestureText="F4" Click="OnShowSource" />
                 <Separator />
                 <MenuItem Header="Preview colour _matrix" x:Name="MatrixMenu">
@@ -158,7 +160,7 @@
                 <MenuItem Header="_Reload preview" InputGestureText="F5" Click="OnReload" />
             </MenuItem>
             <MenuItem Header="_Help">
-                <MenuItem Header="_Keyboard shortcuts" Click="OnShortcuts" />
+                <MenuItem Header="_Help…" InputGestureText="F1" Click="OnHelp" />
             </MenuItem>
         </Menu>
 
@@ -291,9 +293,9 @@
                                 <TextBlock Grid.Row="3" Grid.ColumnSpan="4" x:Name="SegProjectRange" TextWrapping="Wrap" Margin="0,2" />
                                 <TextBlock Grid.Row="4" Grid.ColumnSpan="4" Text="Source range" FontWeight="SemiBold" Margin="0,8,0,2" />
                                 <TextBlock Grid.Row="5" Style="{StaticResource InspectorLabel}" Text="In" />
-                                <TextBox Grid.Row="5" Grid.Column="1" x:Name="SegIn" Style="{StaticResource InspectorBox}" ToolTip="First source frame (in project-rate frames)" />
+                                <TextBox Grid.Row="5" Grid.Column="1" x:Name="SegIn" Style="{StaticResource InspectorBox}" ToolTip="Where to begin playback of source (increase to trim start)" />
                                 <TextBlock Grid.Row="5" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Out" />
-                                <TextBox Grid.Row="5" Grid.Column="3" x:Name="SegOut" Style="{StaticResource InspectorBox}" ToolTip="Last source frame, inclusive (in project-rate frames)" />
+                                <TextBox Grid.Row="5" Grid.Column="3" x:Name="SegOut" Style="{StaticResource InspectorBox}" ToolTip="Where to end playback of source (decrease to trim end)" />
                                 <TextBlock Grid.Row="6" Grid.ColumnSpan="4" Text="Properties" FontWeight="SemiBold" Margin="0,8,0,2" />
                                 <TextBlock Grid.Row="7" x:Name="SegEmptyColorLabel" Style="{StaticResource InspectorLabel}" Text="Colour" Visibility="Collapsed" />
                                 <ctl:ColorHexBox Grid.Row="7" Grid.Column="1" x:Name="SegEmptyColor" Style="{StaticResource ColorInspectorBox}" Visibility="Collapsed" ToolTip="Empty clip fill colour, hex (000000 = black, FFFFFF = white)" />
@@ -329,7 +331,7 @@
                                     <ComboBoxItem Content="Dissolve (overlap)" Tag="Dissolve" />
                                     <ComboBoxItem Content="Fade through colour" Tag="FadeThroughColor" />
                                 </ComboBox>
-                                <TextBlock Grid.Row="13" Style="{StaticResource InspectorLabel}" Text="Frames" />
+                                <TextBlock Grid.Row="13" x:Name="TransLengthLabel" Style="{StaticResource InspectorLabel}" Text="Frames" />
                                 <TextBox Grid.Row="13" Grid.Column="1" x:Name="TransFrames" Style="{StaticResource InspectorBox}" />
                                 <TextBlock Grid.Row="13" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Colour" />
                                 <ctl:ColorHexBox Grid.Row="13" Grid.Column="3" x:Name="TransColor" Style="{StaticResource ColorInspectorBox}" ToolTip="Hex colour, e.g. 000000 (black) or FFFFFF (white)" />
@@ -349,15 +351,15 @@
                                 <TextBlock Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="3" x:Name="OverlayMedia" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                 <TextBlock Grid.Row="1" Grid.ColumnSpan="4" Text="Position in project" FontWeight="SemiBold" Margin="0,8,0,2" />
                                 <TextBlock Grid.Row="2" Style="{StaticResource InspectorLabel}" Text="Start" />
-                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="OverlayStart" Style="{StaticResource InspectorBox}" ToolTip="First project frame" />
+                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="OverlayStart" Style="{StaticResource InspectorBox}" ToolTip="Where this item begins in the project" />
                                 <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Length" />
-                                <TextBox Grid.Row="2" Grid.Column="3" x:Name="OverlayLength" Style="{StaticResource InspectorBox}" ToolTip="Project frames; limited by the source remaining after In" />
+                                <TextBox Grid.Row="2" Grid.Column="3" x:Name="OverlayLength" Style="{StaticResource InspectorBox}" ToolTip="Duration; limited by the source remaining after In" />
                                 <TextBlock Grid.Row="3" Grid.ColumnSpan="4" x:Name="OverlayProjectRange" TextWrapping="Wrap" Margin="0,2" />
                                 <TextBlock Grid.Row="4" Grid.ColumnSpan="4" x:Name="OverlaySourceHeader" Text="Source range" FontWeight="SemiBold" Margin="0,8,0,2" />
                                 <TextBlock Grid.Row="5" x:Name="OverlayInLabel" Style="{StaticResource InspectorLabel}" Text="In" />
-                                <TextBox Grid.Row="5" Grid.Column="1" x:Name="OverlayIn" Style="{StaticResource InspectorBox}" ToolTip="First source frame (in project-rate frames); changing In preserves length unless the source runs out" />
+                                <TextBox Grid.Row="5" Grid.Column="1" x:Name="OverlayIn" Style="{StaticResource InspectorBox}" ToolTip="Where to begin playback of source (increase to trim start)" />
                                 <TextBlock Grid.Row="5" Grid.Column="2" x:Name="OverlayOutLabel" Style="{StaticResource InspectorLabel}" Text=" Out" />
-                                <TextBox Grid.Row="5" Grid.Column="3" x:Name="OverlayOut" Style="{StaticResource InspectorBox}" IsReadOnly="True" ToolTip="Last source frame, inclusive; calculated from In and Length" />
+                                <TextBox Grid.Row="5" Grid.Column="3" x:Name="OverlayOut" Style="{StaticResource InspectorBox}" IsReadOnly="True" ToolTip="Where playback of source ends; calculated from In and Length" />
                                 <TextBlock Grid.Row="6" Grid.ColumnSpan="4" Text="Properties" FontWeight="SemiBold" Margin="0,8,0,2" />
                                 <TextBlock Grid.Row="7" Style="{StaticResource InspectorLabel}" Text="Opacity" />
                                 <TextBox Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="3" x:Name="OverlayOpacity" Style="{StaticResource InspectorBox}" ToolTip="0 = invisible, 1 = fully opaque" />
@@ -399,9 +401,9 @@
                                 <TextBlock Grid.Row="13" Style="{StaticResource InspectorLabel}" Text="Clip" ToolTip="Media clip used as the overlay mask" />
                                 <ComboBox Grid.Row="13" Grid.Column="1" Grid.ColumnSpan="3" x:Name="OverlayMaskMediaBox" Margin="0,3" SelectionChanged="OnOverlayMaskMediaChanged" />
                                 <TextBlock Grid.Row="14" Style="{StaticResource InspectorLabel}" Text="Fade in" />
-                                <TextBox Grid.Row="14" Grid.Column="1" x:Name="OverlayFadeIn" Style="{StaticResource InspectorBox}" ToolTip="Frames" />
+                                <TextBox Grid.Row="14" Grid.Column="1" x:Name="OverlayFadeIn" Style="{StaticResource InspectorBox}" ToolTip="Fade-in duration" />
                                 <TextBlock Grid.Row="14" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Fade out" />
-                                <TextBox Grid.Row="14" Grid.Column="3" x:Name="OverlayFadeOut" Style="{StaticResource InspectorBox}" ToolTip="Frames" />
+                                <TextBox Grid.Row="14" Grid.Column="3" x:Name="OverlayFadeOut" Style="{StaticResource InspectorBox}" ToolTip="Fade-out duration" />
                             </Grid>
                         </GroupBox>
 
@@ -415,9 +417,9 @@
                                 </Grid.RowDefinitions>
                                 <TextBlock Grid.Row="0" Grid.ColumnSpan="4" Text="Position in project" FontWeight="SemiBold" Margin="0,8,0,2" />
                                 <TextBlock Grid.Row="1" Style="{StaticResource InspectorLabel}" Text="Start" />
-                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="TextStart" Style="{StaticResource InspectorBox}" ToolTip="First project frame" />
+                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="TextStart" Style="{StaticResource InspectorBox}" ToolTip="Where this item begins in the project" />
                                 <TextBlock Grid.Row="1" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Length" />
-                                <TextBox Grid.Row="1" Grid.Column="3" x:Name="TextLength" Style="{StaticResource InspectorBox}" ToolTip="Project frames" />
+                                <TextBox Grid.Row="1" Grid.Column="3" x:Name="TextLength" Style="{StaticResource InspectorBox}" ToolTip="Duration of this item" />
                                 <TextBlock Grid.Row="2" Grid.ColumnSpan="4" x:Name="TextProjectRange" TextWrapping="Wrap" Margin="0,2" />
                                 <TextBlock Grid.Row="3" Grid.ColumnSpan="4" Text="Properties" FontWeight="SemiBold" Margin="0,8,0,2" />
                                 <TextBox Grid.Row="4" Grid.ColumnSpan="4" x:Name="TextBody" Style="{StaticResource InspectorBox}" AcceptsReturn="True" TextWrapping="Wrap"
@@ -451,9 +453,9 @@
                                 <TextBlock Grid.Row="9" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Y" />
                                 <TextBox Grid.Row="9" Grid.Column="3" x:Name="TextY" Style="{StaticResource InspectorBox}" ToolTip="Anchor Y in pixels; empty = default for the alignment" />
                                 <TextBlock Grid.Row="10" Style="{StaticResource InspectorLabel}" Text="Fade in" />
-                                <TextBox Grid.Row="10" Grid.Column="1" x:Name="TextFadeIn" Style="{StaticResource InspectorBox}" ToolTip="Frames" />
+                                <TextBox Grid.Row="10" Grid.Column="1" x:Name="TextFadeIn" Style="{StaticResource InspectorBox}" ToolTip="Fade-in duration" />
                                 <TextBlock Grid.Row="10" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Fade out" />
-                                <TextBox Grid.Row="10" Grid.Column="3" x:Name="TextFadeOut" Style="{StaticResource InspectorBox}" ToolTip="Frames" />
+                                <TextBox Grid.Row="10" Grid.Column="3" x:Name="TextFadeOut" Style="{StaticResource InspectorBox}" ToolTip="Fade-out duration" />
                             </Grid>
                         </GroupBox>
 
@@ -469,25 +471,25 @@
                                 <TextBlock Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="3" x:Name="AudioMedia" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                 <TextBlock Grid.Row="1" Grid.ColumnSpan="4" Text="Position in project" FontWeight="SemiBold" Margin="0,8,0,2" />
                                 <TextBlock Grid.Row="2" Style="{StaticResource InspectorLabel}" Text="Start" />
-                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="AudioStart" Style="{StaticResource InspectorBox}" ToolTip="First project frame" />
+                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="AudioStart" Style="{StaticResource InspectorBox}" ToolTip="Where this item begins in the project" />
                                 <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Length" />
-                                <TextBox Grid.Row="2" Grid.Column="3" x:Name="AudioLength" Style="{StaticResource InspectorBox}" ToolTip="Project frames; limited by the source remaining after In" />
+                                <TextBox Grid.Row="2" Grid.Column="3" x:Name="AudioLength" Style="{StaticResource InspectorBox}" ToolTip="Duration; limited by the source remaining after In" />
                                 <TextBlock Grid.Row="3" Grid.ColumnSpan="4" x:Name="AudioProjectRange" TextWrapping="Wrap" Margin="0,2" />
                                 <TextBlock Grid.Row="4" Grid.ColumnSpan="4" Text="Source range" FontWeight="SemiBold" Margin="0,8,0,2" />
                                 <TextBlock Grid.Row="5" Style="{StaticResource InspectorLabel}" Text="In" />
-                                <TextBox Grid.Row="5" Grid.Column="1" x:Name="AudioIn" Style="{StaticResource InspectorBox}" ToolTip="First source frame (in project-rate frames). Preserves length unless the source runs out; In cannot pass the current Out." />
+                                <TextBox Grid.Row="5" Grid.Column="1" x:Name="AudioIn" Style="{StaticResource InspectorBox}" ToolTip="Where to begin playback of source (increase to trim start)" />
                                 <TextBlock Grid.Row="5" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Out" />
-                                <TextBox Grid.Row="5" Grid.Column="3" x:Name="AudioOut" Style="{StaticResource InspectorBox}" IsReadOnly="True" ToolTip="Last source frame, inclusive; calculated from In and Length" />
+                                <TextBox Grid.Row="5" Grid.Column="3" x:Name="AudioOut" Style="{StaticResource InspectorBox}" IsReadOnly="True" ToolTip="Where playback of source ends; calculated from In and Length" />
                                 <TextBlock Grid.Row="6" Grid.ColumnSpan="4" Text="Properties" FontWeight="SemiBold" Margin="0,8,0,2" />
                                 <TextBlock Grid.Row="7" Style="{StaticResource InspectorLabel}" Text="Volume" />
                                 <TextBox Grid.Row="7" Grid.Column="1" x:Name="AudioVolume" Style="{StaticResource InspectorBox}" ToolTip="1 = unchanged, 0.5 = half, 2 = twice as loud" />
                                 <TextBlock Grid.Row="7" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Main" />
                                 <TextBox Grid.Row="7" Grid.Column="3" x:Name="AudioMainVolume" Style="{StaticResource InspectorBox}"
-                                         ToolTip="Main-track audio level while this clip plays: 1 = unchanged, 0.2 = duck, 0 = replace" />
+                                         ToolTip="Original audio level while this clip plays: 1 = unchanged, 0.2 = quieter, 0 = mute" />
                                 <TextBlock Grid.Row="8" Style="{StaticResource InspectorLabel}" Text="Fade in" />
-                                <TextBox Grid.Row="8" Grid.Column="1" x:Name="AudioFadeIn" Style="{StaticResource InspectorBox}" ToolTip="Frames" />
+                                <TextBox Grid.Row="8" Grid.Column="1" x:Name="AudioFadeIn" Style="{StaticResource InspectorBox}" ToolTip="Fade-in duration" />
                                 <TextBlock Grid.Row="8" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Fade out" />
-                                <TextBox Grid.Row="8" Grid.Column="3" x:Name="AudioFadeOut" Style="{StaticResource InspectorBox}" ToolTip="Frames" />
+                                <TextBox Grid.Row="8" Grid.Column="3" x:Name="AudioFadeOut" Style="{StaticResource InspectorBox}" ToolTip="Fade-out duration" />
                                 <TextBlock Grid.Row="9" Style="{StaticResource InspectorLabel}" Text="Label" />
                                 <TextBox Grid.Row="9" Grid.Column="1" Grid.ColumnSpan="3" x:Name="AudioLabel" Style="{StaticResource InspectorBox}" />
                             </Grid>
@@ -531,8 +533,8 @@
                                 <ContextMenu x:Name="AddMenu" Opened="OnAddMenuOpened">
                                     <MenuItem Header="_Empty clip" InputGestureText="E" Click="OnAddEmptyClip" />
                                     <MenuItem Header="_Text" InputGestureText="T" Click="OnAddText" />
-                                    <MenuItem Header="_Box (colour plate)" InputGestureText="B" Click="OnAddBox" />
-                                    <MenuItem Header="B_lur box" InputGestureText="U" Click="OnAddBlur" />
+                                    <MenuItem x:Name="AddMenuBox" Header="_Box (colour plate)" InputGestureText="B" Click="OnAddBox" />
+                                    <MenuItem x:Name="AddMenuBlur" Header="B_lur box" InputGestureText="U" Click="OnAddBlur" />
                                     <Separator />
                                     <MenuItem x:Name="AddMenuOverlay" Header="_Overlay from selected media" Click="OnAddOverlay" />
                                     <MenuItem x:Name="AddMenuAudio" Header="_Audio from selected media" Click="OnAddSelectedMediaAudio" />

@@ -9,6 +9,8 @@ internal sealed class AppSettings
     public List<string> RecentFiles { get; set; } = [];
     public string PreviewMatrix { get; set; } = "Auto";
     public double Volume { get; set; } = 1.0;
+    /// <summary>Null until the first-run mode choice; not a project setting.</summary>
+    public bool? SimpleMode { get; set; }
 
     /// <summary>Explicit tool paths; empty = auto-detect (see <see cref="Tools"/>).</summary>
     public string FfprobePath { get; set; } = "";

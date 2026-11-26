@@ -135,7 +135,7 @@ public partial class MainWindow
     private void OnNew(object sender, ExecutedRoutedEventArgs e)
     {
         if (!ConfirmDiscard()) return;
-        var dlg = new Dialogs.ProjectSettingsDialog(new ProjectSettings(), isNew: true) { Owner = this };
+        var dlg = new Dialogs.ProjectSettingsDialog(new ProjectSettings(), isNew: true, simpleMode: SimpleMode) { Owner = this };
         if (dlg.ShowDialog() != true) return;
         SetProject(new Project { Settings = dlg.Result }, null);
         _matchFirstClip = dlg.MatchFirstClipChecked;
@@ -243,7 +243,7 @@ public partial class MainWindow
         // refresh after settings change. Pending field edits commit at the old project rate.
         FocusManager.SetFocusedElement(this, Timeline);
         Keyboard.Focus(Timeline);
-        var dlg = new Dialogs.ProjectSettingsDialog(_project.Settings, isNew: false) { Owner = this };
+        var dlg = new Dialogs.ProjectSettingsDialog(_project.Settings, isNew: false, simpleMode: SimpleMode) { Owner = this };
         if (dlg.ShowDialog() != true) return;
         // Also establish the target after modal activation, before any frame values change.
         FocusManager.SetFocusedElement(this, Timeline);
@@ -556,6 +556,7 @@ public partial class MainWindow
     /// <summary>Puts a media item over the picture (above the video, below the text), centred in the frame.</summary>
     private void AddOverlay(MediaItem m, int frame, int? lane = null)
     {
+        if (SimpleMode) return;
         if (m.Kind == MediaKind.Audio) { SetStatus($"{m.FileName} is audio-only: it cannot be an overlay."); return; }
         Checkpoint("Add overlay");
         var o = Edits.AddOverlay(_project, m, frame, lane: lane);
@@ -586,6 +587,7 @@ public partial class MainWindow
     /// <summary>Adds a semi-transparent colour plate at the playhead (a backing bar for text, a dimmed region, …).</summary>
     private void AddBox()
     {
+        if (SimpleMode) return;
         var s = _project.Settings;
         int width = Math.Max(16, s.Width / 2), height = Math.Max(16, s.Height / 6);
         int start = Timeline.Playhead;
@@ -610,6 +612,7 @@ public partial class MainWindow
     /// <summary>Adds a blur box (blurs the picture beneath it, not the text) at the playhead, centred.</summary>
     private void AddBlur()
     {
+        if (SimpleMode) return;
         var s = _project.Settings;
         int start = Timeline.Playhead;
         Checkpoint("Add blur box");
@@ -860,7 +863,8 @@ public partial class MainWindow
         {
             int at = Edits.HitTest(_project, frame);
             SetStatus(at >= 0 && _project.Timeline.Main[at].Loops > 1
-                ? "A looped segment can't be split: set its Loop back to 1 first."
+                ? (SimpleMode ? "A looped segment can't be split. Switch to Advanced mode to change its Loop setting."
+                    : "A looped segment can't be split: set its Loop back to 1 first.")
                 : "Nothing to split here (the playhead is on a segment boundary or outside the timeline).");
             return;
         }
@@ -885,6 +889,7 @@ public partial class MainWindow
                 Timeline.SelectedIndex = Math.Min(idx, tl.Main.Count - 1);
                 break;
             case TimelineItemKind.Overlay:
+                if (SimpleMode) return;
                 Checkpoint("Delete overlay");
                 tl.Overlays.RemoveAt(idx);
                 Timeline.Selection = TimelineSel.None;

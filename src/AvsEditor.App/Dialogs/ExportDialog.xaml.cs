@@ -13,6 +13,7 @@ internal sealed record ExportSource(Func<(string? ScriptPath, string? Error)> Pr
 public partial class ExportDialog : Window
 {
     private readonly AppSettings _settings;
+    private readonly bool _simpleMode;
     private readonly ExportSource _timeline;
     private readonly string _tempDir;
     private CancellationTokenSource? _cts;
@@ -23,6 +24,10 @@ public partial class ExportDialog : Window
     {
         InitializeComponent();
         _settings = settings;
+        _simpleMode = settings.SimpleMode == true;
+        if (_simpleMode)
+            foreach (var element in new UIElement[] { TuneLabel, TunePanel, AudioLabel, AudioPanel })
+                element.Visibility = Visibility.Collapsed;
         _timeline = timeline;
         _tempDir = tempDir;
         OutputBox.Text = timeline.DefaultOutput;
@@ -38,13 +43,13 @@ public partial class ExportDialog : Window
         FdkBox.Text = s.FdkVbr.ToString(CultureInfo.InvariantCulture);
 
         string? ffmpeg = Tools.Ffmpeg;
-        bool haveQaac = Tools.Qaac != null;
-        bool haveFdk = FfmpegEncoders.Supports(ffmpeg, "libfdk_aac");
+        bool haveQaac = !_simpleMode && Tools.Qaac != null;
+        bool haveFdk = !_simpleMode && FfmpegEncoders.Supports(ffmpeg, "libfdk_aac");
         AudioQaac.IsEnabled = haveQaac;
         AudioFdk.IsEnabled = haveFdk;
 
         // Keep an explicit saved choice if it is available; otherwise prefer qaac, then FDK, then native.
-        RadioButton chosen = s.Audio switch
+        RadioButton chosen = _simpleMode ? AudioFfmpeg : s.Audio switch
         {
             AudioEncoder.Qaac when haveQaac => AudioQaac,
             AudioEncoder.FdkAac when haveFdk => AudioFdk,
@@ -129,17 +134,21 @@ public partial class ExportDialog : Window
             OutputPath = OutputBox.Text.Trim().Trim('"'),
             Crf = (int)CrfSlider.Value,
             Preset = (string)PresetBox.SelectedItem,
-            Tune = TuneBox.SelectedIndex <= 0 ? "" : (string)TuneBox.SelectedItem,
-            Audio = AudioFdk.IsChecked == true ? AudioEncoder.FdkAac
+            Tune = _simpleMode || TuneBox.SelectedIndex <= 0 ? "" : (string)TuneBox.SelectedItem,
+            Audio = _simpleMode ? AudioEncoder.FfmpegAac : AudioFdk.IsChecked == true ? AudioEncoder.FdkAac
                 : AudioQaac.IsChecked == true ? AudioEncoder.Qaac
                 : AudioEncoder.FfmpegAac,
         };
-        if (!int.TryParse(FdkBox.Text, out int fdkVbr) || fdkVbr is < 1 or > 5) { ErrorText.Text = "FDK AAC VBR must be 1–5."; return; }
-        if (!int.TryParse(QaacBox.Text, out int q) || q is < 0 or > 127) { ErrorText.Text = "qaac quality must be 0–127."; return; }
-        if (!int.TryParse(AacBox.Text, out int kbps) || kbps is < 32 or > 512) { ErrorText.Text = "AAC bitrate must be 32–512 kbps."; return; }
-        s.FdkVbr = fdkVbr;
-        s.QaacTvbr = q;
-        s.AacBitrateKbps = kbps;
+        if (!_simpleMode)
+        {
+            if (!int.TryParse(FdkBox.Text, out int fdkVbr) || fdkVbr is < 1 or > 5) { ErrorText.Text = "FDK AAC VBR must be 1–5."; return; }
+            if (!int.TryParse(QaacBox.Text, out int q) || q is < 0 or > 127) { ErrorText.Text = "qaac quality must be 0–127."; return; }
+            if (!int.TryParse(AacBox.Text, out int kbps) || kbps is < 32 or > 512) { ErrorText.Text = "AAC bitrate must be 32–512 kbps."; return; }
+            s.FdkVbr = fdkVbr;
+            s.QaacTvbr = q;
+            s.AacBitrateKbps = kbps;
+        }
+        else s.AacBitrateKbps = Math.Clamp(_settings.Export.AacBitrateKbps, 32, 512);
         if (s.OutputPath.Length == 0 || !Path.IsPathRooted(s.OutputPath)) { ErrorText.Text = "Choose where to save the video."; return; }
         if (!s.OutputPath.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) s.OutputPath += ".mp4";
         if (File.Exists(s.OutputPath) &&
@@ -151,6 +160,14 @@ public partial class ExportDialog : Window
 
         // Remember choices (not the output path).
         var keep = s.Clone();
+        if (_simpleMode)
+        {
+            // Simple exports use no tune + native AAC without replacing advanced preferences.
+            keep.Tune = _settings.Export.Tune;
+            keep.Audio = _settings.Export.Audio;
+            keep.QaacTvbr = _settings.Export.QaacTvbr;
+            keep.FdkVbr = _settings.Export.FdkVbr;
+        }
         keep.OutputPath = "";
         _settings.Export = keep;
         _settings.Save();
