@@ -99,7 +99,8 @@ public sealed class MediaInfo
         {
             parts.Add($"{Width}x{Height}");
             if (PixelFormat != null) parts.Add(PixelFormat);
-            if (Fps.IsValid) parts.Add(IsVariableFrameRate ? "VFR" : $"{Fps.Value:0.###} fps");
+            if (IsVariableFrameRate) parts.Add("VFR");
+            else if (Fps.IsValid) parts.Add($"{Fps.Value:0.###} fps");
         }
         if (HasAudio) parts.Add($"{AudioRate} Hz {AudioChannels}ch");
         else if (HasVideo) parts.Add("no audio");

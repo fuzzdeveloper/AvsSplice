@@ -19,6 +19,22 @@ public class CoreModelTests
         Assert.Equal(new Rational(num, den), r);
     }
 
+    [Theory]
+    [InlineData(true, 30, "VFR")]
+    [InlineData(true, 0, "VFR")]
+    [InlineData(false, 30, "30 fps")]
+    [InlineData(false, 0, null)]
+    public void MediaInfo_FrameRateLabel(bool variable, int fps, string? label)
+    {
+        var info = new MediaInfo
+        {
+            HasVideo = true, Width = 1920, Height = 1200, PixelFormat = "yuv420p",
+            IsVariableFrameRate = variable, Fps = fps > 0 ? new Rational(fps, 1) : default,
+            HasAudio = true, AudioRate = 48000, AudioChannels = 2,
+        };
+        Assert.Equal("1920x1200, yuv420p, " + (label == null ? "" : label + ", ") + "48000 Hz 2ch", info.ToString());
+    }
+
     [Fact]
     public void Layout_AccountsForDissolveOverlap()
     {
@@ -304,7 +320,7 @@ public class ScriptGeneratorTests
         Assert.Contains("m1 = FFVideoSource(\"D:\\v\\kiosk.mp4\", fpsnum=30, fpsden=1)", s);
         Assert.Contains("29.94 fps -> 30 fps", s);
         // 640x424 letterboxed into 1920x1080: scale 2.547 -> 1630x1080, pillarbox 144/146.
-        Assert.Contains("m2 = m2.Spline36Resize(1630, 1080).AddBorders(144, 0, 146, 0, color=$000000)", s);
+        Assert.Contains("m2 = m2.BilinearResize(1630, 1080).AddBorders(144, 0, 146, 0, color=$000000)", s);
         Assert.Contains("BlankClip(m2, audio_rate=48000, channels=2, sample_type=\"float\")", s);
         Assert.DoesNotContain("m1_audio = FFAudioSource(\"D:\\v\\kiosk.mp4\").ConvertAudioToFloat().ResampleAudio", s);
         Assert.Contains("s1 = m1.Trim(100, length=100)", s);
@@ -331,7 +347,7 @@ public class ScriptGeneratorTests
         p.Timeline.Main.Add(new Segment { Id = "s1", MediaId = "m1", In = 0, Out = 29 });
         string s = ScriptGenerator.Generate(p).Text;
         Assert.Contains("ColorYUV(levels=\"PC->TV\")", s);
-        Assert.Contains("m1 = m1.Spline36Resize(1920, 1080)  # fit", s);
+        Assert.Contains("m1 = m1.BilinearResize(1920, 1080)  # fit", s);
         Assert.DoesNotContain("AddBorders", s);
         Assert.DoesNotContain("ConvertToYV12", s);
         Assert.Contains("m1_audio = FFAudioSource(\"D:\\v\\fraps.avi\").ConvertAudioToFloat().ResampleAudio(48000)", s);
@@ -351,7 +367,7 @@ public class ScriptGeneratorTests
         p.Timeline.Main.Add(new Segment { Id = "s1", MediaId = "img", In = 0, Out = 89, Fit = FitMode.Stretch });
         string s = ScriptGenerator.Generate(p).Text;
         Assert.Contains("img = ImageSource(\"D:\\v\\heart.png\", end=89, pixel_type=\"RGB32\").AssumeFPS(30, 1)", s);
-        Assert.Contains("img = img.Spline36Resize(1920, 1080)", s);
+        Assert.Contains("img = img.BilinearResize(1920, 1080)", s);
         Assert.Contains("img = img.ConvertToYV12(matrix=\"Rec709\")", s);
     }
 

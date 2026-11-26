@@ -59,8 +59,8 @@ public sealed class ProjectSettings
     public FitMode Fit { get; set; } = FitMode.Fit;
     /// <summary>Padding colour as 0xRRGGBB.</summary>
     public int BorderColor { get; set; } = 0x000000;
-    /// <summary>AviSynth resizer used for scaling (Spline36Resize, LanczosResize, BicubicResize, …).</summary>
-    public string Resizer { get; set; } = "Spline36Resize";
+    /// <summary>AviSynth resizer used for scaling (BilinearResize, Spline36Resize, LanczosResize, …).</summary>
+    public string Resizer { get; set; } = "BilinearResize";
 
     /// <summary>Default length given to still images placed on the main track.</summary>
     public int DefaultImageFrames { get; set; } = 150;

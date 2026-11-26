@@ -317,7 +317,7 @@ Done in M3c-b (UI): see below.
   the crop tooltip now uses the same terminology.
 - Project/new-project settings expose **Resizer** immediately after Scaling:
   PointResize, BilinearResize, BicubicResize, LanczosResize, Lanczos4Resize,
-  Spline16Resize, Spline36Resize (unchanged default), Spline64Resize, BlackmanResize,
+  Spline16Resize, Spline36Resize (the original default), Spline64Resize, BlackmanResize,
   GaussResize and SincResize. Uses each filter's default parameters. Unknown resizer
   names from existing hand-edited/plugin projects are retained as selectable entries.
 - 12 new tests cover the default, settings application, JSON round-trip, generator
@@ -412,6 +412,18 @@ Done in M3c-b (UI): see below.
   with an amber playhead. Small sizes use a simplified design for the title bar and taskbar.
 - A matching folded-page icon is available for `.avsproj` files; the app does not
   register Windows file associations.
+
+### Default resizer follow-up (implemented)
+
+- New projects default to **BilinearResize** for lighter scaling on slower laptops.
+  Existing projects retain their saved resizer; projects without a saved resizer
+  use the new default. Preview and export still share the project resizer.
+
+### Media-bin VFR label (implemented)
+
+- Variable-rate video shows **VFR** in the usual FPS position, including when its
+  nominal frame rate is unknown. Removed the bin's appended "(variable frame rate)".
+- Clean solution build (0 warnings/errors); four frame-rate-label regression cases pass.
 
 ### Next: M4 (custom code) – to be planned with the user
 

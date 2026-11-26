@@ -8,8 +8,8 @@ namespace AvsEditor.Tests;
 public class ResizerTests
 {
     [Fact]
-    public void Default_RemainsSpline36() =>
-        Assert.Equal("Spline36Resize", new ProjectSettings().Resizer);
+    public void Default_IsBilinear() =>
+        Assert.Equal("BilinearResize", new ProjectSettings().Resizer);
 
     [Theory]
     [InlineData("PointResize")]

@@ -305,7 +305,7 @@ AvsEditor.slnx
   read its exact frame count (and trigger FFMS2 indexing at import).
 - `Dialogs/`: `ProjectSettingsDialog` (size presets, fps, pixel type, audio, Scaling/fit,
   Resizer dropdown, image length, match first clip). The resizer uses built-in filter
-  names/default parameters, keeps Spline36Resize as default, and preserves unknown
+  names/default parameters, uses BilinearResize as default, and preserves unknown
   names from existing projects as additional selectable entries. `OptionsDialog`
   (tool paths with auto-detected hints), `ExportDialog` (output, CRF slider, preset/tune, native AAC / FDK AAC / qaac with
   unavailable choices disabled, progress/ETA, log, Play / Show in folder).

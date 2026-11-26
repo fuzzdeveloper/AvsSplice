@@ -433,7 +433,6 @@ public partial class MainWindow
             string details = m.Info?.ToString() ?? "";
             if (m.IsScript) details = $"AviSynth script, {details}";
             if (m.Kind == MediaKind.Image) details = $"image, {m.Info?.Width}×{m.Info?.Height}" + (m.Info?.HasAlpha == true ? ", alpha" : "");
-            if (m.Info?.IsVariableFrameRate == true) details += " (variable frame rate)";
             if (m.FramesAt(_project.Settings.Fps) is int n) details += $"\n{(m.IsMeasured(_project.Settings.Fps) ? "" : "~")}{n} frames";
             var (status, error) = _mediaStatus.TryGetValue(m.Id, out var st) ? st : ("", false);
             int uses = Uses(m);
