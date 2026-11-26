@@ -307,7 +307,8 @@ AvsEditor.slnx
   Resizer dropdown, image length, match first clip). The resizer uses built-in filter
   names/default parameters, uses BilinearResize as default, and preserves unknown
   names from existing projects as additional selectable entries. `OptionsDialog`
-  (tool paths with auto-detected hints), `ExportDialog` (output, CRF slider, preset/tune, native AAC / FDK AAC / qaac with
+  (tool paths with auto-detected hints), `ExportDialog` (output, CRF slider, separate
+  preset/tune rows with selection-dependent grey hints, native AAC / FDK AAC / qaac with
   unavailable choices disabled, progress/ETA, log, Play / Show in folder).
 
 ## Tests (`tests/AvsEditor.Tests`, 133 tests, ~5 s + build)

@@ -55,6 +55,41 @@ public partial class ExportDialog : Window
         UpdateCrfHint();
     }
 
+    private void OnPresetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (PresetHint == null) return;
+        PresetHint.Text = (PresetBox.SelectedItem as string) switch
+        {
+            "ultrafast" => "fastest encoding, much larger files",
+            "superfast" => "very quick encoding, larger files",
+            "veryfast" => "quick encoding, larger files",
+            "faster" => "faster encoding, somewhat larger files",
+            "fast" => "a little faster, slightly larger files",
+            "medium" => "balanced encoding speed and file size",
+            "slow" => "slower encoding, smaller files",
+            "slower" => "much slower encoding, smaller files",
+            "veryslow" => "very slow encoding, small file-size reductions",
+            "placebo" => "extremely slow, negligible size reduction over veryslow",
+            _ => "",
+        };
+    }
+
+    private void OnTuneChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (TuneHint == null) return;
+        TuneHint.Text = (TuneBox.SelectedItem as string) switch
+        {
+            "(no tune)" => "general-purpose settings for most videos",
+            "film" => "for clean/high quality input files, preserves fine detail",
+            "animation" => "for cartoons with flat colours and outlines",
+            "grain" => "preserves film grain, usually larger files",
+            "stillimage" => "for slideshows and mostly static pictures",
+            "fastdecode" => "easier playback decoding, less compression",
+            "zerolatency" => "minimizes encoding delay, less compression",
+            _ => "",
+        };
+    }
+
     private void OnCrfChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdateCrfHint();
 
     private void UpdateCrfHint()

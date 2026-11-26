@@ -425,6 +425,15 @@ Done in M3c-b (UI): see below.
   nominal frame rate is unknown. Removed the bin's appended "(variable frame rate)".
 - Clean solution build (0 warnings/errors); four frame-rate-label regression cases pass.
 
+### Export preset / tune hints (implemented)
+
+- x264 Preset and Tune now have separate rows, each with a short grey tip to the
+  right of its dropdown. Tips update with the selected setting and cover every
+  offered preset/tune; long tips wrap when space is tight. Preset tips describe
+  the speed/file-size trade-off in plain language rather than compression terms.
+- Export settings and encoding behaviour are unchanged. Clean solution build
+  (0 warnings/errors); visual review left to the user.
+
 ### Next: M4 (custom code) – to be planned with the user
 
 Open questions and next steps: [`next-steps.md`](next-steps.md).

@@ -10,7 +10,7 @@
         <StackPanel x:Name="SettingsPanel">
             <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
 
                 <TextBlock Text="Save as" Margin="0,0,10,0" />
                 <TextBox Grid.Column="1" x:Name="OutputBox" Margin="0,3" VerticalContentAlignment="Center" />
@@ -24,14 +24,23 @@
                             TickFrequency="1" ValueChanged="OnCrfChanged" VerticalAlignment="Center" />
                 </DockPanel>
 
-                <TextBlock Grid.Row="2" Text="x264 preset / tune" Margin="0,0,10,0" />
-                <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,3">
-                    <ComboBox x:Name="PresetBox" Width="120" ToolTip="Slower = smaller file at the same quality, but takes longer" />
-                    <ComboBox x:Name="TuneBox" Width="120" Margin="8,0,0,0" />
-                </StackPanel>
+                <TextBlock Grid.Row="2" Text="x264 preset" Margin="0,0,10,0" />
+                <DockPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,3">
+                    <ComboBox DockPanel.Dock="Left" x:Name="PresetBox" Width="120" VerticalAlignment="Center"
+                              ToolTip="Slower presets spend more time improving compression"
+                              SelectionChanged="OnPresetChanged" />
+                    <TextBlock x:Name="PresetHint" Foreground="Gray" Margin="8,0,0,0" TextWrapping="Wrap" />
+                </DockPanel>
 
-                <TextBlock Grid.Row="3" Text="Audio" Margin="0,0,10,0" />
-                <StackPanel Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,3">
+                <TextBlock Grid.Row="3" Text="x264 tune" Margin="0,0,10,0" />
+                <DockPanel Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,3">
+                    <ComboBox DockPanel.Dock="Left" x:Name="TuneBox" Width="120" VerticalAlignment="Center"
+                              SelectionChanged="OnTuneChanged" />
+                    <TextBlock x:Name="TuneHint" Foreground="Gray" Margin="8,0,0,0" TextWrapping="Wrap" />
+                </DockPanel>
+
+                <TextBlock Grid.Row="4" Text="Audio" Margin="0,0,10,0" />
+                <StackPanel Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,3">
                     <StackPanel Orientation="Horizontal">
                         <RadioButton x:Name="AudioFfmpeg" GroupName="audio" VerticalAlignment="Center" Content="Native ffmpeg AAC, kbps " />
                         <TextBox x:Name="AacBox" Width="40" Margin="4,0" />
