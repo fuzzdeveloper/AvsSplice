@@ -47,12 +47,16 @@ public partial class MainWindow
             box.PreviewKeyDown += (s, e) =>
             {
                 var b = (TextBox)s!;
+                // The colour-picker button must keep its own Enter/Space keyboard activation.
+                if (!b.IsKeyboardFocused) return;
                 // Multiline boxes take Enter as a new line; Ctrl+Enter applies.
                 bool apply = e.Key == Key.Enter && (!b.AcceptsReturn || Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
                 if (apply) { CommitInspector(b); e.Handled = true; }
                 else if (e.Key == Key.Escape) { RefreshInspectorForce(); e.Handled = true; }
             };
             box.LostKeyboardFocus += (s, _) => CommitInspector((TextBox)s!);
+            if (box is ColorHexBox colorBox)
+                colorBox.ColorChosen += (_, _) => CommitInspector(colorBox);
         }
     }
 

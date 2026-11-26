@@ -36,6 +36,57 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="ColorInspectorBox" TargetType="ctl:ColorHexBox" BasedOn="{StaticResource InspectorBox}">
+            <!-- User-tuned minimum for hex entry, the 24 px picker and its 3 px gap. -->
+            <Setter Property="MinWidth" Value="76" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ctl:ColorHexBox">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}">
+                                <ScrollViewer x:Name="PART_ContentHost" />
+                            </Border>
+                            <Button Grid.Column="1" x:Name="PART_PickerButton" Width="24" Margin="3,0,0,0" Padding="0"
+                                    VerticalAlignment="Stretch" ToolTip="Choose colour…">
+                                <Grid Width="16" Height="16">
+                                    <Ellipse>
+                                        <Ellipse.Fill>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                <GradientStop Color="#FF5050" Offset="0" />
+                                                <GradientStop Color="#FFFF50" Offset="0.2" />
+                                                <GradientStop Color="#50FF80" Offset="0.4" />
+                                                <GradientStop Color="#50CFFF" Offset="0.6" />
+                                                <GradientStop Color="#8050FF" Offset="0.8" />
+                                                <GradientStop Color="#FF50CF" Offset="1" />
+                                            </LinearGradientBrush>
+                                        </Ellipse.Fill>
+                                    </Ellipse>
+                                    <Rectangle Width="7" Height="7" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                               Fill="{TemplateBinding SwatchBrush}" Stroke="#CCCCCC" StrokeThickness="1" />
+                                </Grid>
+                            </Button>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource DarkMuted}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource DarkAccent}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{StaticResource DarkDisabled}" />
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.65" />
+                            </Trigger>
+                            <Trigger Property="IsReadOnly" Value="True">
+                                <Setter TargetName="PART_PickerButton" Property="IsEnabled" Value="False" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         </ResourceDictionary>
     </Window.Resources>
     <Window.Background><StaticResource ResourceKey="DarkBackground" /></Window.Background>
@@ -132,7 +183,7 @@
                     <ColumnDefinition Width="5" />
                     <ColumnDefinition Width="*" MinWidth="300" />
                     <ColumnDefinition Width="5" />
-                    <ColumnDefinition Width="290" MinWidth="200" />
+                    <ColumnDefinition Width="310" MinWidth="200" />
                 </Grid.ColumnDefinitions>
 
                 <!-- Media bin -->
@@ -245,7 +296,7 @@
                                 <TextBox Grid.Row="5" Grid.Column="3" x:Name="SegOut" Style="{StaticResource InspectorBox}" ToolTip="Last source frame, inclusive (in project-rate frames)" />
                                 <TextBlock Grid.Row="6" Grid.ColumnSpan="4" Text="Properties" FontWeight="SemiBold" Margin="0,8,0,2" />
                                 <TextBlock Grid.Row="7" x:Name="SegEmptyColorLabel" Style="{StaticResource InspectorLabel}" Text="Colour" Visibility="Collapsed" />
-                                <TextBox Grid.Row="7" Grid.Column="1" x:Name="SegEmptyColor" Style="{StaticResource InspectorBox}" Visibility="Collapsed" ToolTip="Empty clip fill colour, hex (000000 = black, FFFFFF = white)" />
+                                <ctl:ColorHexBox Grid.Row="7" Grid.Column="1" x:Name="SegEmptyColor" Style="{StaticResource ColorInspectorBox}" Visibility="Collapsed" ToolTip="Empty clip fill colour, hex (000000 = black, FFFFFF = white)" />
                                 <TextBlock Grid.Row="7" Style="{StaticResource InspectorLabel}" Text="Speed" />
                                 <TextBox Grid.Row="7" Grid.Column="1" x:Name="SegSpeed" Style="{StaticResource InspectorBox}"
                                          ToolTip="1 = normal, 2 = twice as fast, 0.5 = half speed (frames are dropped or repeated; the audio pitch changes – set the volume to 0 to mute it)" />
@@ -281,7 +332,7 @@
                                 <TextBlock Grid.Row="13" Style="{StaticResource InspectorLabel}" Text="Frames" />
                                 <TextBox Grid.Row="13" Grid.Column="1" x:Name="TransFrames" Style="{StaticResource InspectorBox}" />
                                 <TextBlock Grid.Row="13" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Colour" />
-                                <TextBox Grid.Row="13" Grid.Column="3" x:Name="TransColor" Style="{StaticResource InspectorBox}" ToolTip="Hex colour, e.g. 000000 (black) or FFFFFF (white)" />
+                                <ctl:ColorHexBox Grid.Row="13" Grid.Column="3" x:Name="TransColor" Style="{StaticResource ColorInspectorBox}" ToolTip="Hex colour, e.g. 000000 (black) or FFFFFF (white)" />
                             </Grid>
                         </GroupBox>
 
@@ -319,7 +370,7 @@
                                 <TextBlock Grid.Row="9" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Height" />
                                 <TextBox Grid.Row="9" Grid.Column="3" x:Name="OverlayHeight" Style="{StaticResource InspectorBox}" ToolTip="Pixels; empty = native height (a size stretches the overlay)" />
                                 <TextBlock Grid.Row="10" x:Name="OverlayColorLabel" Style="{StaticResource InspectorLabel}" Text="Colour" />
-                                <TextBox Grid.Row="10" Grid.Column="1" x:Name="OverlayColor" Style="{StaticResource InspectorBox}" ToolTip="Box fill colour, hex (boxes only)" />
+                                <ctl:ColorHexBox Grid.Row="10" Grid.Column="1" x:Name="OverlayColor" Style="{StaticResource ColorInspectorBox}" ToolTip="Box fill colour, hex (boxes only)" />
                                 <TextBlock Grid.Row="10" x:Name="OverlayStrengthLabel" Style="{StaticResource InspectorLabel}" Text="Strength" Visibility="Collapsed" />
                                 <TextBox Grid.Row="10" Grid.Column="1" x:Name="OverlayStrength" Style="{StaticResource InspectorBox}" Visibility="Collapsed"
                                          ToolTip="Blur strength 2..100: the region is shrunk to 2/strength of its size, blurred and enlarged again (8 = default)" />
@@ -342,10 +393,10 @@
                                     <ComboBoxItem Content="Mask clip" Tag="MaskClip" />
                                 </ComboBox>
                                 <TextBlock Grid.Row="12" Style="{StaticResource InspectorLabel}" Text="Key" />
-                                <TextBox Grid.Row="12" Grid.Column="1" x:Name="OverlayKeyColor" Style="{StaticResource InspectorBox}" ToolTip="Colour keyed out, hex (colour key mask)" />
+                                <ctl:ColorHexBox Grid.Row="12" Grid.Column="1" x:Name="OverlayKeyColor" Style="{StaticResource ColorInspectorBox}" ToolTip="Colour keyed out, hex (colour key mask)" />
                                 <TextBlock Grid.Row="12" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Tolerance" />
                                 <TextBox Grid.Row="12" Grid.Column="3" x:Name="OverlayKeyTolerance" Style="{StaticResource InspectorBox}" ToolTip="0..255" />
-                                <TextBlock Grid.Row="13" Style="{StaticResource InspectorLabel}" Text="Mask clip" />
+                                <TextBlock Grid.Row="13" Style="{StaticResource InspectorLabel}" Text="Clip" ToolTip="Media clip used as the overlay mask" />
                                 <ComboBox Grid.Row="13" Grid.Column="1" Grid.ColumnSpan="3" x:Name="OverlayMaskMediaBox" Margin="0,3" SelectionChanged="OnOverlayMaskMediaChanged" />
                                 <TextBlock Grid.Row="14" Style="{StaticResource InspectorLabel}" Text="Fade in" />
                                 <TextBox Grid.Row="14" Grid.Column="1" x:Name="OverlayFadeIn" Style="{StaticResource InspectorBox}" ToolTip="Frames" />
@@ -376,9 +427,9 @@
                                 <TextBlock Grid.Row="5" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Size" />
                                 <TextBox Grid.Row="5" Grid.Column="3" x:Name="TextSize" Style="{StaticResource InspectorBox}" />
                                 <TextBlock Grid.Row="6" Style="{StaticResource InspectorLabel}" Text="Colour" />
-                                <TextBox Grid.Row="6" Grid.Column="1" x:Name="TextColor" Style="{StaticResource InspectorBox}" ToolTip="Hex RGB, e.g. FFFFFF" />
+                                <ctl:ColorHexBox Grid.Row="6" Grid.Column="1" x:Name="TextColor" Style="{StaticResource ColorInspectorBox}" ToolTip="Hex RGB, e.g. FFFFFF" />
                                 <TextBlock Grid.Row="6" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Outline" />
-                                <TextBox Grid.Row="6" Grid.Column="3" x:Name="TextHalo" Style="{StaticResource InspectorBox}" ToolTip="Hex RGB; empty = no outline" />
+                                <ctl:ColorHexBox Grid.Row="6" Grid.Column="3" x:Name="TextHalo" Style="{StaticResource ColorInspectorBox}" ToolTip="Hex RGB; empty = no outline" />
                                 <StackPanel Grid.Row="7" Grid.ColumnSpan="4" Orientation="Horizontal" Margin="0,3">
                                     <CheckBox x:Name="TextBold" Content="Bold" Margin="0,0,12,0" Click="OnTextStyleClick" />
                                     <CheckBox x:Name="TextItalic" Content="Italic" Click="OnTextStyleClick" />
@@ -453,7 +504,7 @@
                                 <TextBlock Grid.Row="3" Style="{StaticResource InspectorLabel}" Text="Fade out" />
                                 <TextBox Grid.Row="3" Grid.Column="1" x:Name="FadeOutBox" Style="{StaticResource InspectorBox}" ToolTip="Fade out to the fade colour at the end" />
                                 <TextBlock Grid.Row="4" Style="{StaticResource InspectorLabel}" Text="Fade colour" />
-                                <TextBox Grid.Row="4" Grid.Column="1" x:Name="FadeColorBox" Style="{StaticResource InspectorBox}" ToolTip="Hex colour, e.g. 000000" />
+                                <ctl:ColorHexBox Grid.Row="4" Grid.Column="1" x:Name="FadeColorBox" Style="{StaticResource ColorInspectorBox}" ToolTip="Hex colour, e.g. 000000" />
                             </Grid>
                         </GroupBox>
 

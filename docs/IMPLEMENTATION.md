@@ -232,6 +232,20 @@ AvsEditor.slnx
     (DWMWA_USE_IMMERSIVE_DARK_MODE) on source initialization; unsupported Windows
     versions can retain their native caption. Only affects the main window.
   - `MainWindow.Export.cs`: builds the timeline's `ExportSource` and shows `ExportDialog`.
+- `Controls/ColorHexBox`: TextBox subclass preserving existing named fields and text
+  editing/automation, with `PART_PickerButton` in its template and a read-only swatch
+  brush DP updated as hex changes. `MainWindow.Resources.ColorInspectorBox` inherits
+  `InspectorBox` and places the 24 px wide, vertically stretched button beside `PART_ContentHost`, within the
+  original grid cell. Colour fields have a user-tuned MinWidth of 76 px; the inspector
+  defaults to 310 px wide to accommodate them. Overlay mask-source label is Clip;
+  Tolerance is unchanged. Applied to all seven hex colour fields, including optional text
+  outline. `HookInspector` commits `ColorChosen` immediately; the text-key handler
+  ignores events from the nested button so Enter/Space can activate it.
+- `Dialogs/NativeColorDialog`: P/Invoke of Windows `ChooseColorW` (expanded, owner-modal),
+  pinned 16-entry custom-colour array retained for the app session, RGB↔COLORREF channel
+  conversion, and Cancel/error handling. No WinForms/third-party dependency; native
+  dialog keeps system styling. Accept writes uppercase six-digit hex; optional outline
+  is still disabled by clearing its field manually.
 - `Controls/PreviewPanel`: wraps `PreviewEngine` + transport (play, step, frame box,
   scrubber with in/out marks, volume, zoom). Also `Timecode.Format`.
 - Audio trimming: `Edits.TrimPinnedIn` is shared by audio and overlay edge drags;

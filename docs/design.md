@@ -355,6 +355,27 @@ Done in M3c-b (UI): see below.
   Script tab, Add menu including disabled entries, and unchanged light Project settings
   dialog. User to review appearance, hover and mouse interactions; no drag automation.
 
+### Hex colour pickers (implemented)
+
+- All seven hex colour fields (empty clip, transition, overlay box fill/key,
+  text fill/outline, project fades) now have a 24 px wide colour-picker button in the
+  same grid cell, stretching to match the hex field's height and shortening only
+  the editable hex area. The user tuned the colour-field minimum width to 76 px;
+  inspector default width is now 310 px (up 20 px) to avoid clipping the picker.
+  Overlay mask-source label is shortened to Clip; Tolerance is unchanged.
+  The rainbow icon includes
+  a small current-colour swatch. Manual hex entry and an empty outline (none) remain.
+- WPF has no built-in picker; uses the native Windows `ChooseColorW` dialog, opened
+  expanded with the current RGB colour and custom swatches remembered for this process.
+  No WinForms or third-party dependency. Dialog stays system/light like other dialogs.
+- Accept formats six-digit RGB hex and immediately uses existing inspector validation,
+  undo and preview regeneration; Cancel leaves the field unchanged. Disabled fields
+  disable their button. Buttons support keyboard activation.
+- Clean solution build (0 warnings/errors), all 133 tests pass. Agent UIA/native-control
+  checks verified opening, RGB initialization (16/32/48 from `102030`), acceptance,
+  generated colour and undo. Screenshot checked small buttons/disabled transition.
+  Spectrum picking and visual/keyboard review left to the user; no drag automation.
+
 ### Empty clips on the video lane (implemented)
 
 - **Empty clip** is first in the timeline Add menu and above other Add operations
