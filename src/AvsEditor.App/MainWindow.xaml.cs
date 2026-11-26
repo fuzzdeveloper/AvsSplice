@@ -318,28 +318,29 @@ public partial class MainWindow : Window
     }
 
     private void OnShortcuts(object sender, RoutedEventArgs e) => MessageBox.Show(this,
-        "Space\tPlay / pause\n" +
+        "Space\t\tPlay / pause\n" +
         "Left / Right\tPrevious / next frame (Shift: 1 s, Ctrl: 10 s)\n" +
         "Home / End\tFirst / last frame\n" +
-        "Ctrl+G\tGo to frame\n\n" +
-        "F2\tTimeline preview\n" +
-        "F3\tScript\n" +
-        "F4\tSource preview\n" +
-        "F5\tReload preview\n" +
-        "S\tSplit segment at playhead\n" +
-        "Up / Down\tSelect the previous / next item (video, overlays, text, audio)\n" +
-        "T\tAdd text at the playhead\n" +
-        "B\tAdd a colour box (plate) at the playhead\n" +
-        "U\tAdd a blur box at the playhead\n" +
-        "Del\tDelete the selected segment / overlay / text / audio clip\n" +
+        "Ctrl+G\t\tGo to frame\n\n" +
+        "F2\t\tTimeline preview\n" +
+        "F3\t\tScript\n" +
+        "F4\t\tSource preview\n" +
+        "F5\t\tReload preview\n" +
+        "T\t\tAdd text at the playhead\n" +
+        "B\t\tAdd a colour box at the playhead\n" +
+        "U\t\tAdd a blur box at the playhead\n" +
+        "Del\t\tDelete the selected segment / overlay / text / audio\n" +
+        "S\t\tSplit segment at playhead\n" +
+        "Up / Down\tSelect the previous / next timeline item\n" +
+        "Ctrl+wheel\tZoom timeline in/out\n" +
         "Ctrl+Z / Ctrl+Y\tUndo / redo\n\n" +
         "Ctrl+N / O / S\tNew / open / save project\n" +
-        "Ctrl+I\tImport media\n\n" +
-        "Timeline: drag edges to trim (on a looped segment they change the loop count),\n" +
-        "drag segments to reorder, drag overlay/text/audio\n" +
-        "items to move them (also to another lane), drop media on an audio lane to add\n" +
-        "its audio, or on an overlay lane to place a picture over the video (higher\n" +
-        "lanes are drawn on top, text always on top of that), double-click a segment to\n" +
+        "Ctrl+I\t\tImport media\n\n" +
+        "Timeline: drag edges to trim (on a looped segment this will change the loop count), " +
+        "drag segments to reorder, drag overlay/text/audio " +
+        "items to move them (also to another lane), drop media on an audio lane to add " +
+        "its audio, or on an overlay lane to place a picture over the video (higher " +
+        "lanes are drawn on top, text always on top of that), double-click a segment to " +
         "edit it in the source viewer, Ctrl+wheel to zoom.",
         "Keyboard shortcuts");
 
