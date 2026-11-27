@@ -344,10 +344,15 @@ AvsSplice.slnx
 - `Controls/TimelineView`: custom-drawn `FrameworkElement`: header gutter, ruler, main
   track (segments, dissolve/fade wedges, global fades; wedges are clipped to the item
   rect, no outline, so no white line spills past a clip edge; the video lane draws in three
-  passes – fills, then wedges, then labels, so a fade never covers a segment label), overlay lanes, text lanes, audio
+  passes – fills, then wedges, then labels, so a fade never covers a segment label),
+  overlay lanes, text lanes, audio
   lanes (each group = used lanes, min 1; dragging below the last lane adds one only if the
   item's lane keeps other items; height follows), playhead. Row order top to bottom:
-  video, overlays, text, audio. Selection `TimelineSel(Kind, Index)`; `HitItem` → item +
+  video, overlays, text, audio. Segment fills come from `SegmentBrush`: a stable colour per
+  media id, hue = `id-number × 137.508°` (golden angle) plus hash-derived saturation/value
+  (a polynomial hash of `m1`/`m2`/… gave adjacent hues, so all videos looked one blue);
+  images are lighter/less saturated, empty colour clips use a neutral grey bar. Selection
+  `TimelineSel(Kind, Index)`; `HitItem` → item +
   edge; drags: scrub, main-track right-edge trim (sped segments: source frames = timeline frames × speed;
   looped segments: right edge changes `Loops` in whole plays), segment reorder (insert marker), overlay/text/audio
   move (frame + lane). Drop from media bin (`"AvsSplice.MediaId"`): main track →

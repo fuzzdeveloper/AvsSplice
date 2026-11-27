@@ -351,6 +351,8 @@ public sealed class TimelineView : FrameworkElement
     private static readonly Brush BoxItemBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x5D, 0x45, 0x60)));
     private static readonly Brush BlurItemBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x4A, 0x55, 0x6E)));
     private static readonly Brush AudioItemBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x3A, 0x7D, 0x5A)));
+    /// <summary>Empty (generated colour) clips show their hex in the label, not on the bar.</summary>
+    private static readonly Brush EmptyClipBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3F)));
     private static readonly Pen TickPen = Frozen(new Pen(new SolidColorBrush(Color.FromRgb(0x77, 0x77, 0x77)), 1));
     private static readonly Pen PlayheadPen = Frozen(new Pen(Brushes.Red, 1.5));
     private static readonly Pen SelectPen = Frozen(new Pen(Brushes.White, 2));
@@ -452,7 +454,7 @@ public sealed class TimelineView : FrameworkElement
             var rect = SpanRect(starts[i], seg.Length, TrackTop, TrackHeight);
             if (rect.Right < 0 || rect.X > w) continue;
             var media = _project.FindMedia(seg.MediaId);
-            dc.DrawRectangle(SegmentBrush(seg.MediaId, media?.Kind), SegPen, rect);
+            dc.DrawRectangle(seg.IsEmpty ? EmptyClipBrush : SegmentBrush(seg.MediaId, media?.Kind), SegPen, rect);
         }
 
         // Transitions on top of the segments.
@@ -664,17 +666,43 @@ public sealed class TimelineView : FrameworkElement
 
     private static readonly Dictionary<string, Brush> SegmentBrushes = [];
 
+    /// <summary>
+    /// Stable colour per media item so clips can be told apart at a glance. Media ids are
+    /// sequential ("m1", "m2", …) and a polynomial hash maps those to neighbouring hues
+    /// (m1/m2 differed by 1°), so the numeric suffix is stepped by the golden angle instead:
+    /// successive items land far apart on the hue circle. Images are lighter and less
+    /// saturated than videos so a still is still recognisable whatever its hue.
+    /// </summary>
     private static Brush SegmentBrush(string mediaId, MediaKind? kind)
     {
         string key = mediaId + kind;
         if (SegmentBrushes.TryGetValue(key, out var b)) return b;
-        // Stable colour per media item; images are greener, video bluish.
-        int hash = 0;
-        foreach (char ch in mediaId) hash = hash * 31 + ch;
-        double hue = kind == MediaKind.Image ? 110 + Math.Abs(hash % 50) : 195 + Math.Abs(hash % 70);
-        b = Frozen(new SolidColorBrush(FromHsv(hue, 0.45, 0.55)));
+        uint noise = StableHash(mediaId);
+        int index = NumericSuffix(mediaId);
+        double hue = index > 0 ? index * 137.508 % 360 : noise % 360.0;
+        bool image = kind == MediaKind.Image;
+        // The hash also varies saturation/value so items that land on a similar hue still differ.
+        double sat = (image ? 0.26 : 0.42) + (noise >> 10) % 13 / 100.0;
+        double val = (image ? 0.60 : 0.46) + (noise >> 20) % 13 / 100.0;
+        b = Frozen(new SolidColorBrush(FromHsv(hue, sat, val)));
         SegmentBrushes[key] = b;
         return b;
+    }
+
+    /// <summary>The trailing number of an id ("m12" → 12, "clip" → 0).</summary>
+    private static int NumericSuffix(string id)
+    {
+        int start = 0;
+        while (start < id.Length && !char.IsAsciiDigit(id[start])) start++;
+        return int.TryParse(id.AsSpan(start), out int n) ? n : 0;
+    }
+
+    /// <summary>FNV-1a, for ids that are not the app's sequential "prefix + number" form.</summary>
+    private static uint StableHash(string s)
+    {
+        uint h = 2166136261;
+        foreach (char ch in s) h = (h ^ ch) * 16777619;
+        return h;
     }
 
     private static Color FromHsv(double h, double s, double v)

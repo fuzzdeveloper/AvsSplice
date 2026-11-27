@@ -5,10 +5,11 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 ## Progress (keep updated)
 
-Last updated: while a new project's "match first clip" format is still undecided, the
-add commands (blank clip, text, box/blur, overlays, audio, timeline inserts) are
-disabled and guarded; imports (including images/audio into the bin) stay allowed (214 tests).
-Per-user Inno Setup installer and `installer-extras` packaging added (213 tests).
+Last updated: video-lane bar colours are now actually distinct per media item (user
+report). While a new project's "match first clip" format is still undecided, the add
+commands (blank clip, text, box/blur, overlays, audio, timeline inserts) are disabled and
+guarded; imports (including images/audio into the bin) stay allowed. 218 tests pass.
+Per-user Inno Setup installer and `installer-extras` packaging added earlier (213 tests).
 M3c (speed, loop, crop, blur box + UI feedback round) done and tested by
 the user; preview overlay/text dragging added. The app was renamed
 **AvsSplice** (see the decisions log). Next: M4 (custom code), to be planned.
@@ -864,6 +865,13 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
   (user spotted fading clips looking a pixel wider, then the slope line too).
 - Main-track labels are drawn in a third pass after the transition/global-fade wedges;
   drawing them with the fills put the translucent fades on top of the label text.
+- Video-lane bars are coloured per media item, but the old hue came from a polynomial hash
+  of sequential ids (`m1`, `m2`, …): m1/m2 landed one hue step apart and every video looked
+  like the same blue (user report). The numeric id suffix is now stepped by the golden angle
+  (`id × 137.508°`) for well-separated hues, with hash-derived saturation/value jitter so
+  items that share a hue still differ. Images stay recognisable by being lighter and less
+  saturated than videos (hue identity is unchanged), and empty colour clips are drawn in a
+  neutral grey with their `#RRGGBB` in the label instead of the accent colour.
 - A new project created with "Match the first video clip added" has no format until that
   clip arrives, so timeline edits are refused in the meantime: Add ▾ is disabled, the
   Edit-menu add items and media-bin "add" commands are disabled, and the private
