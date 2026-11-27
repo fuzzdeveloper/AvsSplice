@@ -2,6 +2,7 @@
 bin/
 obj/
 .vs/
+artifacts/
 *.user
 
 # local reference material (not part of this repo)
@@ -18,4 +19,4 @@ deps/
 
 pi-session*.html
 user-todo*.txt
-make*.bat
+installer-extras/

@@ -11,6 +11,12 @@ progress, see [`design.md`](design.md). Keep both files current when changing th
     `bin\x64\Debug`, leaving a stale DLL).
   - `dotnet test -nologo` (optionally `--filter "FullyQualifiedName~Name"`).
   - Set `DOTNET_CLI_TELEMETRY_OPTOUT=1`.
+- Installer: `build-installer.bat <version>` (e.g. `build-installer.bat 0.1`; 1–4
+  numeric dotted components). Needs Inno Setup 7 (or 6.5+). It publishes the app
+  self-contained x64 Release, overlays any `installer-extras\` content recursively,
+  and writes `artifacts\installer\AvsSplice-<version>-setup.exe`. The version also
+  sets the app's assembly/file version. `artifacts\` is gitignored; the installer
+  output is not code-signed.
 - App: `src\AvsSplice.App\bin\x64\Debug\net10.0-windows\AvsSplice.App.exe [file.avsproj | media file]`.
   A project argument opens the project; a media argument (including `.avs`) imports it.
   A running app locks its DLLs (build "errors" MSB3026). Close it first or
@@ -32,6 +38,15 @@ progress, see [`design.md`](design.md). Keep both files current when changing th
 - Errors are logged to `%APPDATA%\AvsSplice\error.log`; settings in `%APPDATA%\AvsSplice\settings.json`.
   `AppSettings.Load` only reads `%APPDATA%\AvsSplice\settings.json` (no migration from the
   pre-rename `%APPDATA%\AvsEditor` folder; the app was never released).
+- `installer/AvsSplice.iss`: Inno Setup per-user installer. Installs to
+  `%LOCALAPPDATA%\Programs\AvsSplice` with `PrivilegesRequired=lowest`, creates
+  Start Menu and desktop shortcuts (desktop optional via the normal task checkbox),
+  and registers `.avsproj` as an available handler (`OpenWithProgids` plus
+  `RegisteredApplications`/`Capabilities`) without forcing the default, because
+  Windows 10/11 handles `UserChoice` itself. The app already accepts a project path
+  as its first argument. Any files in `installer-extras\` are copied into the
+  publish staging folder before compiling the installer, so `tools\ffmpeg\...` and
+  nested plugin folders end up beside the exe; missing/empty means no extras.
 
 ## Projects
 

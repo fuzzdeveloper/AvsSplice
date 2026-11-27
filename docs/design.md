@@ -5,7 +5,7 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 ## Progress (keep updated)
 
-Last updated: source-loader selection now only offers installed plugins (213 tests).
+Last updated: per-user Inno Setup installer and `installer-extras` packaging added (213 tests).
 M3c (speed, loop, crop, blur box + UI feedback round) done and tested by
 the user; preview overlay/text dragging added. The app was renamed
 **AvsSplice** (see the decisions log). Next: M4 (custom code), to be planned.
@@ -550,6 +550,30 @@ Done in M3c-b (UI): see below.
   File → Options and allows continued use; it is not a full plugin/encoder capability
   check and does not decode any media.
 
+### Installer / distribution (implemented)
+
+- `build-installer.bat <version>` builds a self-contained x64 Release publish and
+  compiles a per-user Inno Setup installer (`artifacts\installer\AvsSplice-<version>-setup.exe`).
+  The version argument accepts 1–4 numeric dotted components (e.g. `0.1`) and also
+  sets the app's assembly/file version. Inno Setup 7 (or 6.5+) is required; the
+  installer itself needs no admin rights.
+- Installs to `%LOCALAPPDATA%\Programs\AvsSplice`, creates Start Menu and desktop
+  shortcuts (desktop checked by default but user-changeable), and uninstalls cleanly.
+  `%APPDATA%\AvsSplice` settings are deliberately left alone.
+- `.avsproj` is registered as an available handler (ProgID, `OpenWithProgids` and
+  `RegisteredApplications`/`Capabilities`), so it appears in Open With / Default Apps.
+  The installer does not try to force the default; Windows 10/11 `UserChoice` makes
+  that unreliable and it would override the user's choice. Double-clicking works once
+  the user selects AvsSplice; the app already accepts a project path argument.
+- `installer-extras\` is a build-time overlay: if it contains anything, the whole tree
+  is copied recursively over the publish staging folder before the installer is
+  compiled, so bundled `tools` folders (FFmpeg, FFMS2, L-SMASH, qaac) sit beside the
+  exe exactly as the app's last-resort lookup expects. Empty/missing extras are fine.
+  Extras are baked into the setup EXE; changing them requires rebuilding it.
+- Tested a silent per-user install/uninstall: no admin prompt, nested extras copied,
+  shortcuts created/removed, HKCU association keys created/removed. The setup EXE is
+  currently unsigned, so SmartScreen may warn external users.
+
 ### Next: M4 (custom code) – to be planned with the user
 
 Open questions and next steps: [`next-steps.md`](next-steps.md).
@@ -759,6 +783,10 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
   searched **recursively** so things can sit in subfolders (e.g. `tools\ffmpeg\bin`). It is the
   final step, after every other candidate, so a user-installed copy always wins. `AviSynth.dll`
   is deliberately *not* searched there: it only ever comes from the normal P/Invoke DLL search.
+- Packaging: Inno Setup per-user installer instead of MSI; no admin, install under
+  `%LOCALAPPDATA%\Programs\AvsSplice`. `installer-extras\` is a build-time recursive
+  overlay (bundled tools/plugins), and `.avsproj` is registered as an available
+  handler without forcing Windows' per-user default choice.
 - Rotate: out of scope for now. Masked video overlays: in scope.
 - Overlays are not auto-scaled to project size.
 - Runtime: AviSynth+ 3.7.4 x64 (interface 11), .NET 10 SDK 10.0.404.
