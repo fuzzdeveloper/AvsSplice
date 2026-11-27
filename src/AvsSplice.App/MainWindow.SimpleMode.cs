@@ -43,8 +43,8 @@ public partial class MainWindow
         }) element.Visibility = advanced;
         Timeline.ShowOverlays = !SimpleMode;
         TransLengthLabel.Text = SimpleMode ? "Seconds" : "Frames";
-        AddButton.ToolTip = SimpleMode ? "Add an empty clip, text, or the selected media as audio"
-            : "Add an empty clip, text, a box, a blur box, or the selected media as an overlay or audio";
+        // Also refreshes the Add button's tooltip, which depends on the mode.
+        UpdateFormatPendingUi();
         RefreshInspector();
         if (_lastGenerated != null) ShowGeneratedScript(_lastGenerated);
     }

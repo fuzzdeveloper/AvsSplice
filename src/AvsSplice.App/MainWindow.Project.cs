@@ -40,6 +40,7 @@ public partial class MainWindow
         _project = project;
         _projectPath = path;
         _dirty = false;
+        SetMatchFirstClip(false);
         _history.Clear();
         _mediaStatus.Clear();
         _sourceMedia = null;
@@ -63,6 +64,7 @@ public partial class MainWindow
     private void RefreshAll()
     {
         UpdateTitle();
+        UpdateFormatPendingUi();
         RefreshBin();
         Timeline.Refresh();
         RefreshInspector();
@@ -87,6 +89,43 @@ public partial class MainWindow
         RedoItem.Header = _history.RedoLabel is { } r ? $"_Redo {r}" : "_Redo";
         var s = _project.Settings;
         StatusRight.Text = $"{s.Width}×{s.Height}  {Dialogs.ProjectSettingsDialog.FormatFps(s.Fps)} fps  {s.PixelType}  {s.AudioRate} Hz {(s.AudioChannels == 1 ? "mono" : s.AudioChannels == 2 ? "stereo" : s.AudioChannels + "ch")}";
+    }
+
+    /// <summary>
+    /// Remembers whether the project format still follows the first video clip. Until it does,
+    /// timeline edits are disabled: their positions and sizes would be guessed against a format
+    /// that is about to change.
+    /// </summary>
+    private void SetMatchFirstClip(bool value)
+    {
+        _matchFirstClip = value;
+        UpdateFormatPendingUi();
+    }
+
+    /// <summary>Refuses an edit until the first video clip has settled the project format.</summary>
+    private bool EnsureFormatDecided(string action)
+    {
+        if (!_matchFirstClip) return true;
+        SetStatus($"{action} is not available yet: the project format (size, frame rate, audio) will follow the first video clip you add. " +
+                  "Import a video clip first, or set the format in Project → Settings.");
+        return false;
+    }
+
+    /// <summary>Greys out the add commands while the project format is undecided.</summary>
+    private void UpdateFormatPendingUi()
+    {
+        bool pending = _matchFirstClip;
+        AddButton.IsEnabled = !pending;
+        AddButton.ToolTip = pending
+            ? "Import a video clip first: the project format (size, frame rate, audio) follows it"
+            : SimpleMode ? "Add an empty clip, text, or the selected media as audio"
+                : "Add an empty clip, text, a box, a blur box, or the selected media as an overlay or audio";
+        EditAddEmptyClip.IsEnabled = EditAddText.IsEnabled = !pending;
+        EditAddOverlay.IsEnabled = EditAddBox.IsEnabled = EditAddBlur.IsEnabled = !pending;
+        AddMenuEmpty.IsEnabled = AddMenuText.IsEnabled = !pending;
+        AddMenuOverlay.IsEnabled = AddMenuBox.IsEnabled = AddMenuBlur.IsEnabled = !pending;
+        AddMediaButton.IsEnabled = AddToTimelineMenu.IsEnabled = !pending;
+        UpdateMarks();
     }
 
     private void Undo()
@@ -142,7 +181,7 @@ public partial class MainWindow
         var dlg = new Dialogs.ProjectSettingsDialog(Tools.DefaultProjectSettings(), isNew: true, simpleMode: SimpleMode) { Owner = this };
         if (dlg.ShowDialog() != true) return;
         SetProject(new Project { Settings = dlg.Result }, null);
-        _matchFirstClip = dlg.MatchFirstClipChecked;
+        SetMatchFirstClip(dlg.MatchFirstClipChecked);
         SetStatus(_matchFirstClip ? "New project – its format will match the first video you add." : "New project.");
     }
 
@@ -256,7 +295,7 @@ public partial class MainWindow
         bool loaderChanged = dlg.Result.SourceLoader != _project.Settings.SourceLoader;
         Checkpoint("Change project settings");
         Edits.ApplySettings(_project, dlg.Result);
-        _matchFirstClip = false;
+        SetMatchFirstClip(false);
         ProjectChanged();
         if (_mode == PreviewMode.Source && _sourceMedia != null)
             ShowSource(_sourceMedia, _sourceSegment, keepFrame: Preview.CurrentFrame);
@@ -360,7 +399,7 @@ public partial class MainWindow
             _project.Media.Add(item);
             if (_matchFirstClip && kind == MediaKind.Video)
             {
-                _matchFirstClip = false;
+                SetMatchFirstClip(false);
                 Edits.ApplySettings(_project, Edits.MatchMedia(_project.Settings, info));
                 SetStatus($"Project format set from {item.FileName}: {_project.Settings.Width}×{_project.Settings.Height} @ {Dialogs.ProjectSettingsDialog.FormatFps(_project.Settings.Fps)} fps"
                           + (info.IsVariableFrameRate ? " (variable frame rate source – kept the project frame rate)" : ""));
@@ -509,8 +548,9 @@ public partial class MainWindow
 
     private void OnMediaContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
-        ReplaceAudioMenu.IsEnabled = SelectedMedia is { Kind: MediaKind.Video };
-        AddAsOverlayMenu.IsEnabled = SelectedMedia is { Kind: MediaKind.Video or MediaKind.Image };
+        ReplaceAudioMenu.IsEnabled = !_matchFirstClip && SelectedMedia is { Kind: MediaKind.Video };
+        AddToTimelineMenu.IsEnabled = AddAsAudioMenu.IsEnabled = !_matchFirstClip;
+        AddAsOverlayMenu.IsEnabled = !_matchFirstClip && SelectedMedia is { Kind: MediaKind.Video or MediaKind.Image };
         AddAsAudioMenu.Visibility = SelectedMedia is { Kind: MediaKind.Video, CanProvideAudio: true } ? Visibility.Visible : Visibility.Collapsed;
         // Keep the submenu arrow: it is filled when opened.
         if (ReplaceAudioMenu.Items.Count == 0) ReplaceAudioMenu.Items.Add(new MenuItem { Header = "(none)" });
@@ -576,6 +616,7 @@ public partial class MainWindow
     private void AddOverlay(MediaItem m, int frame, int? lane = null)
     {
         if (SimpleMode) return;
+        if (!EnsureFormatDecided("Adding an overlay")) return;
         if (m.Kind == MediaKind.Audio) { SetStatus($"{m.FileName} is audio-only: it cannot be an overlay."); return; }
         Checkpoint("Add overlay");
         var o = Edits.AddOverlay(_project, m, frame, lane: lane);
@@ -607,6 +648,7 @@ public partial class MainWindow
     private void AddBox()
     {
         if (SimpleMode) return;
+        if (!EnsureFormatDecided("Adding a box")) return;
         var s = _project.Settings;
         int width = Math.Max(16, s.Width / 2), height = Math.Max(16, s.Height / 6);
         int start = Timeline.Playhead;
@@ -632,6 +674,7 @@ public partial class MainWindow
     private void AddBlur()
     {
         if (SimpleMode) return;
+        if (!EnsureFormatDecided("Adding a blur box")) return;
         var s = _project.Settings;
         int start = Timeline.Playhead;
         Checkpoint("Add blur box");
@@ -670,6 +713,7 @@ public partial class MainWindow
     /// <summary>Puts a media item's audio on an audio lane (the first free one when <paramref name="lane"/> is null).</summary>
     private void AddAudioClip(MediaItem m, int frame, int? lane)
     {
+        if (!EnsureFormatDecided("Adding an audio clip")) return;
         if (!m.CanProvideAudio) { SetStatus($"{m.FileName} has no audio."); return; }
         Checkpoint("Add audio clip");
         var clip = Edits.AddAudio(_project, m, frame, lane: lane);
@@ -680,6 +724,7 @@ public partial class MainWindow
 
     private void AddEmptyClip()
     {
+        if (!EnsureFormatDecided("Adding an empty clip")) return;
         int index = Timeline.SelectedIndex >= 0 ? Timeline.SelectedIndex + 1 : -1;
         Checkpoint("Add empty clip");
         var seg = Edits.AddEmptyClip(_project, index: index);
@@ -696,6 +741,7 @@ public partial class MainWindow
     /// <summary>Adds a range of media after the selected segment (or at <paramref name="index"/>, or the end).</summary>
     private void AddToTimeline(MediaItem m, int @in, int? @out, int index = -1)
     {
+        if (!EnsureFormatDecided($"Adding {m.FileName} to the timeline")) return;
         if (_mediaStatus.TryGetValue(m.Id, out var st) && st.Error)
         {
             SetStatus($"{m.FileName}: {st.Text}");
@@ -825,7 +871,8 @@ public partial class MainWindow
             ? (_markOut ?? (Preview.Info?.FrameCount - 1 ?? 0)) - (_markIn ?? 0) + 1 : null;
         MarkText.Text = $"in {(_markIn?.ToString() ?? "start")}  out {(_markOut?.ToString() ?? "end")}" +
                         (len is int l && l > 0 ? $"  ({Timecode.Format(_project.Settings.Fps.SecondsFor(l))})" : "");
-        MarkInButton.IsEnabled = MarkOutButton.IsEnabled = SourceAddButton.IsEnabled = UpdateSegmentButton.IsEnabled = Preview.Info is { FrameCount: > 0 };
+        MarkInButton.IsEnabled = MarkOutButton.IsEnabled = UpdateSegmentButton.IsEnabled = Preview.Info is { FrameCount: > 0 };
+        SourceAddButton.IsEnabled = !_matchFirstClip && Preview.Info is { FrameCount: > 0 };
         UpdateSegmentButton.Visibility = _sourceSegment != null && _project.Timeline.Main.Contains(_sourceSegment)
             ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -934,6 +981,7 @@ public partial class MainWindow
 
     private void AddText()
     {
+        if (!EnsureFormatDecided("Adding text")) return;
         var fps = _project.Settings.Fps;
         int start = Timeline.Playhead;
         Checkpoint("Add text");

@@ -5,7 +5,10 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 ## Progress (keep updated)
 
-Last updated: per-user Inno Setup installer and `installer-extras` packaging added (213 tests).
+Last updated: while a new project's "match first clip" format is still undecided, the
+add commands (blank clip, text, box/blur, overlays, audio, timeline inserts) are
+disabled and guarded; imports (including images/audio into the bin) stay allowed (214 tests).
+Per-user Inno Setup installer and `installer-extras` packaging added (213 tests).
 M3c (speed, loop, crop, blur box + UI feedback round) done and tested by
 the user; preview overlay/text dragging added. The app was renamed
 **AvsSplice** (see the decisions log). Next: M4 (custom code), to be planned.
@@ -861,6 +864,16 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
   (user spotted fading clips looking a pixel wider, then the slope line too).
 - Main-track labels are drawn in a third pass after the transition/global-fade wedges;
   drawing them with the fills put the translucent fades on top of the label text.
+- A new project created with "Match the first video clip added" has no format until that
+  clip arrives, so timeline edits are refused in the meantime: Add ▾ is disabled, the
+  Edit-menu add items and media-bin "add" commands are disabled, and the private
+  `Add*`/`AddToTimeline` methods guard with `EnsureFormatDecided` (keyboard shortcuts and
+  drag-drop bypass menu enabling). Only importing media is allowed; an image or audio file
+  can sit in the bin but cannot be placed until a video has set the format. Opening
+  Project settings and pressing OK also settles the format. This also fixes a preview crash
+  (user report): the old format was still on screen while the new, smaller script's frame
+  arrived, and `PreviewPanel.Present` read past the buffer; it now skips frames whose size
+  does not match the open script.
 - The app is called **AvsSplice** (was AvsEditor), renamed to avoid confusion with
   legacy AVS Video Editor (AVS4YOU). Everything was renamed in one pass:
   projects/namespaces (`AvsSplice.*`), solution, exe/host names, window/dialog titles,

@@ -391,7 +391,11 @@ AvsSplice.slnx
   scripts and IDs; results must still match media identity, FPS, loader and newest ID.
   Project settings/undo/redo reload the active Source preview as well as the timeline.
 - `Dialogs/`: `ProjectSettingsDialog` (size presets, fps, pixel type, audio, Scaling/fit,
-  Resizer dropdown, image length, match first clip). The resizer uses built-in filter
+  Resizer dropdown, image length, match first clip). While "match first clip" is pending
+  (`MainWindow._matchFirstClip`), the add commands are disabled and every `Add*`/
+  `AddToTimeline` entry point calls `EnsureFormatDecided` (keyboard and drag-drop paths
+  bypass menu enabling); imports stay unrestricted, and accepting Project settings settles
+  the format. The resizer uses built-in filter
   names/default parameters, uses BilinearResize as default, and preserves unknown
   names from existing projects as additional selectable entries. Source loader is
   between Frame rate and Colour format, with the display label L-SMASH (JSON enum

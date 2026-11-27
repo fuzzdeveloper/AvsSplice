@@ -133,8 +133,8 @@
                 <MenuItem x:Name="UndoItem" Header="_Undo" InputGestureText="Ctrl+Z" Command="Undo" />
                 <MenuItem x:Name="RedoItem" Header="_Redo" InputGestureText="Ctrl+Y" Command="Redo" />
                 <Separator />
-                <MenuItem Header="Add _empty clip" InputGestureText="E" Click="OnAddEmptyClip" />
-                <MenuItem Header="Add _text at playhead" InputGestureText="T" Click="OnAddText" />
+                <MenuItem x:Name="EditAddEmptyClip" Header="Add _empty clip" InputGestureText="E" Click="OnAddEmptyClip" />
+                <MenuItem x:Name="EditAddText" Header="Add _text at playhead" InputGestureText="T" Click="OnAddText" />
                 <MenuItem x:Name="EditAddOverlay" Header="Add _overlay from selected media" Click="OnAddOverlay" />
                 <MenuItem x:Name="EditAddBox" Header="Add _box at playhead" InputGestureText="B" Click="OnAddBox" />
                 <MenuItem x:Name="EditAddBlur" Header="Add bl_ur box at playhead" InputGestureText="U" Click="OnAddBlur" />
@@ -201,7 +201,7 @@
                         <ListBox.ContextMenu>
                             <ContextMenu>
                                 <MenuItem Header="Show in source viewer" Click="OnMediaShowSource" />
-                                <MenuItem Header="Add to timeline" Click="OnAddSelectedMedia" />
+                                <MenuItem x:Name="AddToTimelineMenu" Header="Add to timeline" Click="OnAddSelectedMedia" />
                                 <MenuItem x:Name="AddAsAudioMenu" Header="Add audio only (at playhead)" Click="OnAddSelectedMediaAudio" />
                                 <MenuItem x:Name="AddAsOverlayMenu" Header="Add as overlay (at playhead)" Click="OnAddSelectedMediaOverlay" />
                                 <MenuItem x:Name="ReplaceAudioMenu" Header="Replace audio with" SubmenuOpened="OnReplaceAudioMenuOpened">
@@ -531,8 +531,8 @@
                         <Button Style="{StaticResource BarButton}" x:Name="AddButton" Content="Add ▾" Click="OnAddButtonClick" ToolTip="Add an empty clip, text, a box, a blur box, or the selected media as an overlay or audio">
                             <Button.ContextMenu>
                                 <ContextMenu x:Name="AddMenu" Opened="OnAddMenuOpened">
-                                    <MenuItem Header="_Empty clip" InputGestureText="E" Click="OnAddEmptyClip" />
-                                    <MenuItem Header="_Text" InputGestureText="T" Click="OnAddText" />
+                                    <MenuItem x:Name="AddMenuEmpty" Header="_Empty clip" InputGestureText="E" Click="OnAddEmptyClip" />
+                                    <MenuItem x:Name="AddMenuText" Header="_Text" InputGestureText="T" Click="OnAddText" />
                                     <MenuItem x:Name="AddMenuBox" Header="_Box" InputGestureText="B" Click="OnAddBox" />
                                     <MenuItem x:Name="AddMenuBlur" Header="B_lur box" InputGestureText="U" Click="OnAddBlur" />
                                     <Separator />

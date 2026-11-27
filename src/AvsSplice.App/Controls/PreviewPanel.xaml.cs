@@ -310,6 +310,9 @@ public partial class PreviewPanel : UserControl
     private void Present(FrameBuffer frame)
     {
         if (_info == null) return;
+        // A frame decoded for a script that has just been replaced can still arrive while _info
+        // is the previous script's. Showing it would read past the buffer (size mismatch).
+        if (frame.Data.Length < _info.FrameBytes) return;
         if (_bitmap == null || _bitmap.PixelWidth != _info.Width || _bitmap.PixelHeight != _info.Height)
         {
             _bitmap = new WriteableBitmap(_info.Width, _info.Height, 96, 96, PixelFormats.Bgr32, null);
