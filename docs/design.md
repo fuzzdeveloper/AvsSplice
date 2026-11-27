@@ -702,6 +702,17 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
   converted to project fps.
 - New-project dialog asks for format; defaults 30 fps, YV12, 48 kHz stereo.
 - Loader: FFMS2 only for now (per-clip loader choice later). Sources may lack audio.
+  `ffms2.dll` is looked for in the setting, then the app dir, then AviSynth+'s autoload folders (from the
+  `HKLM\SOFTWARE\Avisynth` registry values `plugindir2_5`/`plugindir+` and the install-dir
+  default, i.e. `plugins64` then `plugins64+`, plus the conventional
+  `%ProgramFiles(x86)%\AviSynth+` paths if the key is missing), then `PATH`.
+  Plugin folders are searched after the app dir but before `PATH`, because that is where people
+  install plugins; the plain exe tools (ffprobe/ffmpeg/qaac) do not look there.
+- Last-resort lookup for a bundled distribution (ffmpeg, ffprobe, qaac and plugin DLLs, so
+  L-SMASH gets it for free): a `tools` folder next to the exe, `AppContext.BaseDirectory\tools`,
+  searched **recursively** so things can sit in subfolders (e.g. `tools\ffmpeg\bin`). It is the
+  final step, after every other candidate, so a user-installed copy always wins. `AviSynth.dll`
+  is deliberately *not* searched there: it only ever comes from the normal P/Invoke DLL search.
 - Rotate: out of scope for now. Masked video overlays: in scope.
 - Overlays are not auto-scaled to project size.
 - Runtime: AviSynth+ 3.7.4 x64 (interface 11), .NET 10 SDK 10.0.404.

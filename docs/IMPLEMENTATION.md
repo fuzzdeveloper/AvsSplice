@@ -171,7 +171,17 @@ AvsSplice.slnx
   is required to build or run the app.
 - `AppSettings` (JSON in %APPDATA%): tool paths, last export settings, optional
   `bool? SimpleMode` (null/missing triggers the first-run mode choice), misc. `Tools`
-  resolves ffprobe/ffmpeg/qaac/ffms2 (setting → app dir → PATH; qaac64/qaac; `ffms\x64`).
+  resolves ffprobe/ffmpeg/qaac (setting → app dir → PATH; qaac64/qaac) and ffms2, which is
+  additionally searched in AviSynth+'s plugin folders, after the app dir but **before** PATH:
+  `Tools.PluginSearchDirs` = app dir + `AvsPluginDirs()` (registry `HKLM\SOFTWARE\Avisynth`,
+  x64 view: `plugindir2_5` → `plugins64`, `plugindir+` → `plugins64+`, then `<install>\plugins64`,
+  `<install>\plugins64+`, then `%ProgramFiles(x86)%\AviSynth+\plugins64(+)` as a fallback) + PATH; each dir
+  is probed for `ffms2.dll`, `ffms\x64\ffms2.dll`, `ffms2\x64\ffms2.dll`.
+  **Last resort** for both exes and plugins is `<app dir>\tools`, searched recursively
+  (`Tools.FindInBundledTools`, match by file name only) for a distribution that bundles
+  everything; it is checked after all other candidates. `AviSynth.dll` itself is never looked
+  up explicitly (not even in `tools`): it comes from the normal P/Invoke DLL search
+  (System32 on a standard install, else app dir/PATH).
   Encoder availability (FDK) is checked per ffmpeg path in `Core.Export.FfmpegEncoders`.
 - `Themes/MainWindowDark.xaml`: always-dark palette and control templates, merged
   into **MainWindow.Resources only** (not App.Resources); dialogs/file pickers stay

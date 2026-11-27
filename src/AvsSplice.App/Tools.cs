@@ -1,8 +1,12 @@
 using System.IO;
+using Microsoft.Win32;
 
 namespace AvsSplice.App;
 
-/// <summary>Locates external tools: explicit setting first, then PATH (and next to the app).</summary>
+/// <summary>Locates external tools: explicit setting first, then next to the app, then PATH, and
+/// last of all in a bundled <c>tools</c> folder (searched recursively).
+/// Plugins (ffms2.dll) are additionally looked up in AviSynth+'s autoload folders, which is
+/// where people actually install them.</summary>
 internal static class Tools
 {
     public static AppSettings Settings { get; set; } = new();
@@ -11,22 +15,82 @@ internal static class Tools
     public static string? Ffmpeg => Resolve(Settings.FfmpegPath, "ffmpeg.exe");
     public static string? Qaac => Resolve(Settings.QaacPath, "qaac64.exe") ?? Resolve("", "qaac.exe");
 
-    /// <summary>ffms2.dll: setting, then PATH dirs and their ffms\x64 subfolder. Null = rely on plugin autoload.</summary>
-    public static string? Ffms2
+    private static readonly string[] PluginNames = ["ffms2.dll", @"ffms\x64\ffms2.dll", @"ffms2\x64\ffms2.dll"];
+
+    /// <summary>ffms2.dll: setting, then app dir, then AviSynth+'s plugin folders, then PATH
+    /// (plus their ffms\x64 subfolder), then the bundled <c>tools</c> folder.
+    /// Null = rely on plugin autoload.</summary>
+    public static string? Ffms2 =>
+        File.Exists(Settings.Ffms2Path) ? Settings.Ffms2Path : FindPlugin(PluginNames);
+
+    /// <summary>Plugin DLL lookup used by <see cref="Ffms2"/> and (soon) L-SMASH.</summary>
+    private static string? FindPlugin(string[] candidates)
     {
-        get
+        foreach (var dir in PluginSearchDirs())
         {
-            if (File.Exists(Settings.Ffms2Path)) return Settings.Ffms2Path;
-            foreach (var dir in SearchDirs())
+            foreach (var candidate in candidates)
             {
-                foreach (var candidate in new[] { "ffms2.dll", @"ffms\x64\ffms2.dll", @"ffms2\x64\ffms2.dll" })
+                string p = Path.Combine(dir, candidate);
+                if (File.Exists(p)) return p;
+            }
+        }
+
+        // Bundled distribution: match on file name only, so nested folders are fine.
+        foreach (var name in candidates.Select(Path.GetFileName).Distinct(StringComparer.OrdinalIgnoreCase))
+            if (name != null && FindInBundledTools(name) is { } found) return found;
+        return null;
+    }
+
+    /// <summary>
+    /// Where to look for plugin DLLs: the app dir first, then AviSynth+'s autoload folders (that
+    /// is where plugins are usually copied), then PATH. De-duplicated, existing dirs only.
+    /// </summary>
+    public static IEnumerable<string> PluginSearchDirs()
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var dir in new[] { AppContext.BaseDirectory }.Concat(AvsPluginDirs()).Concat(PathDirs()))
+            if (seen.Add(dir)) yield return dir;
+    }
+
+    /// <summary>AviSynth+ autoload folders (plugins64, plugins64+) for our x64 process.</summary>
+    private static IEnumerable<string> AvsPluginDirs()
+    {
+        var dirs = new List<string>();
+        void Add(string? dir)
+        {
+            dir = dir?.Trim().Trim('"');
+            if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir)) dirs.Add(dir);
+        }
+
+        try
+        {
+            // The AviSynth+ installer writes this; we are x64 so we get the 64-bit view
+            // (plugindir2_5 = plugins64, plugindir+ = plugins64+) without WOW6432Node redirect.
+            using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Avisynth");
+            if (key != null)
+            {
+                Add(key.GetValue("plugindir2_5") as string);
+                Add(key.GetValue("plugindir+") as string);
+                if (key.GetValue(null) is string install)
                 {
-                    string p = Path.Combine(dir, candidate);
-                    if (File.Exists(p)) return p;
+                    Add(Path.Combine(install, "plugins64"));
+                    Add(Path.Combine(install, "plugins64+"));
                 }
             }
-            return null;
         }
+        catch { /* no registry access: use the conventional location */ }
+
+        // Registry missing or non-standard install: try the default install dir anyway.
+        string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        if (pf86.Length > 0)
+        {
+            Add(Path.Combine(pf86, "AviSynth+", "plugins64"));
+            Add(Path.Combine(pf86, "AviSynth+", "plugins64+"));
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var dir in dirs)
+            if (seen.Add(dir)) yield return dir;
     }
 
     private static string? Resolve(string configured, string exe)
@@ -37,12 +101,35 @@ internal static class Tools
             string p = Path.Combine(dir, exe);
             if (File.Exists(p)) return p;
         }
+        return FindInBundledTools(exe);
+    }
+
+    private static string BundledToolsDir => Path.Combine(AppContext.BaseDirectory, "tools");
+
+    /// <summary>
+    /// Last resort for a distribution that bundles everything: a <c>tools</c> folder next to the
+    /// app, searched recursively (the user may tuck things into a subfolder). Deliberately not
+    /// used for AviSynth.dll: the host resolves that through the normal P/Invoke DLL search.
+    /// </summary>
+    private static string? FindInBundledTools(string fileName)
+    {
+        try
+        {
+            if (!Directory.Exists(BundledToolsDir)) return null;
+            return Directory.EnumerateFiles(BundledToolsDir, fileName, SearchOption.AllDirectories).FirstOrDefault();
+        }
+        catch { /* unreadable folder: treat as absent */ }
         return null;
     }
 
     private static IEnumerable<string> SearchDirs()
     {
         yield return AppContext.BaseDirectory;
+        foreach (var dir in PathDirs()) yield return dir;
+    }
+
+    private static IEnumerable<string> PathDirs()
+    {
         foreach (var d in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
         {
             string t = d.Trim().Trim('"');
