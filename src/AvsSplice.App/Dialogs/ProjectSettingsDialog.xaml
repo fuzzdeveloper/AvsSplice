@@ -18,6 +18,7 @@
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <Label Grid.Row="0" Content="Frame size" />
@@ -44,16 +45,23 @@
                 <ComboBoxItem Content="59.94" /><ComboBoxItem Content="60" />
             </ComboBox>
 
-            <Label Grid.Row="2" Content="Colour format" />
-            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="PixelTypeBox">
+            <Label Grid.Row="2" Content="Source loader" />
+            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="SourceLoaderBox"
+                      ToolTip="Decoder used for video and audio files in both preview and export. Changing it remeasures video lengths; images and imported AviSynth scripts are unaffected.">
+                <ComboBoxItem Content="FFMS2" Tag="FFMS2" />
+                <ComboBoxItem Content="L-SMASH" Tag="LSMASHWorks" />
+            </ComboBox>
+
+            <Label Grid.Row="3" Content="Colour format" />
+            <ComboBox Grid.Row="3" Grid.Column="1" x:Name="PixelTypeBox">
                 <ComboBoxItem Content="YV12 (4:2:0, standard for x264)" Tag="YV12" />
                 <ComboBoxItem Content="YV16 (4:2:2)" Tag="YV16" />
                 <ComboBoxItem Content="YV24 (4:4:4)" Tag="YV24" />
                 <ComboBoxItem Content="RGB32" Tag="RGB32" />
             </ComboBox>
 
-            <Label Grid.Row="3" Content="Audio" />
-            <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal">
+            <Label Grid.Row="4" Content="Audio" />
+            <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal">
                 <ComboBox x:Name="AudioRateBox" MinWidth="100">
                     <ComboBoxItem Content="48000 Hz" Tag="48000" />
                     <ComboBoxItem Content="44100 Hz" Tag="44100" />
@@ -64,15 +72,15 @@
                 </ComboBox>
             </StackPanel>
 
-            <Label Grid.Row="4" Content="Scaling" />
-            <ComboBox Grid.Row="4" Grid.Column="1" x:Name="FitBox">
+            <Label Grid.Row="5" Content="Scaling" />
+            <ComboBox Grid.Row="5" Grid.Column="1" x:Name="FitBox">
                 <ComboBoxItem Content="Fit (add black bars)" Tag="Fit" />
                 <ComboBoxItem Content="Fill (crop the overflow)" Tag="Fill" />
                 <ComboBoxItem Content="Stretch (distort)" Tag="Stretch" />
             </ComboBox>
 
-            <Label Grid.Row="5" Content="Resizer" />
-            <ComboBox Grid.Row="5" Grid.Column="1" x:Name="ResizerBox"
+            <Label Grid.Row="6" Content="Resizer" />
+            <ComboBox Grid.Row="6" Grid.Column="1" x:Name="ResizerBox"
                       ToolTip="AviSynth resizing filter for main-track scaling, overlay sizes and masks. Uses the filter's default parameters.">
                 <ComboBoxItem Content="PointResize" Tag="PointResize" />
                 <ComboBoxItem Content="BilinearResize" Tag="BilinearResize" />
@@ -87,8 +95,8 @@
                 <ComboBoxItem Content="SincResize" Tag="SincResize" />
             </ComboBox>
 
-            <Label Grid.Row="6" Content="Default content length" ToolTip="Duration in seconds for still images and empty clips" />
-            <TextBox Grid.Row="6" Grid.Column="1" x:Name="ImageSecondsBox" Width="60" HorizontalAlignment="Left" ToolTip="Duration in seconds for still images and empty clips" />
+            <Label Grid.Row="7" Content="Default content length" ToolTip="Duration in seconds for still images and empty clips" />
+            <TextBox Grid.Row="7" Grid.Column="1" x:Name="ImageSecondsBox" Width="60" HorizontalAlignment="Left" ToolTip="Duration in seconds for still images and empty clips" />
         </Grid>
         <TextBlock x:Name="ErrorText" Foreground="Firebrick" Margin="0,8,0,0" TextWrapping="Wrap" MaxWidth="420" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">

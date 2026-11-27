@@ -1,11 +1,12 @@
 using System.IO;
 using Microsoft.Win32;
+using AvsSplice.Core.Model;
 
 namespace AvsSplice.App;
 
 /// <summary>Locates external tools: explicit setting first, then next to the app, then PATH, and
 /// last of all in a bundled <c>tools</c> folder (searched recursively).
-/// Plugins (ffms2.dll) are additionally looked up in AviSynth+'s autoload folders, which is
+/// Plugins (ffms2.dll, LSMASHSource.dll) are additionally looked up in AviSynth+'s autoload folders, which is
 /// where people actually install them.</summary>
 internal static class Tools
 {
@@ -15,6 +16,15 @@ internal static class Tools
     public static string? Ffmpeg => Resolve(Settings.FfmpegPath, "ffmpeg.exe");
     public static string? Qaac => Resolve(Settings.QaacPath, "qaac64.exe") ?? Resolve("", "qaac.exe");
 
+    /// <summary>Only new projects use machine-dependent defaults; saved projects keep their decoder.</summary>
+    public static ProjectSettings DefaultProjectSettings() => new()
+    {
+        SourceLoader = DefaultSourceLoader(Ffms2 != null, Lsmash != null),
+    };
+
+    internal static SourceLoader DefaultSourceLoader(bool ffms2Found, bool lsmashFound) =>
+        !ffms2Found && lsmashFound ? SourceLoader.LSMASHWorks : SourceLoader.FFMS2;
+
     private static readonly string[] PluginNames = ["ffms2.dll", @"ffms\x64\ffms2.dll", @"ffms2\x64\ffms2.dll"];
 
     /// <summary>ffms2.dll: setting, then app dir, then AviSynth+'s plugin folders, then PATH
@@ -23,7 +33,12 @@ internal static class Tools
     public static string? Ffms2 =>
         File.Exists(Settings.Ffms2Path) ? Settings.Ffms2Path : FindPlugin(PluginNames);
 
-    /// <summary>Plugin DLL lookup used by <see cref="Ffms2"/> and (soon) L-SMASH.</summary>
+    /// <summary>L-SMASH Works: same search order as FFMS2, including PATH-DIR\lsmash\x64.</summary>
+    public static string? Lsmash =>
+        File.Exists(Settings.LsmashPath) ? Settings.LsmashPath :
+        FindPlugin(["LSMASHSource.dll", @"lsmash\x64\LSMASHSource.dll"]);
+
+    /// <summary>Plugin DLL lookup used by FFMS2 and L-SMASH Works.</summary>
     private static string? FindPlugin(string[] candidates)
     {
         foreach (var dir in PluginSearchDirs())

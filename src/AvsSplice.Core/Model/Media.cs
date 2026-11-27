@@ -24,7 +24,7 @@ public sealed class MediaItem
 
     /// <summary>
     /// Exact frame count of the normalized source, measured by opening it in AviSynth
-    /// (FFMS2 knows the real count; ffprobe durations are only estimates).
+    /// (the selected decoder knows the real count; ffprobe durations are only estimates).
     /// Only valid for <see cref="FrameCountFps"/>.
     /// </summary>
     public int? FrameCount { get; set; }

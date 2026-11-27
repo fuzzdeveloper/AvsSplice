@@ -4,7 +4,7 @@ namespace AvsSplice.App.Preview;
 
 /// <summary>
 /// Opens scripts in a dedicated host process just to read their exact frame count
-/// (this is also when FFMS2 indexes a new file). Requests run one at a time.
+/// (this is also when the selected decoder indexes a new file). Requests run one at a time.
 /// </summary>
 internal sealed class MediaMeasurer : IDisposable
 {

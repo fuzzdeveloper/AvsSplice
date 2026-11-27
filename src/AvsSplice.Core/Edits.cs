@@ -290,6 +290,15 @@ public static class Edits
     public static void ApplySettings(Project p, ProjectSettings s)
     {
         var old = p.Settings.Fps;
+        if (p.Settings.SourceLoader != s.SourceLoader)
+        {
+            // A decoder's exact normalized count must not be reused for another decoder.
+            foreach (var media in p.Media.Where(m => m.Kind == MediaKind.Video && !m.IsScript))
+            {
+                media.FrameCount = null;
+                media.FrameCountFps = null;
+            }
+        }
         p.Settings = s;
         if (old == s.Fps || !old.IsValid || !s.Fps.IsValid) return;
 

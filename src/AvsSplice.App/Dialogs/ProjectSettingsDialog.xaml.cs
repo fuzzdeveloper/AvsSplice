@@ -19,7 +19,7 @@ public partial class ProjectSettingsDialog : Window
         if (simpleMode)
         {
             foreach (UIElement field in FormatGrid.Children)
-                if (Grid.GetRow(field) is 2 or 3 or 5 or 6) field.Visibility = Visibility.Collapsed;
+                if (Grid.GetRow(field) is 2 or 3 or 4 or 6 or 7) field.Visibility = Visibility.Collapsed;
         }
         Title = isNew ? "New project" : "Project settings";
         Result = initial.Clone();
@@ -32,6 +32,7 @@ public partial class ProjectSettingsDialog : Window
         Select(AudioRateBox, initial.AudioRate.ToString(CultureInfo.InvariantCulture));
         Select(ChannelsBox, initial.AudioChannels.ToString(CultureInfo.InvariantCulture));
         Select(FitBox, initial.Fit.ToString());
+        Select(SourceLoaderBox, initial.SourceLoader.ToString());
         // Preserve resizers from hand-edited projects, including plugin-provided filters.
         if (!ResizerBox.Items.Cast<ComboBoxItem>().Any(item => (string?)item.Tag == initial.Resizer))
             ResizerBox.Items.Add(new ComboBoxItem { Content = initial.Resizer, Tag = initial.Resizer });
@@ -106,6 +107,7 @@ public partial class ProjectSettingsDialog : Window
             s.AudioRate = int.Parse(TagOf(AudioRateBox), CultureInfo.InvariantCulture);
             s.AudioChannels = int.Parse(TagOf(ChannelsBox), CultureInfo.InvariantCulture);
             s.Resizer = TagOf(ResizerBox);
+            s.SourceLoader = Enum.Parse<SourceLoader>(TagOf(SourceLoaderBox));
         }
         s.Fit = Enum.Parse<FitMode>(TagOf(FitBox));
         // Use the original duration, not the rounded hidden textbox; a no-op must preserve

@@ -8,6 +8,8 @@ public sealed class GeneratorOptions
 {
     /// <summary>Full path to ffms2.dll (emitted as LoadPlugin for sources decoded by FFMS2).</summary>
     public string? Ffms2Path { get; set; }
+    /// <summary>Full path to LSMASHSource.dll (its dependent FFmpeg DLLs stay beside it).</summary>
+    public string? LsmashPath { get; set; }
     /// <summary>Path of the project, for the header comment.</summary>
     public string? ProjectPath { get; set; }
 }
@@ -545,7 +547,7 @@ public sealed class ScriptGenerator
             Line($"{v} = {ScriptVideo(media)}.KillAudio()");
         else
         {
-            Line($"{v} = FFVideoSource({path}, fpsnum={_s.Fps.Num}, fpsden={_s.Fps.Den})");
+            Line($"{v} = {VideoSource(path)}");
             if (info is { BitDepth: > 8 }) Line($"{v} = {v}.ConvertBits(8)");
         }
         if (asMask)
@@ -732,14 +734,25 @@ public sealed class ScriptGenerator
     private string ScriptVideo(MediaItem media) =>
         $"{ScriptVar(media)}.ChangeFPS({_s.Fps.Num}, {_s.Fps.Den}).ConvertBits(8)";
 
+    private bool UseLsmash => _s.SourceLoader == SourceLoader.LSMASHWorks;
+
+    private string VideoSource(string path) =>
+        $"{(UseLsmash ? "LWLibavVideoSource" : "FFVideoSource")}({path}, fpsnum={_s.Fps.Num}, fpsden={_s.Fps.Den})";
+
+    private string AudioSource(MediaItem media) => UseLsmash
+        ? $"LWLibavAudioSource({Quote(media.Path)}{(media.Kind == MediaKind.Video ? ", av_sync=true" : "")})"
+        : $"FFAudioSource({Quote(media.Path)})";
+
     private void EmitSourcePreamble(IEnumerable<MediaItem> media)
     {
         var all = media.Distinct().ToList();
         if (all.Any(m => m.Kind != MediaKind.Image && !m.IsScript))
         {
-            Line(string.IsNullOrEmpty(_options.Ffms2Path)
-                ? "# ffms2.dll path not configured – relying on plugin autoload"
-                : $"LoadPlugin({Quote(_options.Ffms2Path)})");
+            string? plugin = UseLsmash ? _options.LsmashPath : _options.Ffms2Path;
+            string name = UseLsmash ? "LSMASHSource.dll" : "ffms2.dll";
+            Line(string.IsNullOrEmpty(plugin)
+                ? $"# {name} path not configured – relying on plugin autoload"
+                : $"LoadPlugin({Quote(plugin)})");
             Line();
         }
 
@@ -794,10 +807,10 @@ public sealed class ScriptGenerator
 
             default:
                 if (info?.IsVariableFrameRate == true)
-                    Line("# variable frame rate source: FFMS2 converts to constant rate by timestamp");
+                    Line($"# variable frame rate source: {(UseLsmash ? "L-SMASH Works" : "FFMS2")} converts to constant rate by timestamp");
                 else if (info != null && info.Fps.IsValid && info.Fps != _s.Fps)
                     Line($"# {info.Fps.Value:0.###} fps -> {_s.Fps.Value:0.###} fps (frames duplicated/dropped by timestamp)");
-                Line($"{v} = FFVideoSource({path}, fpsnum={_s.Fps.Num}, fpsden={_s.Fps.Den})");
+                Line($"{v} = {VideoSource(path)}");
                 isRgb = info?.PixelFormat is { } pf && IsRgbFormat(pf);
                 if (info is { BitDepth: > 8 }) Line($"{v} = {v}.ConvertBits(8)");
                 if (info is { IsFullRange: true } && !isRgb)
@@ -937,7 +950,7 @@ public sealed class ScriptGenerator
     {
         var info = media.Info;
         string resample = info != null && info.AudioRate > 0 && info.AudioRate != _s.AudioRate ? $".ResampleAudio({_s.AudioRate})" : "";
-        string source = media.IsScript ? $"{ScriptVar(media)}.KillVideo()" : $"FFAudioSource({Quote(media.Path)})";
+        string source = media.IsScript ? $"{ScriptVar(media)}.KillVideo()" : AudioSource(media);
         Line($"{a} = {source}.ConvertAudioToFloat(){resample}");
         // KillVideo drops the channel mask in AviSynth+ 3.7.4; read it from the original clip.
         if (info != null) EmitChannelFix(a, info.AudioChannels, media.IsScript ? ScriptVar(media) : a);

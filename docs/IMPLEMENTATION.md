@@ -15,9 +15,20 @@ progress, see [`design.md`](design.md). Keep both files current when changing th
   A project argument opens the project; a media argument (including `.avs`) imports it.
   A running app locks its DLLs (build "errors" MSB3026). Close it first or
   `taskkill //F //IM AvsSplice.App.exe //IM AvsSplice.Host.exe`.
+- Optional alternate source plugin: L-SMASH Works 1310 x64, locally built against
+  FFmpeg n9.1 shared libraries (`C:\Users\Fuzz\bin\lsmash\x64\LSMASHSource.dll`).
+  Keep avcodec-63, avformat-63, avutil-61, swresample-7 and swscale-10 DLLs beside it.
+  Advanced project settings chooses FFMS2 or **L-SMASH** directly below Frame rate;
+  Simple hides/preserves the value. New-project defaults in both modes use L-SMASH
+  if FFMS2 is not found but L-SMASH is; saved choices are not overwritten.
 - Runtime dependencies: AviSynth+ 3.7.4 x64 (`C:\Windows\System32\AviSynth.dll`,
   C API interface 11), FFMS2 (`C:\Users\Fuzz\bin\ffms\x64\ffms2.dll`), ffprobe/ffmpeg,
   optional qaac (all in `C:\Users\Fuzz\bin`). Tool paths: File → Options, else app dir, else PATH.
+- `StartupRequirements.Check` shows one non-fatal startup warning for unavailable
+  AviSynth+ x64, FFmpeg, FFprobe and/or both source plugins. AviSynth is checked with
+  `ScriptEnvironment` (same loader/interface as preview, no script evaluation); tools
+  and source DLLs use normal discovery, not capability/decode tests. qaac is optional.
+  The dialog lists all missing items, points to File → Options, and allows continuing.
 - Errors are logged to `%APPDATA%\AvsSplice\error.log`; settings in `%APPDATA%\AvsSplice\settings.json`.
   `AppSettings.Load` only reads `%APPDATA%\AvsSplice\settings.json` (no migration from the
   pre-rename `%APPDATA%\AvsEditor` folder; the app was never released).
@@ -62,7 +73,7 @@ AvsSplice.slnx
   - `Project`: `Version` (=1), `Settings`, `Media[]`, `Timeline`, `NewId(prefix)`.
   - `ProjectSettings`: size, `Rational Fps`, `PixelType` (YV12/YV16/YV24/RGB32), audio
     rate/channels, default `FitMode` (Fit/Fill/Stretch), border colour, resizer,
-    still-image length.
+    still-image length, `SourceLoader` (FFMS2 / LSMASHWorks; missing = FFMS2).
   - `MediaItem`: id, path, `Kind` (Video/Audio/Image), `MediaInfo` from ffprobe or the
     AviSynth host, measured `FrameCount`@`FrameCountFps`, `AudioReplacementId`. A video
     item with an `.avs` path is a script source (`IsScript`); no JSON format change.
@@ -99,28 +110,33 @@ AvsSplice.slnx
   `AddText`/`AddAudio` (first free lane; audio drops search from the dropped lane),
   `AddOverlay`/`AddBox`/`AddBlur` (first free overlay lane; alpha-capable media default to the
   alpha mask), `ApplySettings` (rescales **all** frame values when fps changes),
-  `MatchMedia`. `UndoHistory`: whole-project JSON snapshots, 200 deep,
+  `MatchMedia`. Changing `SourceLoader` invalidates ordinary-video frame counts,
+  leaving script/image metadata and timeline ranges intact. `UndoHistory`: whole-project JSON snapshots, 200 deep,
   checkpoints with the same coalesce key within 1.5 s merge.
 - `Generation/AvsSyntax`: `Quote` (triple quotes if text has `"`), `QuoteAny`
   (`Chr(34)` concatenation, any text), `Color` (`$RRGGBB`), `Float`, `Comment`.
 - `Generation/ScriptGenerator`: `Generate(project)` → `GeneratedScript { Text, Errors,
   Warnings, FrameCount }`; `GenerateMediaPreview(project, media, fit)` for the source
   viewer. Emitted order:
-  1. header comment, `LoadPlugin(ffms2)` for FFMS2 inputs; one scoped
+  1. header comment, `LoadPlugin` for the selected file decoder (FFMS2 or L-SMASH);
+     `GeneratorOptions.Ffms2Path` / `LsmashPath` come from app tool discovery. One scoped
      `Import(path, utf8=true)` per used `.avs` source. The helper keeps child local
      variables out of the parent scope (functions, globals and plugins are still shared);
      `Import` evaluates relative paths in the child script's directory.
   2. one variable per (media, fit, crop) on the main track (`m1`, `m1_fill`, `m1_crop`): `FFVideoSource(path,
-     fpsnum, fpsden)` (converts fps/VFR by timestamp) or `ImageSource(..., pixel_type="RGB32")
+     fpsnum, fpsden)` or `LWLibavVideoSource(path, fpsnum, fpsden)` (converts fps/VFR
+     by timestamp) or `ImageSource(..., pixel_type="RGB32")
      .AssumeFPS`, or the imported clip with `ChangeFPS` (also used for script overlays);
      `ConvertBits(8)` for >8-bit; `ColorYUV(levels="PC->TV")` for known full-range files;
      `Crop(l, t, -r, -b)` (rounded to the chroma subsampling);
      fit (AddBorders / resize-with-crop / stretch); `ConvertTo{PixelType}` (Rec709 if
-     height ≥ 720 else Rec601 when RGB is involved); audio `FFAudioSource` →
+     height ≥ 720 else Rec601 when RGB is involved); audio selected `FFAudioSource` /
+     `LWLibavAudioSource` →
      `ConvertAudioToFloat` → `ResampleAudio` → channel fix (`ConvertToMono` /
      `MergeChannels` / stereo downmix / `GetChannel` / silent padding) → `AudioDub`; replacement audio
      replaces the source's audio; silence (`BlankClip`) when there is none;
-  3. audio-track media: `mN_a = FFAudioSource(...)` or the imported clip's own audio,
+  3. audio-track media: `mN_a = FFAudioSource(...)` / `LWLibavAudioSource(...)`
+     (L-SMASH video audio adds `av_sync=true`) or the imported clip's own audio,
      normalized the same way (also used for main-track script audio and replacements).
      For six channels into stereo, `AvsSpliceDownmix51` checks the decoded speaker
      mask (`0x3F` back or `0x60F` side). The centre and respective surround each
@@ -130,7 +146,7 @@ AvsSplice.slnx
      clears it in AviSynth+ 3.7.4);
   4. overlay media (`ov_<id>` pictures, `ovm_<id>` masks): loaded at **native** size in
      their own format (images `ImageSource(pixel_type="RGB32")` / `"Y8"` for masks;
-     video `FFVideoSource` + `ConvertToY()` + `ColorYUV(levels="TV->PC")` for masks);
+     video selected `FFVideoSource` / `LWLibavVideoSource` + `ConvertToY()` + `ColorYUV(levels="TV->PC")` for masks);
   5. empty segments use `BlankClip` with explicit project size, pixel type, rational
      FPS, silent float audio and `EmptyColor` (no source loading). Regular segments
      use `sN = mX.Trim(in, length=n)` + speed `.AssumeFPS(fps×speed, sync_audio=true)
@@ -171,7 +187,7 @@ AvsSplice.slnx
   is required to build or run the app.
 - `AppSettings` (JSON in %APPDATA%): tool paths, last export settings, optional
   `bool? SimpleMode` (null/missing triggers the first-run mode choice), misc. `Tools`
-  resolves ffprobe/ffmpeg/qaac (setting → app dir → PATH; qaac64/qaac) and ffms2, which is
+  resolves ffprobe/ffmpeg/qaac (setting → app dir → PATH; qaac64/qaac) and file-source plugins, which are
   additionally searched in AviSynth+'s plugin folders, after the app dir but **before** PATH:
   `Tools.PluginSearchDirs` = app dir + `AvsPluginDirs()` (registry `HKLM\SOFTWARE\Avisynth`,
   x64 view: `plugindir2_5` → `plugins64`, `plugindir+` → `plugins64+`, then `<install>\plugins64`,
@@ -182,6 +198,11 @@ AvsSplice.slnx
   everything; it is checked after all other candidates. `AviSynth.dll` itself is never looked
   up explicitly (not even in `tools`): it comes from the normal P/Invoke DLL search
   (System32 on a standard install, else app dir/PATH).
+  L-SMASH uses the same lookup order with `LSMASHSource.dll` and
+  `lsmash\x64\LSMASHSource.dll` candidates, so PATH-DIR\lsmash\x64 is supported.
+  `AppSettings.LsmashPath` is the explicit override shown in Options.
+  `Tools.DefaultProjectSettings` applies the detected decoder default to startup,
+  File → New and failed-open fallback projects; never to saved projects.
   Encoder availability (FDK) is checked per ffmpeg path in `Core.Export.FfmpegEncoders`.
 - `Themes/MainWindowDark.xaml`: always-dark palette and control templates, merged
   into **MainWindow.Resources only** (not App.Resources); dialogs/file pickers stay
@@ -347,12 +368,18 @@ AvsSplice.slnx
   Frames are tagged with a generation; `Play` must set `_playing` *before* bumping it
   (else a scrub frame gets the play generation and blocks the queue).
 - `Preview/MediaMeasurer`: separate host used only to open a media-preview script and
-  read its exact frame count (and trigger FFMS2 indexing at import).
+  read its exact frame count (and trigger selected-loader indexing at import).
+  Loader changes remeasure without clamping existing edit ranges. Reopen/undo/redo
+  also remeasure missing counts without range changes. Requests use unique temporary
+  scripts and IDs; results must still match media identity, FPS, loader and newest ID.
+  Project settings/undo/redo reload the active Source preview as well as the timeline.
 - `Dialogs/`: `ProjectSettingsDialog` (size presets, fps, pixel type, audio, Scaling/fit,
   Resizer dropdown, image length, match first clip). The resizer uses built-in filter
   names/default parameters, uses BilinearResize as default, and preserves unknown
-  names from existing projects as additional selectable entries. In Simple mode,
-  colour format/audio/Resizer/default content length rows collapse; OK preserves
+  names from existing projects as additional selectable entries. Source loader is
+  between Frame rate and Colour format, with the display label L-SMASH (JSON enum
+  remains LSMASHWorks). In Simple mode, source loader/colour format/audio/Resizer/default
+  content length rows collapse; OK preserves
   hidden settings (and rescales default duration from its original precision when
   FPS changes). `ModeChoiceDialog` explains the modes on first run. `OptionsDialog`
   (tool paths with auto-detected hints), `ExportDialog` (output, CRF slider, separate
@@ -361,8 +388,16 @@ AvsSplice.slnx
   collapses tune/audio rows and uses no tune/native AAC, without probing optional
   encoders or replacing saved Advanced tune/audio preferences.
 
-## Tests (`tests/AvsSplice.Tests`, 166 tests, ~8 s + build)
+## Tests (`tests/AvsSplice.Tests`, 208 tests, ~8 s + build)
 
+- `SourceLoaderTests.cs`: 27 model/generator/discovery/STA-dialog and installed
+  L-SMASH runtime cases: default/persistence, measurement invalidation,
+  unchanged edits, loader position/label/hidden-value preservation, machine-dependent
+  new-project defaults, missing-requirements messages and installed AviSynth probe,
+  all file source roles, random seeks,
+  MP4/MKV/WAV/M4A normalization, delayed-audio leading silence and sample equality,
+  real host preview and FFmpeg/native-AAC export. Optional FRAPS media is absent here.
+  Uses a nonparallel collection while changing global Tools/PATH for discovery.
 - `CoreTests.cs`: rationals, JSON round trip (including overlays), prober parsing,
   generator snapshots, `EditsTests` (add/split/move/rescale/lanes/undo, overlay lane
   allocation and frame-rate rescale, `SetOverlayIn` clamping and length fix-ups).

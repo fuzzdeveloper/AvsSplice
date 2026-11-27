@@ -64,8 +64,10 @@ public partial class MainWindow : Window
         Closed += OnClosed;
         Loaded += (_, _) =>
         {
+            if (StartupRequirements.Check() is { } warning)
+                MessageBox.Show(this, warning, "Missing requirements", MessageBoxButton.OK, MessageBoxImage.Warning);
             ChooseInitialMode();
-            SetProject(new Project(), null);
+            SetProject(new Project { Settings = Tools.DefaultProjectSettings() }, null);
             var args = Environment.GetCommandLineArgs();
             if (args.Length > 1 && File.Exists(args[1]))
             {
@@ -162,7 +164,7 @@ public partial class MainWindow : Window
         _regenTimer.Start();
     }
 
-    private GeneratorOptions GeneratorOptions() => new() { Ffms2Path = Tools.Ffms2, ProjectPath = _projectPath };
+    private GeneratorOptions GeneratorOptions() => new() { Ffms2Path = Tools.Ffms2, LsmashPath = Tools.Lsmash, ProjectPath = _projectPath };
 
     private void ShowGeneratedScript(GeneratedScript g)
     {

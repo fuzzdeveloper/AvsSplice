@@ -5,8 +5,9 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 ## Progress (keep updated)
 
-Last updated: M3c (speed, loop, crop, blur box + UI feedback round) done and tested by
-the user; preview overlay/text dragging added (181 tests). The app was renamed
+Last updated: source-loader UI/defaults and startup requirements warning added (208 tests).
+M3c (speed, loop, crop, blur box + UI feedback round) done and tested by
+the user; preview overlay/text dragging added. The app was renamed
 **AvsSplice** (see the decisions log). Next: M4 (custom code), to be planned.
 
 | Milestone | State | Commits |
@@ -509,6 +510,40 @@ Done in M3c-b (UI): see below.
   shows the fade. The video lane draws fills → wedges → labels, so the global fades no
   longer cover the first/last segment's label (user spotted the fade over "Empty clip").
 
+### Source loader selection (implemented)
+
+- New/project settings offer **Source loader: FFMS2 / L-SMASH** directly below
+  Frame rate in Advanced mode. Simple mode hides it and preserves its saved value.
+  New projects (including startup and Simple mode) default to L-SMASH when FFMS2
+  cannot be found but L-SMASH can; otherwise FFMS2. Saved loader choices remain intact.
+  The choice applies to main video, overlays/masks, original/replacement/track audio
+  and Source preview; images and imported `.avs` sources keep their own loading.
+- L-SMASH uses `LWLibavVideoSource(fpsnum, fpsden)` for timestamp-based CFR conversion
+  and `LWLibavAudioSource(av_sync=true)` for audio from videos (audio-only files keep
+  the default). No automatic decoder fallback. Load only the selected plugin.
+- File → Options adds `LSMASHSource.dll`. Uses the existing plugin lookup order,
+  including `PATH-DIR\lsmash\x64\LSMASHSource.dll`, and bundled tools as last resort.
+  Keep this build's five dependent FFmpeg DLLs beside the plugin.
+- Switching loaders invalidates ordinary-video measurements and remeasures without
+  resetting existing edit ranges; overrun warnings remain available. Undo/redo and
+  reopening unmeasured saved projects also preserve ranges. Background measurements
+  have unique script paths/request IDs and reject stale FPS/loader/project results.
+  Changing settings or restoring undo/redo while Source is open reloads it too.
+- 15 regression cases cover persistence/backward defaults, settings/dialogs in both
+  modes, discovery, all source roles, real normalized MP4/MKV/WAV/M4A decoding,
+  random seeks, delayed-audio silence/sample alignment and preview-host/FFmpeg export.
+  The optional FRAPS case returns early because its media is absent. The user verified
+  loader switching works. Follow-up adds 12 default/requirements regression cases and
+  updates dialog checks for the new row order, label and hidden-value preservation.
+  All 208 tests pass; solution build has 0 warnings/errors. User to review UI polish;
+  no mouse-drag automation.
+- Startup now shows one short, non-fatal **Missing requirements** warning listing
+  unavailable AviSynth+ x64, FFmpeg, FFprobe and/or a source plugin (FFMS2 or L-SMASH).
+  AviSynth is checked by creating the same interface-11 environment as preview;
+  tools/plugins use normal discovery. qaac is optional. The warning points to
+  File → Options and allows continued use; it is not a full plugin/encoder capability
+  check and does not decode any media.
+
 ### Next: M4 (custom code) – to be planned with the user
 
 Open questions and next steps: [`next-steps.md`](next-steps.md).
@@ -548,6 +583,8 @@ Open questions and next steps: [`next-steps.md`](next-steps.md).
 
 ### Working agreements with the user
 
+- The app has not been released; backward project-file compatibility is not a major
+  concern. Avoid unnecessary migration machinery, while retaining explicit project choices.
 - Stop after each phase/milestone for review/compaction.
 - Don't scan the drive (`find /`) – ask.
 - Don't use `examples/*.avs` in tests (media missing). `examples/volcontrol64fix.avs`
@@ -589,7 +626,8 @@ AvsPmod and VirtualDub2 (GPLv2) are **reference only** – no code is copied.
 ```
 Project
   Settings     width, height, fps (rational), pixel type, audio rate/channels,
-               plugin paths, FFMS2 path. Chosen in a New Project dialog
+               source loader (FFMS2 / L-SMASH Works; plugin paths are app options).
+               Chosen in a New Project dialog
                (defaults 1920x1080, 30 fps, YV12, 48 kHz stereo) with a
                "match first clip" option; editable later.
   Media[]      id, path, kind (video|audio|image|avs|blank|custom), loader options
@@ -701,8 +739,10 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
 - Units: frames at project fps, UI also shows timecode. Mixed-fps sources are
   converted to project fps.
 - New-project dialog asks for format; defaults 30 fps, YV12, 48 kHz stereo.
-- Loader: FFMS2 only for now (per-clip loader choice later). Sources may lack audio.
-  `ffms2.dll` is looked for in the setting, then the app dir, then AviSynth+'s autoload folders (from the
+- Loader: project-wide FFMS2 (backward/default) or L-SMASH Works; per-media overrides
+  deferred. Sources may lack audio. L-SMASH uses the LWLibav source pair for general
+  container support; video audio uses `av_sync=true`. Plugin paths are app options.
+  `ffms2.dll` / `LSMASHSource.dll` are looked for in the setting, then the app dir, then AviSynth+'s autoload folders (from the
   `HKLM\SOFTWARE\Avisynth` registry values `plugindir2_5`/`plugindir+` and the install-dir
   default, i.e. `plugins64` then `plugins64+`, plus the conventional
   `%ProgramFiles(x86)%\AviSynth+` paths if the key is missing), then `PATH`.
@@ -718,7 +758,8 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
 - Runtime: AviSynth+ 3.7.4 x64 (interface 11), .NET 10 SDK 10.0.404.
 - Probing uses `ffprobe` JSON (size, fps/VFR, pixel format, bit depth, colour range,
   alpha, audio rate/channels, duration). Tool path is configurable.
-- Fps conversion: `FFVideoSource(fpsnum, fpsden)` at the project rate for every
+- Fps conversion: `FFVideoSource(fpsnum, fpsden)` or
+  `LWLibavVideoSource(fpsnum, fpsden)` at the project rate for every ordinary
   video (timestamp-based dup/drop; also handles VFR screen recordings).
 - Segment in/out are in project frames of the *normalized* source (what the
   source viewer shows), inclusive; emitted as `Trim(in, length=n)`.
@@ -728,7 +769,8 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
 - Transitions/global fades use `FadeIn0`/`FadeOut0` (no extra frames) and
   `Dissolve` (overlaps); timeline length is predictable from the model.
 - Exact media length is measured by opening the normalized source in a separate
-  host (also triggers FFMS2 indexing at import); ffprobe durations are estimates.
+  host (also triggers selected-loader indexing at import); ffprobe durations are
+  estimates. Changing loaders invalidates ordinary-video counts and remeasures.
 - Undo/redo = whole-project JSON snapshots (projects are small).
 - Export = encode64.bat pipeline: ffmpeg (avs → float WAV) → qaac -q2 -V63 →
   ffmpeg libx264 (preset/tune/CRF) + copy AAC, -movflags +faststart. Native

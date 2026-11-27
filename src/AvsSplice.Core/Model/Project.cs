@@ -46,8 +46,16 @@ public enum FitMode
     Stretch,
 }
 
+public enum SourceLoader
+{
+    FFMS2,
+    LSMASHWorks,
+}
+
 public sealed class ProjectSettings
 {
+    /// <summary>Decoder for ordinary video/audio files; scripts and images use their own sources.</summary>
+    public SourceLoader SourceLoader { get; set; } = SourceLoader.FFMS2;
     public int Width { get; set; } = 1920;
     public int Height { get; set; } = 1080;
     public Rational Fps { get; set; } = Rational.Fps30;

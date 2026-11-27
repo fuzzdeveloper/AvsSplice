@@ -57,7 +57,7 @@ public partial class MainWindow
         RefreshAll();
         Timeline.FitAll();
         ShowTimeline(0);
-        MeasureUnmeasured();
+        MeasureUnmeasured(preserveRanges: true);
     }
 
     private void RefreshAll()
@@ -109,7 +109,11 @@ public partial class MainWindow
         Timeline.Selection = sel;
         if (_sourceMedia != null) _sourceMedia = p.FindMedia(_sourceMedia.Id);
         _sourceSegment = null;
+        _mediaStatus.Clear();
         ProjectChanged();
+        if (_mode == PreviewMode.Source && _sourceMedia != null)
+            ShowSource(_sourceMedia, _sourceSegment, keepFrame: Preview.CurrentFrame);
+        MeasureUnmeasured(preserveRanges: true);
     }
 
     private void OnUndo(object sender, ExecutedRoutedEventArgs e) => Undo();
@@ -135,7 +139,7 @@ public partial class MainWindow
     private void OnNew(object sender, ExecutedRoutedEventArgs e)
     {
         if (!ConfirmDiscard()) return;
-        var dlg = new Dialogs.ProjectSettingsDialog(new ProjectSettings(), isNew: true, simpleMode: SimpleMode) { Owner = this };
+        var dlg = new Dialogs.ProjectSettingsDialog(Tools.DefaultProjectSettings(), isNew: true, simpleMode: SimpleMode) { Owner = this };
         if (dlg.ShowDialog() != true) return;
         SetProject(new Project { Settings = dlg.Result }, null);
         _matchFirstClip = dlg.MatchFirstClipChecked;
@@ -189,7 +193,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             App.Log($"Open project {path}: {ex}");
-            if (Timeline.Project == null) SetProject(new Project(), null);
+            if (Timeline.Project == null) SetProject(new Project { Settings = Tools.DefaultProjectSettings() }, null);
             MessageBox.Show(this, $"Could not open the project:\n\n{ex.Message}", "AvsSplice", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -249,11 +253,14 @@ public partial class MainWindow
         FocusManager.SetFocusedElement(this, Timeline);
         Keyboard.Focus(Timeline);
         bool fpsChanged = dlg.Result.Fps != _project.Settings.Fps;
+        bool loaderChanged = dlg.Result.SourceLoader != _project.Settings.SourceLoader;
         Checkpoint("Change project settings");
         Edits.ApplySettings(_project, dlg.Result);
         _matchFirstClip = false;
         ProjectChanged();
-        if (fpsChanged) MeasureUnmeasured();
+        if (_mode == PreviewMode.Source && _sourceMedia != null)
+            ShowSource(_sourceMedia, _sourceSegment, keepFrame: Preview.CurrentFrame);
+        if (fpsChanged || loaderChanged) MeasureUnmeasured(preserveRanges: loaderChanged);
     }
 
     // ---- Importing media ----------------------------------------------------------------------
@@ -370,33 +377,40 @@ public partial class MainWindow
         }
     }
 
-    private void MeasureUnmeasured()
+    private void MeasureUnmeasured(bool preserveRanges = false)
     {
         foreach (var m in _project.Media.ToList())
-            if (!m.IsMeasured(_project.Settings.Fps) && File.Exists(m.Path)) _ = MeasureAsync(m);
+            if (!m.IsMeasured(_project.Settings.Fps) && File.Exists(m.Path)) _ = MeasureAsync(m, preserveRanges);
     }
 
-    /// <summary>Gets the exact frame count by opening the normalized source (FFMS2 files are indexed here).</summary>
-    private async Task MeasureAsync(MediaItem item)
+    private readonly Dictionary<MediaItem, Guid> _measurementRequests = [];
+
+    /// <summary>Gets the exact frame count by opening the normalized source (also indexes ordinary files).</summary>
+    private async Task MeasureAsync(MediaItem item, bool preserveRanges = false)
     {
         // Images have no length; audio-only files have no picture to open (ffprobe's duration is used).
         if (item.Kind is MediaKind.Image or MediaKind.Audio) return;
         var fps = _project.Settings.Fps;
+        var loader = _project.Settings.SourceLoader;
+        var request = Guid.NewGuid();
+        _measurementRequests[item] = request;
+        bool IsCurrent() => _project.Settings.Fps == fps && _project.Settings.SourceLoader == loader &&
+            ReferenceEquals(_project.FindMedia(item.Id), item) && _measurementRequests.GetValueOrDefault(item) == request;
+        string path = Path.Combine(_tempDir, $"measure_{item.Id}_{request:N}.avs");
         _mediaStatus[item.Id] = (item.IsScript ? "Measuring…" : "Indexing…", false);
         RefreshBin();
         try
         {
             var g = ScriptGenerator.GenerateMediaPreview(_project, item, options: GeneratorOptions());
-            string path = Path.Combine(_tempDir, $"measure_{item.Id}.avs");
             await File.WriteAllTextAsync(path, g.Text);
             var info = await _measurer.MeasureAsync(path);
-            if (_project.Settings.Fps != fps || !ReferenceEquals(_project.FindMedia(item.Id), item)) return;
+            if (!IsCurrent()) return;
             _mediaStatus.Remove(item.Id);
             item.FrameCount = info.FrameCount;
             item.FrameCountFps = fps;
 
             // Segments added from the duration estimate may run past the real end.
-            foreach (var seg in _project.Timeline.Main.Where(s => s.MediaId == item.Id))
+            foreach (var seg in _project.Timeline.Main.Where(s => s.MediaId == item.Id && !preserveRanges))
             {
                 if (seg.Out >= info.FrameCount) seg.Out = Math.Max(seg.In, info.FrameCount - 1);
             }
@@ -405,9 +419,14 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            if (_project.Settings.Fps != fps || !ReferenceEquals(_project.FindMedia(item.Id), item)) return;
+            if (!IsCurrent()) return;
             _mediaStatus[item.Id] = ("Can't load: " + FirstLine(ex.Message), true);
             RefreshBin();
+        }
+        finally
+        {
+            if (_measurementRequests.GetValueOrDefault(item) == request) _measurementRequests.Remove(item);
+            try { File.Delete(path); } catch { /* temp directory is cleaned on exit */ }
         }
     }
 
@@ -774,6 +793,8 @@ public partial class MainWindow
         }
         Preview.Badge = "Source: " + m.FileName + (segment != null ? "  (editing segment)" : "");
 
+        var fps = _project.Settings.Fps;
+        var loader = _project.Settings.SourceLoader;
         var g = ScriptGenerator.GenerateMediaPreview(_project, m, segment?.Fit, GeneratorOptions());
         string path = Path.Combine(_tempDir, "source.avs");
         File.WriteAllText(path, g.Text);
@@ -783,7 +804,8 @@ public partial class MainWindow
             clearPrevious: true, pictureNote: m.Kind == MediaKind.Audio ? "Audio-only preview" : null);
         UpdateMarks();
         string? err = await open;
-        if (loadId != _previewLoadId || _sourceMedia != m) return;
+        if (loadId != _previewLoadId || _sourceMedia != m ||
+            _project.Settings.Fps != fps || _project.Settings.SourceLoader != loader) return;
         if (err != null) SetStatus($"{m.FileName}: {FirstLine(err.Replace("Script error:", "").Trim())}");
         else if (Preview.Info is { } info && m.Kind == MediaKind.Video && !m.IsMeasured(_project.Settings.Fps))
         {
