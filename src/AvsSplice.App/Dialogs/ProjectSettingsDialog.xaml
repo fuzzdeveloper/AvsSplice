@@ -47,6 +47,7 @@
 
             <Label Grid.Row="2" Content="Source loader" />
             <ComboBox Grid.Row="2" Grid.Column="1" x:Name="SourceLoaderBox"
+                      ToolTipService.ShowOnDisabled="True"
                       ToolTip="Decoder used for video and audio files in both preview and export. Changing it remeasures video lengths; images and imported AviSynth scripts are unaffected.">
                 <ComboBoxItem Content="FFMS2" Tag="FFMS2" />
                 <ComboBoxItem Content="L-SMASH" Tag="LSMASHWorks" />

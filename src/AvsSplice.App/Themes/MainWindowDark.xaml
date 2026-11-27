@@ -8,6 +8,7 @@
     <SolidColorBrush x:Key="DarkHover" Color="#424248" />
     <SolidColorBrush x:Key="DarkSelection" Color="#35536F" />
     <SolidColorBrush x:Key="DarkBorder" Color="#55555B" />
+    <SolidColorBrush x:Key="DarkSplitterHover" Color="#555555" />
     <SolidColorBrush x:Key="DarkForeground" Color="#DDDDDD" />
     <SolidColorBrush x:Key="DarkMuted" Color="#AAAAAA" />
     <SolidColorBrush x:Key="DarkDisabled" Color="#888888" />
@@ -314,7 +315,7 @@
     </Style>
     <Style TargetType="GridSplitter">
         <Setter Property="Background" Value="{StaticResource DarkButton}" />
-        <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{StaticResource DarkAccent}" /></Trigger></Style.Triggers>
+        <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{StaticResource DarkSplitterHover}" /></Trigger></Style.Triggers>
     </Style>
 
     <Style TargetType="Menu">

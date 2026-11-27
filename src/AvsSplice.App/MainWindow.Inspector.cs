@@ -100,7 +100,7 @@ public partial class MainWindow
         var media = _project.FindMedia(seg.MediaId);
         int idx = Timeline.SelectedIndex;
         SegmentGroup.Header = $"Segment {idx + 1} of {_project.Timeline.Main.Count}";
-        SegMedia.Text = seg.IsEmpty ? "Empty clip" : media?.FileName ?? "(missing)";
+        SegMedia.Text = seg.IsEmpty ? "(empty)" : media?.FileName ?? "(missing)";
         // Empty clips have no external source, scaling, crop or audio controls.
         foreach (UIElement field in SegmentFields.Children)
         {
@@ -148,7 +148,7 @@ public partial class MainWindow
         OverlayGroup.Header = $"Overlay (lane {o.Lane + 1})";
         OverlayMedia.Text = o.Kind switch
         {
-            OverlayKind.Box => "(colour box)",
+            OverlayKind.Box => "(box)",
             OverlayKind.Blur => "(blur)",
             _ => media?.FileName ?? "(missing media)",
         };

@@ -209,7 +209,9 @@ AvsSplice.slnx
   unchanged. Covers menus/context menus, inputs, buttons/toggles, tabs, checkboxes,
   lists, group boxes, tooltips, scrollbars and horizontal preview sliders. Templates
   retain WPF control parts/behaviour and provide hover, focus, selection and disabled
-  states. The `GroupBox` template recreates the stock group title: the frame starts
+  states. All three `GridSplitter`s use `DarkButton` normally and the dedicated
+  neutral-grey `DarkSplitterHover` (`#555555`) on hover, not `DarkAccent`.
+  The `GroupBox` template recreates the stock group title: the frame starts
   7 px down and the header is a DarkBackground patch over its top line (the patch
   matches the window background; group boxes only appear in the main window). Centre
   tabs have rounded top corners; the active tab overlaps the
@@ -378,7 +380,9 @@ AvsSplice.slnx
   names/default parameters, uses BilinearResize as default, and preserves unknown
   names from existing projects as additional selectable entries. Source loader is
   between Frame rate and Colour format, with the display label L-SMASH (JSON enum
-  remains LSMASHWorks). In Simple mode, source loader/colour format/audio/Resizer/default
+  remains LSMASHWorks). The chooser is disabled when only one plugin is found and fixed
+  to that plugin (the saved project value changes only when settings are opened and
+  accepted); with neither found it stays disabled and keeps the saved value. In Simple mode, source loader/colour format/audio/Resizer/default
   content length rows collapse; OK preserves
   hidden settings (and rescales default duration from its original precision when
   FPS changes). `ModeChoiceDialog` explains the modes on first run. `OptionsDialog`
@@ -388,12 +392,13 @@ AvsSplice.slnx
   collapses tune/audio rows and uses no tune/native AAC, without probing optional
   encoders or replacing saved Advanced tune/audio preferences.
 
-## Tests (`tests/AvsSplice.Tests`, 208 tests, ~8 s + build)
+## Tests (`tests/AvsSplice.Tests`, 213 tests, ~8 s + build)
 
-- `SourceLoaderTests.cs`: 27 model/generator/discovery/STA-dialog and installed
+- `SourceLoaderTests.cs`: 32 model/generator/discovery/STA-dialog and installed
   L-SMASH runtime cases: default/persistence, measurement invalidation,
-  unchanged edits, loader position/label/hidden-value preservation, machine-dependent
-  new-project defaults, missing-requirements messages and installed AviSynth probe,
+  unchanged edits, loader position/label/hidden-value preservation, availability-based
+  enable/fix behaviour, machine-dependent new-project defaults, missing-requirements
+  messages and installed AviSynth probe,
   all file source roles, random seeks,
   MP4/MKV/WAV/M4A normalization, delayed-audio leading silence and sample equality,
   real host preview and FFmpeg/native-AAC export. Optional FRAPS media is absent here.

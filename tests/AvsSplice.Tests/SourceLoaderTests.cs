@@ -109,7 +109,8 @@ public class SourceLoaderTests(ITestOutputHelper output)
         Exception? error = null;
         var thread = new Thread(() => {
             try {
-                var dialog = new ProjectSettingsDialog(new() { SourceLoader = SourceLoader.LSMASHWorks }, false, simple);
+                var dialog = new ProjectSettingsDialog(new() { SourceLoader = SourceLoader.LSMASHWorks }, false, simple,
+                    ffms2Available: true, lsmashAvailable: true);
                 var box = (ComboBox)dialog.FindName("SourceLoaderBox");
                 Assert.Equal(simple ? Visibility.Collapsed : Visibility.Visible, box.Visibility);
                 Assert.Equal(Grid.GetRow((ComboBox)dialog.FindName("FpsBox")) + 1, Grid.GetRow(box));
@@ -138,6 +139,29 @@ public class SourceLoaderTests(ITestOutputHelper output)
     [InlineData(true, true, SourceLoader.FFMS2)]
     public void NewProjectLoaderDefaultUsesLsmashOnlyWhenFfms2IsAbsent(bool ffms2, bool lsmash, SourceLoader expected) =>
         Assert.Equal(expected, Tools.DefaultSourceLoader(ffms2, lsmash));
+
+    [Theory]
+    [InlineData(true, true, SourceLoader.FFMS2, true, SourceLoader.FFMS2)]
+    [InlineData(true, true, SourceLoader.LSMASHWorks, true, SourceLoader.LSMASHWorks)]
+    [InlineData(true, false, SourceLoader.LSMASHWorks, false, SourceLoader.FFMS2)]
+    [InlineData(false, true, SourceLoader.FFMS2, false, SourceLoader.LSMASHWorks)]
+    [InlineData(false, false, SourceLoader.FFMS2, false, SourceLoader.FFMS2)]
+    public void ProjectDialogFixesMissingLoaderToTheAvailablePlugin(
+        bool ffms2Available, bool lsmashAvailable, SourceLoader initial, bool enabled, SourceLoader expected)
+    {
+        Exception? error = null;
+        var thread = new Thread(() => {
+            try {
+                var dialog = new ProjectSettingsDialog(new() { SourceLoader = initial }, false,
+                    ffms2Available: ffms2Available, lsmashAvailable: lsmashAvailable);
+                var box = (ComboBox)dialog.FindName("SourceLoaderBox");
+                Assert.Equal(enabled, box.IsEnabled);
+                Assert.Equal(expected.ToString(), ((ComboBoxItem)box.SelectedItem).Tag);
+            } catch (Exception ex) { error = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join();
+        if (error != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+    }
 
     [Theory]
     [InlineData(true, true, true, true, false, null)]

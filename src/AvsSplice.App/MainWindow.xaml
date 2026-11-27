@@ -533,7 +533,7 @@
                                 <ContextMenu x:Name="AddMenu" Opened="OnAddMenuOpened">
                                     <MenuItem Header="_Empty clip" InputGestureText="E" Click="OnAddEmptyClip" />
                                     <MenuItem Header="_Text" InputGestureText="T" Click="OnAddText" />
-                                    <MenuItem x:Name="AddMenuBox" Header="_Box (colour plate)" InputGestureText="B" Click="OnAddBox" />
+                                    <MenuItem x:Name="AddMenuBox" Header="_Box" InputGestureText="B" Click="OnAddBox" />
                                     <MenuItem x:Name="AddMenuBlur" Header="B_lur box" InputGestureText="U" Click="OnAddBlur" />
                                     <Separator />
                                     <MenuItem x:Name="AddMenuOverlay" Header="_Overlay from selected media" Click="OnAddOverlay" />

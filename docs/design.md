@@ -5,7 +5,7 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 ## Progress (keep updated)
 
-Last updated: source-loader UI/defaults and startup requirements warning added (208 tests).
+Last updated: source-loader selection now only offers installed plugins (213 tests).
 M3c (speed, loop, crop, blur box + UI feedback round) done and tested by
 the user; preview overlay/text dragging added. The app was renamed
 **AvsSplice** (see the decisions log). Next: M4 (custom code), to be planned.
@@ -346,6 +346,9 @@ Done in M3c-b (UI): see below.
   the header sits centred on the frame's top line, which is interrupted by a
   window-background patch behind the text. Applies to every inspector group
   (Segment/Overlay/Text/Audio/Project/Media info).
+- All three pane dividers now hover in subdued neutral grey (`#555555`) rather than
+  the bright blue accent; their normal colour and resize behaviour are unchanged.
+  Visual hover review remains for the user; no drag automation.
 - Native main-window title bar requests Windows immersive dark mode. Dialogs,
   message boxes and file pickers remain system/default-styled. No theme toggle or
   Windows-theme-following logic; no changes to editing or script generation.
@@ -515,7 +518,10 @@ Done in M3c-b (UI): see below.
 - New/project settings offer **Source loader: FFMS2 / L-SMASH** directly below
   Frame rate in Advanced mode. Simple mode hides it and preserves its saved value.
   New projects (including startup and Simple mode) default to L-SMASH when FFMS2
-  cannot be found but L-SMASH can; otherwise FFMS2. Saved loader choices remain intact.
+  cannot be found but L-SMASH can; otherwise FFMS2. Saved loader choices remain intact
+  when opening a project, but opening Project settings fixes the choice to the one
+  installed plugin (disabled, with a tooltip explaining why). With both plugins absent
+  the box stays disabled and keeps the saved choice.
   The choice applies to main video, overlays/masks, original/replacement/track audio
   and Source preview; images and imported `.avs` sources keep their own loading.
 - L-SMASH uses `LWLibavVideoSource(fpsnum, fpsden)` for timestamp-based CFR conversion
@@ -535,7 +541,7 @@ Done in M3c-b (UI): see below.
   The optional FRAPS case returns early because its media is absent. The user verified
   loader switching works. Follow-up adds 12 default/requirements regression cases and
   updates dialog checks for the new row order, label and hidden-value preservation.
-  All 208 tests pass; solution build has 0 warnings/errors. User to review UI polish;
+  All 213 tests pass; solution build has 0 warnings/errors. User to review UI polish;
   no mouse-drag automation.
 - Startup now shows one short, non-fatal **Missing requirements** warning listing
   unavailable AviSynth+ x64, FFmpeg, FFprobe and/or a source plugin (FFMS2 or L-SMASH).

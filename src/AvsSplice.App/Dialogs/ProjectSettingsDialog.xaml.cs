@@ -12,7 +12,10 @@ public partial class ProjectSettingsDialog : Window
     public bool MatchFirstClipChecked => MatchFirstClip.IsChecked == true;
 
     /// <param name="isNew">Shows the "match first clip" option.</param>
-    public ProjectSettingsDialog(ProjectSettings initial, bool isNew, bool simpleMode = false)
+    /// <param name="ffms2Available">Overrides plugin discovery (tests); null uses the real lookup.</param>
+    /// <param name="lsmashAvailable">Overrides plugin discovery (tests); null uses the real lookup.</param>
+    public ProjectSettingsDialog(ProjectSettings initial, bool isNew, bool simpleMode = false,
+        bool? ffms2Available = null, bool? lsmashAvailable = null)
     {
         InitializeComponent();
         _simpleMode = simpleMode;
@@ -32,7 +35,7 @@ public partial class ProjectSettingsDialog : Window
         Select(AudioRateBox, initial.AudioRate.ToString(CultureInfo.InvariantCulture));
         Select(ChannelsBox, initial.AudioChannels.ToString(CultureInfo.InvariantCulture));
         Select(FitBox, initial.Fit.ToString());
-        Select(SourceLoaderBox, initial.SourceLoader.ToString());
+        ConfigureSourceLoader(initial.SourceLoader, ffms2Available ?? Tools.Ffms2 != null, lsmashAvailable ?? Tools.Lsmash != null);
         // Preserve resizers from hand-edited projects, including plugin-provided filters.
         if (!ResizerBox.Items.Cast<ComboBoxItem>().Any(item => (string?)item.Tag == initial.Resizer))
             ResizerBox.Items.Add(new ComboBoxItem { Content = initial.Resizer, Tag = initial.Resizer });
@@ -55,6 +58,37 @@ public partial class ProjectSettingsDialog : Window
     }
 
     private static string TagOf(ComboBox box) => (string)((ComboBoxItem)box.SelectedItem).Tag;
+
+    /// <summary>
+    /// A loader that cannot be found must not stay selectable. With one plugin present the
+    /// choice is fixed to it (a saved project keeps its loader until settings are opened);
+    /// with both present the saved choice is kept and both remain selectable.
+    /// </summary>
+    private void ConfigureSourceLoader(SourceLoader initial, bool ffms2Available, bool lsmashAvailable)
+    {
+        if (ffms2Available && lsmashAvailable)
+        {
+            Select(SourceLoaderBox, initial.ToString());
+            return;
+        }
+
+        SourceLoaderBox.IsEnabled = false;
+        if (ffms2Available)
+        {
+            Select(SourceLoaderBox, SourceLoader.FFMS2.ToString());
+            SourceLoaderBox.ToolTip = "FFMS2 is the only source plugin found on this machine, so the loader is fixed to it.";
+        }
+        else if (lsmashAvailable)
+        {
+            Select(SourceLoaderBox, SourceLoader.LSMASHWorks.ToString());
+            SourceLoaderBox.ToolTip = "L-SMASH is the only source plugin found on this machine, so the loader is fixed to it.";
+        }
+        else
+        {
+            Select(SourceLoaderBox, initial.ToString());
+            SourceLoaderBox.ToolTip = "No FFMS2 or L-SMASH source plugin was found. Install one or set its path in File → Options.";
+        }
+    }
 
     private void OnMatchChanged(object sender, RoutedEventArgs e) =>
         FormatGrid.Opacity = MatchFirstClip.IsChecked == true ? 0.6 : 1;
