@@ -200,7 +200,8 @@ AvsSplice.slnx
   To regenerate the checked-in ICOs from their SVGs, install `resvg-py==0.5.0` and
   run `python src/AvsSplice.App/Assets/Icons/build_icons.py`. No Python dependency
   is required to build or run the app.
-- `AppSettings` (JSON in %APPDATA%): tool paths, last export settings, optional
+- `AppSettings` (JSON in %APPDATA%): tool paths, last export settings, last Advanced
+  source-loader choice (seeds new projects while its plugin is available), optional
   `bool? SimpleMode` (null/missing triggers the first-run mode choice), misc. `Tools`
   resolves ffprobe/ffmpeg/qaac (setting → app dir → PATH; qaac64/qaac) and file-source plugins, which are
   additionally searched in AviSynth+'s plugin folders, after the app dir but **before** PATH:
@@ -248,7 +249,9 @@ AvsSplice.slnx
     uses a small blank clip timed from the decoded audio sample count, with normal transport
     and no video in/out controls. Script shows generated code.
   - `MainWindow.Project.cs`: New/Open/Save (also writes `<name>.avs` next to the
-    `.avsproj`), import, media bin, source viewer (in/out marks, add / update segment),
+    `.avsproj`), import, media bin (mutable `MediaRow`s with property-change updates;
+    rows are only rebuilt when the media ids/order change, so edits no longer destroy the
+    item under the mouse), source viewer (in/out marks, add / update segment),
     split/delete, undo/redo. Import uses ffprobe for regular media and `MediaMeasurer`
     for exact normalized counts. `.avs` files (drop or Ctrl+I) get their metadata from
     `MediaMeasurer` instead of ffprobe and must return video. When the FPS matches, the
@@ -267,7 +270,10 @@ AvsSplice.slnx
     editable audio Length uses `Edits.SetAudioLength` without changing Start/In. Static
     overlay source heading, labels and fields are collapsed individually; Auto rows remove
     their space. Calculated fields are read-only, shaded, skipped by Tab and always
-    refreshed by `SetBox`, even when focused. In `MainWindow.xaml`, the shared
+    refreshed by `SetBox`, even when focused. Invalid/unchanged values being left by
+    focus loss refresh in place without `Keyboard.ClearFocus`, so the first click into
+    the next inspector field is not swallowed; Enter/Escape still force-refresh and
+    clear focus. In `MainWindow.xaml`, the shared
     `InspectorLabel` style adds a left margin when `Grid.Column=2`; overlay Opacity
     spans columns 1–3. The overlay-kind description and all item-inspector action buttons
     (Delete / Edit in source viewer) are removed. Project → Settings… is the only remaining
@@ -353,7 +359,10 @@ AvsSplice.slnx
   (a polynomial hash of `m1`/`m2`/… gave adjacent hues, so all videos looked one blue);
   images are lighter/less saturated, empty colour clips use a neutral grey bar. Selection
   `TimelineSel(Kind, Index)`; `HitItem` → item +
-  edge; drags: scrub, main-track right-edge trim (sped segments: source frames = timeline frames × speed;
+  edge. Mouse-down hit-tests before focusing, so committing a focused inspector edit
+  cannot move the timeline under the click; a second click only opens an item when it is
+  the one the first click selected (debounced/different-item double-clicks select it
+  normally). Drags: scrub, main-track right-edge trim (sped segments: source frames = timeline frames × speed;
   looped segments: right edge changes `Loops` in whole plays), segment reorder (insert marker), overlay/text/audio
   move (frame + lane). Drop from media bin (`"AvsSplice.MediaId"`): main track →
   `MediaDropped(id, index)`, overlay lane → `OverlayDropped(id, lane, frame)`, audio lane
@@ -406,8 +415,12 @@ AvsSplice.slnx
   between Frame rate and Colour format, with the display label L-SMASH (JSON enum
   remains LSMASHWorks). The chooser is disabled when only one plugin is found and fixed
   to that plugin (the saved project value changes only when settings are opened and
-  accepted); with neither found it stays disabled and keeps the saved value. In Simple mode, source loader/colour format/audio/Resizer/default
-  content length rows collapse; OK preserves
+  accepted); with neither found it stays disabled and keeps the saved value. Accepting
+  Advanced New/Project settings also saves that loader as `AppSettings.SourceLoader`;
+  `Tools.DefaultProjectSettings` uses it for new projects while its plugin is found,
+  falling back to the machine default otherwise. Simple mode hides the row, preserves
+  the project value and does not overwrite the app choice. In Simple mode, source
+  loader/colour format/audio/Resizer/default content length rows collapse; OK preserves
   hidden settings (and rescales default duration from its original precision when
   FPS changes). `ModeChoiceDialog` explains the modes on first run. `OptionsDialog`
   (tool paths with auto-detected hints), `ExportDialog` (output, CRF slider, separate
@@ -416,10 +429,11 @@ AvsSplice.slnx
   collapses tune/audio rows and uses no tune/native AAC, without probing optional
   encoders or replacing saved Advanced tune/audio preferences.
 
-## Tests (`tests/AvsSplice.Tests`, 213 tests, ~8 s + build)
+## Tests (`tests/AvsSplice.Tests`, 224 tests, ~7 s + build)
 
-- `SourceLoaderTests.cs`: 32 model/generator/discovery/STA-dialog and installed
-  L-SMASH runtime cases: default/persistence, measurement invalidation,
+- `SourceLoaderTests.cs`: 38 model/generator/discovery/STA-dialog and installed
+  L-SMASH runtime cases: default/persistence, app-level last-choice fallback,
+  measurement invalidation,
   unchanged edits, loader position/label/hidden-value preservation, availability-based
   enable/fix behaviour, machine-dependent new-project defaults, missing-requirements
   messages and installed AviSynth probe,

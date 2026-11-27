@@ -5,10 +5,17 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 ## Progress (keep updated)
 
-Last updated: video-lane bar colours are now actually distinct per media item (user
+Last updated: moving between inspector text fields (e.g. Fade in / Fade out / Fade
+colour) no longer sometimes needs a second click; an unchanged/invalid field losing
+focus was force-refreshing and clearing the focus of the field just clicked. Timeline
+clicks now hit-test before committing a focused inspector edit, only open on a
+double-click of the already-selected item, and media-bin rows update in place instead of
+being rebuilt on every edit. The source loader chosen in Advanced project settings is now
+an app setting and seeds new projects (including in Simple mode) while its plugin is
+still available. Video-lane bar colours are now actually distinct per media item (user
 report). While a new project's "match first clip" format is still undecided, the add
 commands (blank clip, text, box/blur, overlays, audio, timeline inserts) are disabled and
-guarded; imports (including images/audio into the bin) stay allowed. 218 tests pass.
+guarded; imports (including images/audio into the bin) stay allowed. 224 tests pass.
 Per-user Inno Setup installer and `installer-extras` packaging added earlier (213 tests).
 M3c (speed, loop, crop, blur box + UI feedback round) done and tested by
 the user; preview overlay/text dragging added. The app was renamed
@@ -521,11 +528,14 @@ Done in M3c-b (UI): see below.
 
 - New/project settings offer **Source loader: FFMS2 / L-SMASH** directly below
   Frame rate in Advanced mode. Simple mode hides it and preserves its saved value.
-  New projects (including startup and Simple mode) default to L-SMASH when FFMS2
-  cannot be found but L-SMASH can; otherwise FFMS2. Saved loader choices remain intact
-  when opening a project, but opening Project settings fixes the choice to the one
-  installed plugin (disabled, with a tooltip explaining why). With both plugins absent
-  the box stays disabled and keeps the saved choice.
+  The loader chosen or confirmed in Advanced New/Project settings is also saved as an
+  app setting in `%APPDATA%\AvsSplice\settings.json`. New projects (including startup
+  and Simple mode) use that last choice while its plugin is still found; otherwise they
+  fall back to L-SMASH when FFMS2 cannot be found but L-SMASH can, and FFMS2 otherwise.
+  Simple mode never overwrites the saved app choice. Saved per-project loader choices
+  remain intact when opening a project, but opening Project settings fixes the choice to
+  the one installed plugin (disabled, with a tooltip explaining why). With both plugins
+  absent the box stays disabled and keeps the saved choice.
   The choice applies to main video, overlays/masks, original/replacement/track audio
   and Source preview; images and imported `.avs` sources keep their own loading.
 - L-SMASH uses `LWLibavVideoSource(fpsnum, fpsden)` for timestamp-based CFR conversion
@@ -543,10 +553,10 @@ Done in M3c-b (UI): see below.
   modes, discovery, all source roles, real normalized MP4/MKV/WAV/M4A decoding,
   random seeks, delayed-audio silence/sample alignment and preview-host/FFmpeg export.
   The optional FRAPS case returns early because its media is absent. The user verified
-  loader switching works. Follow-up adds 12 default/requirements regression cases and
-  updates dialog checks for the new row order, label and hidden-value preservation.
-  All 213 tests pass; solution build has 0 warnings/errors. User to review UI polish;
-  no mouse-drag automation.
+  loader switching works. Follow-up adds 12 default/requirements regression cases, 6
+  app-level last-choice cases and updates dialog checks for the new row order, label and
+  hidden-value preservation. All 224 tests pass; solution build has 0 warnings/errors.
+  User to review UI polish; no mouse-drag automation.
 - Startup now shows one short, non-fatal **Missing requirements** warning listing
   unavailable AviSynth+ x64, FFmpeg, FFprobe and/or a source plugin (FFMS2 or L-SMASH).
   AviSynth is checked by creating the same interface-11 environment as preview;
@@ -774,7 +784,9 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
   converted to project fps.
 - New-project dialog asks for format; defaults 30 fps, YV12, 48 kHz stereo.
 - Loader: project-wide FFMS2 (backward/default) or L-SMASH Works; per-media overrides
-  deferred. Sources may lack audio. L-SMASH uses the LWLibav source pair for general
+  deferred. The last Advanced-settings loader choice is an app setting and seeds new
+  projects while its plugin is available; Simple mode preserves it. Sources may lack
+  audio. L-SMASH uses the LWLibav source pair for general
   container support; video audio uses `av_sync=true`. Plugin paths are app options.
   `ffms2.dll` / `LSMASHSource.dll` are looked for in the setting, then the app dir, then AviSynth+'s autoload folders (from the
   `HKLM\SOFTWARE\Avisynth` registry values `plugindir2_5`/`plugindir+` and the install-dir

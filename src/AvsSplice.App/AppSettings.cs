@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using AvsSplice.Core.Model;
 
 namespace AvsSplice.App;
 
@@ -11,6 +12,9 @@ internal sealed class AppSettings
     public double Volume { get; set; } = 1.0;
     /// <summary>Null until the first-run mode choice; not a project setting.</summary>
     public bool? SimpleMode { get; set; }
+
+    /// <summary>Last loader chosen in Advanced project settings; new projects use it while it is available.</summary>
+    public SourceLoader? SourceLoader { get; set; }
 
     /// <summary>Explicit tool paths; empty = auto-detect (see <see cref="Tools"/>).</summary>
     public string FfprobePath { get; set; } = "";

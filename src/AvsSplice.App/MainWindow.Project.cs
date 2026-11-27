@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -13,8 +14,29 @@ using AvsSplice.Core.Model;
 
 namespace AvsSplice.App;
 
-/// <summary>Row in the media bin.</summary>
-public sealed record MediaRow(string Id, string Title, string Details, string Status, Brush StatusBrush, string Path);
+/// <summary>Row in the media bin. Mutable so refreshes update it in place instead of
+/// replacing the ListBox item under the mouse/selection.</summary>
+public sealed class MediaRow(string id) : INotifyPropertyChanged
+{
+    private string _title = "", _details = "", _status = "", _path = "";
+    private Brush _statusBrush = Brushes.Transparent;
+
+    public string Id { get; } = id;
+    public string Title { get => _title; set => Set(ref _title, value); }
+    public string Details { get => _details; set => Set(ref _details, value); }
+    public string Status { get => _status; set => Set(ref _status, value); }
+    public Brush StatusBrush { get => _statusBrush; set => Set(ref _statusBrush, value); }
+    public string Path { get => _path; set => Set(ref _path, value); }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return;
+        field = value;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+}
 
 public partial class MainWindow
 {
@@ -180,6 +202,7 @@ public partial class MainWindow
         if (!ConfirmDiscard()) return;
         var dlg = new Dialogs.ProjectSettingsDialog(Tools.DefaultProjectSettings(), isNew: true, simpleMode: SimpleMode) { Owner = this };
         if (dlg.ShowDialog() != true) return;
+        if (!SimpleMode) RememberSourceLoader(dlg.Result.SourceLoader);
         SetProject(new Project { Settings = dlg.Result }, null);
         SetMatchFirstClip(dlg.MatchFirstClipChecked);
         SetStatus(_matchFirstClip ? "New project – its format will match the first video you add." : "New project.");
@@ -291,6 +314,7 @@ public partial class MainWindow
         // Also establish the target after modal activation, before any frame values change.
         FocusManager.SetFocusedElement(this, Timeline);
         Keyboard.Focus(Timeline);
+        if (!SimpleMode) RememberSourceLoader(dlg.Result.SourceLoader);
         bool fpsChanged = dlg.Result.Fps != _project.Settings.Fps;
         bool loaderChanged = dlg.Result.SourceLoader != _project.Settings.SourceLoader;
         Checkpoint("Change project settings");
@@ -300,6 +324,17 @@ public partial class MainWindow
         if (_mode == PreviewMode.Source && _sourceMedia != null)
             ShowSource(_sourceMedia, _sourceSegment, keepFrame: Preview.CurrentFrame);
         if (fpsChanged || loaderChanged) MeasureUnmeasured(preserveRanges: loaderChanged);
+    }
+
+    /// <summary>
+    /// Remember the loader shown/accepted in Advanced project settings as the default for new
+    /// projects (Simple mode hides it and never overwrites the saved choice).
+    /// </summary>
+    private void RememberSourceLoader(SourceLoader loader)
+    {
+        if (_settings.SourceLoader == loader) return;
+        _settings.SourceLoader = loader;
+        _settings.Save();
     }
 
     // ---- Importing media ----------------------------------------------------------------------
@@ -484,22 +519,45 @@ public partial class MainWindow
 
     private void RebuildMediaRows()
     {
-        string? selected = (MediaList.SelectedItem as MediaRow)?.Id;
-        _mediaRows.Clear();
-        foreach (var m in _project.Media)
+        // Replacing rows on every edit made WPF destroy the item under the mouse and cleared
+        // its selection for a moment. Keep the same row objects while the ids are unchanged.
+        bool sameIds = _mediaRows.Count == _project.Media.Count;
+        for (int i = 0; sameIds && i < _mediaRows.Count; i++)
+            sameIds = _mediaRows[i].Id == _project.Media[i].Id;
+
+        if (!sameIds)
         {
-            string details = m.Info?.ToString() ?? "";
-            if (m.IsScript) details = $"AviSynth script, {details}";
-            if (m.Kind == MediaKind.Image) details = $"image, {m.Info?.Width}×{m.Info?.Height}" + (m.Info?.HasAlpha == true ? ", alpha" : "");
-            if (m.FramesAt(_project.Settings.Fps) is int n) details += $"\n{(m.IsMeasured(_project.Settings.Fps) ? "" : "~")}{n} frames";
-            var (status, error) = _mediaStatus.TryGetValue(m.Id, out var st) ? st : ("", false);
-            int uses = Uses(m);
-            if (status == "" && uses > 0) status = $"used {uses}×";
-            if (m.AudioReplacementId != null && _project.FindMedia(m.AudioReplacementId) is { } rep)
-                status = (status.Length > 0 ? status + ", " : "") + $"audio from {rep.FileName}";
-            _mediaRows.Add(new MediaRow(m.Id, m.FileName, details, status, (Brush)FindResource(error ? "DarkError" : "DarkAccent"), m.Path));
+            string? selected = (MediaList.SelectedItem as MediaRow)?.Id;
+            _mediaRows.Clear();
+            foreach (var m in _project.Media)
+            {
+                var row = new MediaRow(m.Id);
+                UpdateMediaRow(row, m);
+                _mediaRows.Add(row);
+            }
+            if (selected != null) SelectMedia(selected);
+            return;
         }
-        if (selected != null) SelectMedia(selected);
+
+        for (int i = 0; i < _project.Media.Count; i++) UpdateMediaRow(_mediaRows[i], _project.Media[i]);
+    }
+
+    private void UpdateMediaRow(MediaRow row, MediaItem m)
+    {
+        string details = m.Info?.ToString() ?? "";
+        if (m.IsScript) details = $"AviSynth script, {details}";
+        if (m.Kind == MediaKind.Image) details = $"image, {m.Info?.Width}×{m.Info?.Height}" + (m.Info?.HasAlpha == true ? ", alpha" : "");
+        if (m.FramesAt(_project.Settings.Fps) is int n) details += $"\n{(m.IsMeasured(_project.Settings.Fps) ? "" : "~")}{n} frames";
+        var (status, error) = _mediaStatus.TryGetValue(m.Id, out var st) ? st : ("", false);
+        int uses = Uses(m);
+        if (status == "" && uses > 0) status = $"used {uses}×";
+        if (m.AudioReplacementId != null && _project.FindMedia(m.AudioReplacementId) is { } rep)
+            status = (status.Length > 0 ? status + ", " : "") + $"audio from {rep.FileName}";
+        row.Title = m.FileName;
+        row.Details = details;
+        row.Status = status;
+        row.StatusBrush = (Brush)FindResource(error ? "DarkError" : "DarkAccent");
+        row.Path = m.Path;
     }
 
     /// <summary>Segments, audio clips and audio replacements using a media item.</summary>

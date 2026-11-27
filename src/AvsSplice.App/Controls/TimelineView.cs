@@ -763,21 +763,31 @@ public sealed class TimelineView : FrameworkElement
     protected override void OnMouseDown(MouseButtonEventArgs e)
     {
         base.OnMouseDown(e);
-        Focus();
-        if (e.ChangedButton != MouseButton.Left || _project == null) return;
-        var p = e.GetPosition(this);
-
-        if (e.ClickCount == 2)
+        if (e.ChangedButton != MouseButton.Left || _project == null)
         {
-            var (item, _) = HitItem(p);
-            if (item.Kind != TimelineItemKind.None) ItemDoubleClicked?.Invoke(item);
+            Focus();
+            return;
+        }
+
+        // Hit-test before focus moves from an inspector field: committing that edit may
+        // refresh/fit the timeline, but the click must still target what the user saw.
+        var p = e.GetPosition(this);
+        var (hit, edge) = p.Y < TrackTop ? (TimelineSel.None, 0) : HitItem(p);
+        var selectedBefore = _sel;
+        Focus();
+
+        // A fast second click may land on a different item (or a debounced click may be
+        // reported as a double-click). Only treat it as opening the item that was already
+        // selected by the first click; otherwise select the new item normally.
+        if (e.ClickCount == 2 && hit.Kind != TimelineItemKind.None && hit == selectedBefore)
+        {
+            ItemDoubleClicked?.Invoke(hit);
             e.Handled = true;
             return;
         }
 
         _downPos = p;
         _editStarted = false;
-        var (hit, edge) = p.Y < TrackTop ? (TimelineSel.None, 0) : HitItem(p);
         if (hit.Kind == TimelineItemKind.None)
         {
             _drag = DragKind.Scrub;

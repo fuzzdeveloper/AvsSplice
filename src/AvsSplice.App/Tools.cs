@@ -16,14 +16,24 @@ internal static class Tools
     public static string? Ffmpeg => Resolve(Settings.FfmpegPath, "ffmpeg.exe");
     public static string? Qaac => Resolve(Settings.QaacPath, "qaac64.exe") ?? Resolve("", "qaac.exe");
 
-    /// <summary>Only new projects use machine-dependent defaults; saved projects keep their decoder.</summary>
+    /// <summary>Only new projects use defaults; saved projects keep their decoder.</summary>
     public static ProjectSettings DefaultProjectSettings() => new()
     {
-        SourceLoader = DefaultSourceLoader(Ffms2 != null, Lsmash != null),
+        SourceLoader = DefaultSourceLoader(Ffms2 != null, Lsmash != null, Settings.SourceLoader),
     };
 
-    internal static SourceLoader DefaultSourceLoader(bool ffms2Found, bool lsmashFound) =>
-        !ffms2Found && lsmashFound ? SourceLoader.LSMASHWorks : SourceLoader.FFMS2;
+    /// <summary>
+    /// The last explicit loader choice is used for new projects while that plugin is still
+    /// available; otherwise fall back to the machine default (FFMS2 unless it is absent and
+    /// L-SMASH is present).
+    /// </summary>
+    internal static SourceLoader DefaultSourceLoader(bool ffms2Found, bool lsmashFound, SourceLoader? preferred = null) =>
+        preferred switch
+        {
+            SourceLoader.FFMS2 when ffms2Found => SourceLoader.FFMS2,
+            SourceLoader.LSMASHWorks when lsmashFound => SourceLoader.LSMASHWorks,
+            _ => !ffms2Found && lsmashFound ? SourceLoader.LSMASHWorks : SourceLoader.FFMS2,
+        };
 
     private static readonly string[] PluginNames = ["ffms2.dll", @"ffms\x64\ffms2.dll", @"ffms2\x64\ffms2.dll"];
 

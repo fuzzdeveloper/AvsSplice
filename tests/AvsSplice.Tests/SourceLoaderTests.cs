@@ -40,8 +40,11 @@ public class SourceLoaderTests(ITestOutputHelper output)
         Assert.Equal(SourceLoader.LSMASHWorks, copy.Settings.SourceLoader);
         Assert.Equal(SourceLoader.FFMS2, ProjectFile.Deserialize("{\"settings\":{}}").Settings.SourceLoader);
         Assert.Equal(SourceLoader.LSMASHWorks, Edits.MatchMedia(p.Settings, new()).SourceLoader);
-        var app = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(new AppSettings { LsmashPath = Plugin }))!;
+        var app = JsonSerializer.Deserialize<AppSettings>(
+            JsonSerializer.Serialize(new AppSettings { LsmashPath = Plugin, SourceLoader = SourceLoader.LSMASHWorks }))!;
         Assert.Equal(Plugin, app.LsmashPath);
+        Assert.Equal(SourceLoader.LSMASHWorks, app.SourceLoader);
+        Assert.Null(JsonSerializer.Deserialize<AppSettings>("{\"Volume\":0.5}")!.SourceLoader);
     }
 
     [Fact]
@@ -141,6 +144,17 @@ public class SourceLoaderTests(ITestOutputHelper output)
         Assert.Equal(expected, Tools.DefaultSourceLoader(ffms2, lsmash));
 
     [Theory]
+    [InlineData(true, true, null, SourceLoader.FFMS2)]
+    [InlineData(true, true, SourceLoader.FFMS2, SourceLoader.FFMS2)]
+    [InlineData(true, true, SourceLoader.LSMASHWorks, SourceLoader.LSMASHWorks)]
+    [InlineData(false, true, SourceLoader.FFMS2, SourceLoader.LSMASHWorks)]
+    [InlineData(true, false, SourceLoader.LSMASHWorks, SourceLoader.FFMS2)]
+    [InlineData(false, false, SourceLoader.LSMASHWorks, SourceLoader.FFMS2)]
+    public void NewProjectUsesLastLoaderOnlyWhileItIsAvailable(
+        bool ffms2, bool lsmash, SourceLoader? preferred, SourceLoader expected) =>
+        Assert.Equal(expected, Tools.DefaultSourceLoader(ffms2, lsmash, preferred));
+
+    [Theory]
     [InlineData(true, true, SourceLoader.FFMS2, true, SourceLoader.FFMS2)]
     [InlineData(true, true, SourceLoader.LSMASHWorks, true, SourceLoader.LSMASHWorks)]
     [InlineData(true, false, SourceLoader.LSMASHWorks, false, SourceLoader.FFMS2)]
@@ -205,6 +219,10 @@ public class SourceLoaderTests(ITestOutputHelper output)
             Assert.Equal(dll, Tools.Lsmash);
             Assert.Equal(Tools.DefaultSourceLoader(Tools.Ffms2 != null, true), Tools.DefaultProjectSettings().SourceLoader);
             File.WriteAllText(Path.Combine(root, "ffms2.dll"), "test");
+            Assert.Equal(SourceLoader.FFMS2, Tools.DefaultProjectSettings().SourceLoader);
+            Tools.Settings.SourceLoader = SourceLoader.LSMASHWorks;
+            Assert.Equal(SourceLoader.LSMASHWorks, Tools.DefaultProjectSettings().SourceLoader);
+            Tools.Settings.SourceLoader = SourceLoader.FFMS2;
             Assert.Equal(SourceLoader.FFMS2, Tools.DefaultProjectSettings().SourceLoader);
             string explicitDll = Path.Combine(root, "custom.dll"); File.WriteAllText(explicitDll, "test");
             Tools.Settings.LsmashPath = explicitDll;

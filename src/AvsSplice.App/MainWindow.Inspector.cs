@@ -385,7 +385,7 @@ public partial class MainWindow
                 if (trial.Length < 1)
                 {
                     SetStatus($"Speed {Num(v)} is too fast for a {seg.SourceLength}-frame segment (no frames left).");
-                    RefreshInspectorForce();
+                    RefreshInspectorAfterCommit(box);
                     break;
                 }
                 Apply("Change speed", () => seg.Speed = trial.Speed);
@@ -405,7 +405,7 @@ public partial class MainWindow
                     nameof(SegCropRight) => c with { Right = v },
                     _ => c with { Bottom = v },
                 };
-                if (nc == c) { RefreshInspectorForce(); break; }
+                if (nc == c) { RefreshInspectorAfterCommit(box); break; }
                 Apply("Change crop", () => seg.Crop = nc.IsEmpty ? null : nc);
                 break;
             }
@@ -535,13 +535,35 @@ public partial class MainWindow
                 Apply("Change fade colour", () => tl.FadeColor = c);
                 break;
             default:
-                // Invalid or unchanged: show the current value again.
-                if (!box.IsKeyboardFocused || Keyboard.IsKeyDown(Key.Enter)) { box.Text = ""; RefreshInspectorForce(); }
+                // Invalid or unchanged: show the current value again. Enter can clear focus,
+                // but leaving the box must not: the old force-refresh cleared the focus of
+                // the field just clicked, so switching between inspector boxes sometimes
+                // swallowed the first click.
+                if (Keyboard.IsKeyDown(Key.Enter))
+                {
+                    box.Text = "";
+                    RefreshInspectorForce();
+                }
+                else if (!box.IsKeyboardFocused)
+                {
+                    RefreshInspector();
+                }
                 break;
         }
     }
 
     private static string NormalizeNewlines(string s) => s.Replace("\r\n", "\n").Replace('\r', '\n');
+
+    /// <summary>
+    /// Re-displays model values after a rejected/unchanged commit. Only a still-focused field
+    /// (Enter) may lose focus: clearing it during a focus-loss commit steals the click from
+    /// the control the user just moved to.
+    /// </summary>
+    private void RefreshInspectorAfterCommit(TextBox box)
+    {
+        if (box.IsKeyboardFocused) RefreshInspectorForce();
+        else RefreshInspector();
+    }
 
     private void RefreshInspectorForce()
     {
