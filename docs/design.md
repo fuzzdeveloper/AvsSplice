@@ -21,7 +21,57 @@ current one. Deleting media (or a video clip inside a group) no longer drops emp
 groups: their parent clip and In/Out are kept, the group can still be opened, and the
 generator reports it as an error (no preview) until a replacement video is added.
 254 tests pass (21 group tests). Manual UI testing is the next step; `group-tests.md` lists
-the checks, `groups-plan.md` has the full design and progress note, and
+the checks and now marks which cases the automated suite already covers (`✅ auto`,
+still-manual remainder filled in after the check box, `◐ partial` for cases only half
+covered, plus a short list of automation gaps worth closing). An MCP server
+(`winapp-mcp`, global pi config, reached through codemode so it costs no prompt space)
+now lets an AI session drive the real app: UIA tree with AutomationIds, reading and
+setting inspector values, labelled clicks, keystrokes and `PrintWindow` screenshots; a
+small `SendInput` helper in the shell adds timeline drags (asked for per run — the user
+moves the chat window to the second screen first). See `docs/ui-testing.md` for the loop,
+coordinates, the blind spots (the custom-drawn timeline has no automation elements) and
+the follow-ups that would fix them. `Windows-MCP` was trialled and dropped: 20 tools
+declared into the prompt, and its coordinate input was blocked by a stuck control lease.
+The first manual pass (2026-11) verified 12 of the grouping checks end to end — group
+creation with overlays/text (counts, colour, duration, transition kept, nothing lost), the
+group inspector fields, Open/Close with breadcrumb and badge, playhead restore, split
+refusal, the Ungroup loops refusal and confirm box, delete-asks-first plus undo, and
+right-edge drag/inspector Out clamping with one undo step per drag. Real drags are driven
+by a small `SendInput` helper because UIA cannot drag painted timeline items. Two bugs
+found and logged in `group-tests.md`: window shortcuts (Esc, F1, Ctrl+Z…) stop working
+while keyboard focus is null after a frame-box or inspector commit, and the status bar
+keeps a stale message after deleting a clip or undoing.
+
+Both focus paths are fixed: frame-box/inspector commits now hand focus to the timeline
+(`FocusTimeline`, also used by `Preview.FocusReleaseRequested`) instead of calling
+`Keyboard.ClearFocus()`, the window's text-field guard covers editable combo boxes, and the
+timeline no longer draws a dotted focus rectangle (`FocusVisualStyle = null`). For
+automation the timeline now has a real UI Automation peer whose Name is a one-line summary
+and whose HelpText dumps the context, selection, view and every item with its frames
+(`TimelineAutomationPeer`); media rows report their file name and breadcrumb crumbs carry
+`Crumb<n>` ids and `Breadcrumb: <level>` names. The drag helper lives in `tests/ui/drag.ps1`
+(repo, screen pixels) instead of `%TEMP%`. Verified in a second manual pass: the item peers
+select clips by name, the lasso selects 9 mixed items, a three-level nest (Project ▸ Group 1 ▸
+Group 2 ▸ Group 3) keeps 652 frames and the right content at every level, breadcrumbs close the
+whole chain, a playhead parked outside the clip clamps to local 0 and restores exactly, and
+File ▸ Save project as… while three levels deep writes the whole project (all groups in the JSON,
+`group3` defined first in the `.avs`). A third pass (2026-11, ~20 more cases, all ticked in `group-tests.md`) exercised the refusal
+paths (non-contiguous / no video / item outside the run, all modal), cancelling a trim warning,
+single-clip groups with duplicate names, adding text/box/blur/empty inside a group, split/delete
+inside a group, the source viewer's “Update segment” editing the group's clip (checked in the
+saved JSON), playback/seek/F2 keeping the group context, empty groups and adding a replacement
+video, undo steps staying separate across timelines, media deletion removing only its uses, the
+key bindings and the F1 help text, per-timeline zoom restore, and the first-error messages. Five
+more small bugs were logged (status bar after a successful split, ungroup refusal wording,
+overlay ids in messages, media-delete confirm wording, help text about double-clicking a group
+clip). The user's own pass covered Ctrl+click selection,
+double-click to open, undo/redo of group creation and ungroup, nested undo/redo jumping to the
+right timeline, the empty-clip fallback colour, reordering inside a group, Simple mode and an
+export of a grouped project; all of that is ticked in `group-tests.md`. Bugs still open there:
+stale status after delete (2), the timeline-length label mixing the group name with the
+project's frame count after a save (4), and one unconfirmed observation about the inspector at
+three levels deep (2b). `groups-plan.md` has the full design and
+progress note, and
 `docs/IMPLEMENTATION.md` documents the implementation. Fix any bugs the manual pass finds.
 Before that: overlays, text and audio clips can no longer be dragged past the end of the
 video (moves and right-edge trims clamp to the main track's last frame; the inspector is
@@ -806,6 +856,11 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
 
 ## Decisions log
 
+- **A group clip's label is the group's name.** There is no separate definition name: a group
+  is never shared (copy/paste will duplicate it), so `Group.Name` is redundant next to the
+  clip's `Label`. Dropping it merges the two inspector panels a group clip used to show and
+  gives it the same `Segment N of M` title as every other video-lane item. Script generation is
+  unaffected (`.avs` group functions are named from the group id).
 - Licence: own code; AvsPmod/VirtualDub2 reference only.
 - Units: frames at project fps, UI also shows timecode. Mixed-fps sources are
   converted to project fps.

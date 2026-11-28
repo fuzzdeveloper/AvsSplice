@@ -136,6 +136,9 @@ public partial class MainWindow
                 FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal,
                 ToolTip = current ? null : "Go back to this timeline",
             };
+            // Crumbs are built in code, so give automation a stable id and a level-aware name.
+            System.Windows.Automation.AutomationProperties.SetAutomationId(b, $"Crumb{keep}");
+            System.Windows.Automation.AutomationProperties.SetName(b, $"Breadcrumb: {text}");
             b.Click += (_, _) => CloseToLevel(keep);
             return b;
         }

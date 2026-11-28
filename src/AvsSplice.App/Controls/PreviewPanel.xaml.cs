@@ -56,6 +56,11 @@ public partial class PreviewPanel : UserControl
     public event Action<double>? VolumeChanged;
     /// <summary>Raised when a selection drag ends (new model X/Y in project pixels).</summary>
     public event Action<double, double>? DragCompleted;
+    /// <summary>
+    /// The transport finished with the keyboard (Enter/Escape in the frame box) and the host
+    /// should take focus back, so window shortcuts keep working.
+    /// </summary>
+    public event Action? FocusReleaseRequested;
 
     public ScriptInfo? Info => _info;
     public int CurrentFrame => _currentFrame;
@@ -603,12 +608,12 @@ public partial class PreviewPanel : UserControl
         if (e.Key == Key.Enter)
         {
             if (int.TryParse(FrameBox.Text.Trim(), out int n)) Seek(n);
-            Keyboard.ClearFocus();
+            FocusReleaseRequested?.Invoke();
             e.Handled = true;
         }
         else if (e.Key == Key.Escape)
         {
-            Keyboard.ClearFocus();
+            FocusReleaseRequested?.Invoke();
             UpdateTransport();
             e.Handled = true;
         }

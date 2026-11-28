@@ -621,7 +621,9 @@ public partial class MainWindow
 
     private void RefreshInspectorForce()
     {
-        Keyboard.ClearFocus();
+        // Focus the timeline rather than clearing focus: with no focused element the window's
+        // PreviewKeyDown never fires, so every shortcut died after an Enter commit.
+        FocusTimeline();
         RefreshInspector();
     }
 

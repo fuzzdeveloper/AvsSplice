@@ -1,5 +1,8 @@
 using System.Globalization;
+using System.Text;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Input;
 using System.Windows.Media;
 using AvsSplice.Core;
@@ -65,6 +68,9 @@ public sealed class TimelineView : FrameworkElement
     public TimelineView()
     {
         Focusable = true;
+        // No dotted focus rectangle: the timeline gets focus on every click and after inspector
+        // commits, and the adornment would sit over the items permanently.
+        FocusVisualStyle = null;
         AllowDrop = true;
         ClipToBounds = true;
         UpdateHeight();
@@ -129,6 +135,7 @@ public sealed class TimelineView : FrameworkElement
             _lasso = null;
             ReleaseMouseCapture();
             InvalidateVisual();
+            UpdateAutomation();
             MultiSelectionChanged?.Invoke();
         }
     }
@@ -175,6 +182,7 @@ public sealed class TimelineView : FrameworkElement
             _playhead = value;
             EnsureVisible(value);
             InvalidateVisual();
+            UpdateAutomation();
         }
     }
 
@@ -187,6 +195,7 @@ public sealed class TimelineView : FrameworkElement
             if (_sel == v) return;
             _sel = v;
             InvalidateVisual();
+            UpdateAutomation();
         }
     }
 
@@ -283,7 +292,155 @@ public sealed class TimelineView : FrameworkElement
         }
         _lastContentEnd = end;
         InvalidateVisual();
+        UpdateAutomation();
         ViewChanged?.Invoke();
+    }
+
+    // ---- Automation (accessibility and UI tests) ----------------------------------------
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new TimelineAutomationPeer(this);
+
+    /// <summary>
+    /// Publishes a readable description of the timeline: the Name is a one-line summary and the
+    /// HelpText dumps the view, the selection and every item with its frames. The control paints
+    /// itself, so this is the only way automation (or a screen reader) can see what is in it.
+    /// </summary>
+    private void UpdateAutomation()
+    {
+        AutomationProperties.SetAutomationId(this, "Timeline");
+        if (Context is not { } tl || _project is null)
+        {
+            AutomationProperties.SetName(this, "Timeline (empty)");
+            AutomationProperties.SetHelpText(this, "");
+            return;
+        }
+
+        var (_, total) = tl.LayoutMain();
+        bool inGroup = _context is not null && !ReferenceEquals(_context, _project.Timeline);
+        string context = inGroup
+            ? $"group \"{_project.Groups.FirstOrDefault(g => ReferenceEquals(g.Content, _context))?.Name ?? "(unknown)"}\""
+            : "project";
+        AutomationProperties.SetName(this,
+            $"Timeline: {context}, {tl.Main.Count} segment(s), {total} frames");
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"context: {context}");
+        sb.AppendLine($"selection: {Describe(_sel)}");
+        if (_multiSelect) sb.AppendLine($"multi-select: on, {_multi.Count} item(s) waiting for Group");
+        sb.AppendLine($"view: {_ppf:0.####} px/frame, scroll {_scroll:0.##}, playhead {_playhead}");
+        sb.AppendLine($"counts: {tl.Main.Count} segment(s), {tl.Overlays.Count} overlay(s), " +
+                      $"{tl.Texts.Count} text(s), {tl.Audio.Count} audio clip(s)");
+        for (int i = 0; i < tl.Main.Count; i++) sb.AppendLine("  " + Describe(new TimelineSel(TimelineItemKind.Segment, i)));
+        for (int i = 0; i < tl.Overlays.Count; i++) sb.AppendLine("  " + Describe(new TimelineSel(TimelineItemKind.Overlay, i)));
+        for (int i = 0; i < tl.Texts.Count; i++) sb.AppendLine("  " + Describe(new TimelineSel(TimelineItemKind.Text, i)));
+        for (int i = 0; i < tl.Audio.Count; i++) sb.AppendLine("  " + Describe(new TimelineSel(TimelineItemKind.Audio, i)));
+        AutomationProperties.SetHelpText(this, sb.ToString().TrimEnd());
+    }
+
+    // ---- Item automation surface (used by TimelineAutomationPeer) --------------------------
+
+    internal IReadOnlyList<TimelineSel> AutomationItems()
+    {
+        var list = new List<TimelineSel>();
+        if (Context is not { } tl) return list;
+        for (int i = 0; i < tl.Main.Count; i++) list.Add(new TimelineSel(TimelineItemKind.Segment, i));
+        for (int i = 0; i < tl.Overlays.Count; i++) list.Add(new TimelineSel(TimelineItemKind.Overlay, i));
+        for (int i = 0; i < tl.Texts.Count; i++) list.Add(new TimelineSel(TimelineItemKind.Text, i));
+        for (int i = 0; i < tl.Audio.Count; i++) list.Add(new TimelineSel(TimelineItemKind.Audio, i));
+        return list;
+    }
+
+    internal string AutomationItemName(TimelineSel s) => Describe(s);
+
+    internal Rect AutomationItemBounds(TimelineSel s) => Context is null ? Rect.Empty : ItemRect(Validate(s));
+
+    internal bool AutomationIsSelected(TimelineSel s) => s == _sel || _multi.Contains(s);
+
+    /// <summary>Select an item (UIA Select/Invoke) or add it to the multi-select set.</summary>
+    internal void AutomationSelect(TimelineSel s, bool add)
+    {
+        s = Validate(s);
+        if (s.Kind == TimelineItemKind.None) return;
+        if (add && _multiSelect)
+        {
+            _multi.Add(s);
+        }
+        else
+        {
+            _multi.Clear();
+            _sel = s;
+        }
+        InvalidateVisual();
+        UpdateAutomation();
+        SelectionChanged?.Invoke();
+        MultiSelectionChanged?.Invoke();
+    }
+
+    internal void AutomationDeselect(TimelineSel s)
+    {
+        if (_multi.Remove(s))
+        {
+            InvalidateVisual();
+            UpdateAutomation();
+            MultiSelectionChanged?.Invoke();
+        }
+        else if (_sel == s)
+        {
+            _sel = TimelineSel.None;
+            InvalidateVisual();
+            UpdateAutomation();
+            SelectionChanged?.Invoke();
+        }
+    }
+
+    /// <summary>One line for an item: kind, index, name, project frames, length, odd properties.</summary>
+    private string Describe(TimelineSel s)
+    {
+        if (Context is not { } tl || _project is null) return "none";
+        switch (s.Kind)
+        {
+            case TimelineItemKind.Segment when (uint)s.Index < tl.Main.Count:
+            {
+                var seg = tl.Main[s.Index];
+                var (starts, _) = tl.LayoutMain();
+                string name = seg.Label is { Length: > 0 } label ? label
+                    : seg.IsGroup ? _project.FindGroup(seg.GroupId)?.Name ?? "(missing group)"
+                    : seg.IsEmpty ? "empty clip"
+                    : _project.FindMedia(seg.MediaId)?.FileName ?? "(missing media)";
+                var extra = new List<string>();
+                if (seg.IsGroup) extra.Add("group");
+                if (seg.In > 0 || seg.Out > 0) extra.Add($"source {seg.In}–{seg.Out}");
+                if (Math.Abs(seg.Speed - 1) > 1e-9) extra.Add($"speed {seg.Speed:0.###}");
+                if (seg.Loops != 1) extra.Add($"loops {seg.Loops}");
+                if (seg.TransitionOut is { Kind: not TransitionKind.Cut } t) extra.Add($"transition {t.Kind} {t.Frames}f");
+                int start = starts[s.Index];
+                return $"segment {s.Index} \"{name}\" {start}–{start + seg.Length - 1} ({seg.Length})"
+                    + (extra.Count > 0 ? " [" + string.Join(", ", extra) + "]" : "");
+            }
+            case TimelineItemKind.Overlay when (uint)s.Index < tl.Overlays.Count:
+            {
+                var o = tl.Overlays[s.Index];
+                string name = o.Kind == OverlayKind.Media
+                    ? _project.FindMedia(o.MediaId)?.FileName ?? "(missing media)"
+                    : o.Kind.ToString().ToLowerInvariant();
+                return $"overlay {s.Index} \"{name}\" lane {o.Lane} {o.Start}–{o.Start + o.Length - 1} ({o.Length})";
+            }
+            case TimelineItemKind.Text when (uint)s.Index < tl.Texts.Count:
+            {
+                var t = tl.Texts[s.Index];
+                string text = t.Text.Replace("\r", "").Replace("\n", " ⏎ ");
+                if (text.Length > 40) text = text[..40] + "…";
+                return $"text {s.Index} \"{text}\" lane {t.Lane} {t.Start}–{t.Start + t.Length - 1} ({t.Length})";
+            }
+            case TimelineItemKind.Audio when (uint)s.Index < tl.Audio.Count:
+            {
+                var a = tl.Audio[s.Index];
+                string name = a.Label is { Length: > 0 } label ? label
+                    : _project.FindMedia(a.MediaId)?.FileName ?? "(missing media)";
+                return $"audio {s.Index} \"{name}\" lane {a.Lane} {a.Start}–{a.End} ({a.Length})";
+            }
+            default: return "none";
+        }
     }
 
     /// <summary>Zooms so that everything on the timeline is visible.</summary>
@@ -898,6 +1055,7 @@ public sealed class TimelineView : FrameworkElement
         if (item.Kind == TimelineItemKind.None) return;
         if (!_multi.Add(item)) _multi.Remove(item);
         InvalidateVisual();
+        UpdateAutomation();
         MultiSelectionChanged?.Invoke();
     }
 
@@ -911,6 +1069,7 @@ public sealed class TimelineView : FrameworkElement
         foreach (var item in next) _multi.Add(item);
         MultiSelectionChanged?.Invoke();
         InvalidateVisual();
+        UpdateAutomation();
     }
 
     protected override void OnMouseDown(MouseButtonEventArgs e)

@@ -44,6 +44,7 @@ public partial class MainWindow : Window
         Preview.VolumeChanged += v => _settings.Volume = v;
         Preview.FrameChanged += OnPreviewFrameChanged;
         Preview.DragCompleted += OnPreviewDragCompleted;
+        Preview.FocusReleaseRequested += FocusTimeline;
         CenterTabs.SelectionChanged += OnCenterTabChanged;
         RebuildRecentMenu();
 
@@ -231,6 +232,26 @@ public partial class MainWindow : Window
 
     // ---- Keyboard ------------------------------------------------------------------------------
 
+    /// <summary>A text field is taking keys (typing must not trigger shortcuts).</summary>
+    private static bool InTextField =>
+        Keyboard.FocusedElement is TextBox or ComboBox { IsEditable: true };
+
+    /// <summary>
+    /// Hands focus to the timeline after a text field gives it up. Clearing focus instead left
+    /// <see cref="Keyboard.FocusedElement"/> null, and then this window's PreviewKeyDown never
+    /// fired at all — no Esc, F1-F5, Ctrl+Z, Ctrl+G or S/E/T/B/U/Del until something was clicked.
+    /// </summary>
+    private void FocusTimeline()
+    {
+        if (!Timeline.IsVisible)
+        {
+            Keyboard.Focus(this);
+            return;
+        }
+        FocusManager.SetFocusedElement(this, Timeline);
+        Keyboard.Focus(Timeline);
+    }
+
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
@@ -244,7 +265,7 @@ public partial class MainWindow : Window
         }
 
         // Let text fields keep their keys.
-        if (Keyboard.FocusedElement is TextBox || (Keyboard.FocusedElement is ComboBox { IsEditable: true })) return;
+        if (InTextField) return;
 
         if (ctrl && e.Key == Key.Z) { Undo(); e.Handled = true; return; }
         if (ctrl && e.Key == Key.Y) { Redo(); e.Handled = true; return; }
@@ -257,7 +278,7 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        if (e.Key == Key.Escape && Timeline.MultiSelectMode && Keyboard.FocusedElement is not TextBox)
+        if (e.Key == Key.Escape && Timeline.MultiSelectMode && !InTextField)
         {
             SetMultiSelect(false);
             SetStatus("Group selection cancelled.");
@@ -265,7 +286,7 @@ public partial class MainWindow : Window
             return;
         }
         if (e.Key == Key.Escape && _levels.Count > 0 && !ScriptTab.IsSelected &&
-            Keyboard.FocusedElement is not TextBox && _mode == PreviewMode.Timeline)
+            !InTextField && _mode == PreviewMode.Timeline)
         {
             CloseGroup();
             e.Handled = true;

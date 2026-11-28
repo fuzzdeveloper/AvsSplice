@@ -30,6 +30,10 @@ public sealed class MediaRow(string id) : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    /// <summary>UI Automation names the list item after the data object, so the row reads as the
+    /// file name instead of the type name.</summary>
+    public override string ToString() => string.IsNullOrEmpty(_title) ? _path : _title;
+
     private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
     {
         if (EqualityComparer<T>.Default.Equals(field, value)) return;
