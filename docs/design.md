@@ -67,11 +67,26 @@ overlay ids in messages, media-delete confirm wording, help text about double-cl
 clip). The user's own pass covered Ctrl+click selection,
 double-click to open, undo/redo of group creation and ungroup, nested undo/redo jumping to the
 right timeline, the empty-clip fallback colour, reordering inside a group, Simple mode and an
-export of a grouped project; all of that is ticked in `group-tests.md`. Bugs still open there:
-stale status after delete (2), the timeline-length label mixing the group name with the
-project's frame count after a save (4), and one unconfirmed observation about the inspector at
-three levels deep (2b). `groups-plan.md` has the full design and
-progress note, and
+export of a grouped project; all of that is ticked in `group-tests.md`. Bugs open there: none — 2b was a
+tooling blind spot, and the rest were fixed in a fourth pass (2026-11) together with the
+design change below. **A group clip's label is now its name**: `Group.Name` is gone, old
+files migrate `groups[].name` into the referencing clip's label on load, grouping seeds a free
+`Group N`, and the inspector shows one panel (`Segment N of M`, then a group-only block with
+the counts, content length and Open/Ungroup, then the clip fields where Label is the name).
+That pass also fixed: the stale status after delete/split/undo (each now says what happened),
+the timeline-length label taking the whole project's frame count after a save inside a group,
+Media info following the media-bin highlight (the highlight is dropped when you pick a
+different timeline item; the Source tab keeps its media), and four wording bugs (ungroup
+refusal gives the Out frame, messages name overlays by file name, the media-delete confirm
+mentions overlays/text, the help says a group clip's double-click opens the group).
+257 tests pass (24 group tests). All of that was then checked in the running app: legacy
+`name` → label migration on a nested-group project (existing labels kept), the single
+`Segment N of M` panel with its group block, split/delete/undo statuses, the ungroup refusal
+giving Out 651, Ctrl+S inside a group leaving the label and Script tab on the group, the bin
+highlight dropping when another clip is picked, a label rename reaching the item, crumb, badge,
+status and fades panel, an emptied group still opening, and the new media-delete wording.
+Still unverified in the app: the rewritten F1 help text (bug 11) and the overlay names in
+group refusals (bug 9, covered by a unit test). `groups-plan.md` has the full design and progress note, and
 `docs/IMPLEMENTATION.md` documents the implementation. Fix any bugs the manual pass finds.
 Before that: overlays, text and audio clips can no longer be dragged past the end of the
 video (moves and right-edge trims clamp to the main track's last frame; the inspector is
@@ -860,7 +875,10 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
   is never shared (copy/paste will duplicate it), so `Group.Name` is redundant next to the
   clip's `Label`. Dropping it merges the two inspector panels a group clip used to show and
   gives it the same `Segment N of M` title as every other video-lane item. Script generation is
-  unaffected (`.avs` group functions are named from the group id).
+  unaffected (`.avs` group functions are named from the group id). **Implemented 2026-11**:
+  `Group` is `{ Id, Content }`, `Project.GroupLabel`/`ClipName` hold the naming rules,
+  `ProjectFile` migrates a legacy `groups[].name` into the clip label on load, and
+  `Edits.NextGroupLabel` seeds a free `Group N` when grouping.
 - Licence: own code; AvsPmod/VirtualDub2 reference only.
 - Units: frames at project fps, UI also shows timecode. Mixed-fps sources are
   converted to project fps.

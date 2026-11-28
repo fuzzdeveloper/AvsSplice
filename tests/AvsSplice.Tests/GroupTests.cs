@@ -168,6 +168,8 @@ public class GroupCoreTests
         clip.Out = 149;
         Assert.False(Edits.CanUngroup(p, clip, out var why));
         Assert.Contains("trimmed", why);
+        // Says which Out to type, not "the full length" (which is off by one).
+        Assert.Contains("Out to 199", why);
         clip.In = 0;
         clip.Out = 199;
         clip.Speed = 2;
@@ -298,18 +300,87 @@ public class GroupCoreTests
     {
         var p = Clips(100, 100, 100);
         var clip = Group(p, 0, 1);
-        p.FindGroup(clip.GroupId)!.Name = "Intro";
+        clip.Label = "Intro";
         p.FindGroup(clip.GroupId)!.Content.FadeOutFrames = 12;
 
         string json = ProjectFile.Serialize(p);
         Assert.Contains("\"groups\"", json);
         Assert.Contains("\"groupId\"", json);
+        Assert.DoesNotContain("\"name\"", json); // groups carry no name of their own any more
         var q = ProjectFile.Deserialize(json);
         var g = Assert.Single(q.Groups);
-        Assert.Equal("Intro", g.Name);
         Assert.Equal(12, g.Content.FadeOutFrames);
         Assert.Equal(g.Id, q.Timeline.Main[0].GroupId);
         Assert.Equal(200, q.Timeline.Main[0].SourceLength);
+        Assert.Equal("Intro", q.Timeline.Main[0].Label);
+        Assert.Equal("Intro", q.GroupLabel(g));
+    }
+
+    [Fact]
+    public void Grouping_SeedsAUniqueLabel()
+    {
+        var p = Clips(100, 100, 100, 100);
+        var first = Group(p, 0);
+        Assert.Equal("Group 1", first.Label);
+        Assert.Equal("Group 1", p.GroupLabel(p.FindGroup(first.GroupId)));
+
+        // A second group never starts out with a name already in use.
+        var second = Group(p, 1);
+        Assert.Equal("Group 2", second.Label);
+
+        // Renaming frees the old name again: the number is picked fresh, not counted up.
+        first.Label = "Intro";
+        var third = Group(p, 1);
+        Assert.Equal("Group 1", third.Label);
+        Assert.Equal(new[] { "Intro", "Group 2", "Group 1" }, new[] { first.Label, second.Label, third.Label });
+
+        // An unlabelled group clip shows a plain fallback, not an internal id.
+        second.Label = null;
+        Assert.Equal("Group", p.ClipName(second));
+        Assert.Equal("Group", p.GroupLabel(p.FindGroup(second.GroupId)));
+    }
+
+    [Fact]
+    public void ProjectFile_MigratesALegacyGroupNameIntoTheClipLabel()
+    {
+        var p = Clips(100, 100);
+        var clip = Group(p, 0, 1);
+        var g = p.FindGroup(clip.GroupId)!;
+        clip.Label = null;
+        string json = ProjectFile.Serialize(p);
+        // What an older file looks like: the group carries its name.
+        const string NL = "\n      ";
+        const string LEGACY_NAME = "\"name\": \"Intro\"";
+        json = json.Replace("\"id\": \"" + g.Id + "\"", "\"id\": \"" + g.Id + "\"," + NL + LEGACY_NAME);
+        Assert.Contains("\"name\": \"Intro\"", json);
+
+        var q = ProjectFile.Deserialize(json);
+        var migrated = Assert.Single(q.Timeline.Main);
+        Assert.Equal("Intro", migrated.Label);
+        Assert.Equal("Intro", q.GroupLabel(Assert.Single(q.Groups)));
+
+        // A clip that already has a label keeps it.
+        clip.Label = "Mine";
+        string again = ProjectFile.Serialize(p);
+        again = again.Replace("\"id\": \"" + g.Id + "\"", "\"id\": \"" + g.Id + "\"," + NL + LEGACY_NAME);
+        Assert.Equal("Mine", Assert.Single(ProjectFile.Deserialize(again).Timeline.Main).Label);
+    }
+
+    [Fact]
+    public void Plan_NamesAMediaOverlayByItsFile()
+    {
+        var p = Clips(100);
+        var m = new MediaItem
+        {
+            Id = "m1", Path = @"D:\heart.png", Kind = MediaKind.Image,
+            Info = new MediaInfo { HasVideo = true, Width = 10, Height = 10 },
+        };
+        p.Media.Add(m);
+        var ov = Edits.AddOverlay(p, m, 300, lane: 0);
+        var plan = Edits.PlanGroup(p, p.Timeline, [0], [p.Timeline.Overlays.IndexOf(ov)], [], []);
+        Assert.False(plan.Ok);
+        Assert.Contains("heart.png", plan.Error);
+        Assert.DoesNotContain(ov.Id, plan.Error);
     }
 }
 

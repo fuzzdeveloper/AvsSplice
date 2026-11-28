@@ -16,6 +16,31 @@ public sealed class Project
     public MediaItem? FindMedia(string id) => Media.Find(m => m.Id == id);
     public Group? FindGroup(string? id) => id == null ? null : Groups.Find(g => g.Id == id);
 
+    /// <summary>
+    /// The user-facing name of a main-track clip: its label, else the media file name, "Empty
+    /// clip" or "Group". Group clips carry their name in the label, so this is the one place
+    /// that turns a clip into something to show the user.
+    /// </summary>
+    public string ClipName(Segment seg) =>
+        seg.Label is { Length: > 0 } label ? label
+        : seg.IsGroup ? "Group"
+        : seg.IsEmpty ? "Empty clip"
+        : FindMedia(seg.MediaId)?.FileName ?? "(missing media)";
+
+    /// <summary>
+    /// The user-facing name of a group: the label of a clip that stands for it. Groups have no
+    /// name of their own (copy/paste duplicates a group rather than sharing it), so the first
+    /// labelled clip that references it wins, and "Group" is the fallback.
+    /// </summary>
+    public string GroupLabel(Group? group)
+    {
+        if (group == null) return "Group";
+        foreach (var tl in AllTimelines())
+            foreach (var seg in tl.Main)
+                if (seg.GroupId == group.Id && seg.Label is { Length: > 0 } label) return label;
+        return "Group";
+    }
+
     /// <summary>Every timeline in the project: the main one plus each group's contents.</summary>
     public IEnumerable<Timeline> AllTimelines() => new[] { Timeline }.Concat(Groups.Select(g => g.Content));
 

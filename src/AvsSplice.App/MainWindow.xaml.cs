@@ -49,7 +49,7 @@ public partial class MainWindow : Window
         RebuildRecentMenu();
 
         Timeline.SeekRequested += OnTimelineSeek;
-        Timeline.SelectionChanged += () => { RefreshInspector(); UpdateGroupButtons(); };
+        Timeline.SelectionChanged += () => { DropMediaHighlightForTimelinePick(); RefreshInspector(); UpdateGroupButtons(); };
         Timeline.MultiSelectionChanged += () => { RefreshInspector(); UpdateGroupButtons(); };
         Timeline.EditStarting += label => Checkpoint(label);
         Timeline.Edited += () => ProjectChanged(regenerate: false);
@@ -134,7 +134,7 @@ public partial class MainWindow : Window
         ShowGeneratedScript(g);
         if (_mode != PreviewMode.Timeline) return;
 
-        Preview.Badge = CurrentGroup is { } badgeGroup ? $"Group: {badgeGroup.Name}" : "Timeline";
+        Preview.Badge = CurrentGroup is { } badgeGroup ? $"Group: {_project.GroupLabel(badgeGroup)}" : "Timeline";
         if (g.FrameCount == 0)
         {
             _openTimelineScript = null;
@@ -182,8 +182,11 @@ public partial class MainWindow : Window
         ScriptProblems.Text = string.Join("\n", problems);
         ScriptProblems.Visibility = problems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ShowTimelineWarning(g);
+        // The label describes the timeline on screen, so take the length from that script. Only
+        // RegenerateTimeline passes the open timeline's script (the Save path passes the whole
+        // project's, which is why it skips this method while a group is open).
         int len = g.FrameCount;
-        string where = CurrentGroup is { } gname ? $"Group \"{gname.Name}\": " : "";
+        string where = CurrentGroup is { } openGroup ? $"Group \"{_project.GroupLabel(openGroup)}\": " : "";
         TimelineInfoRun.Text = len > 0
             ? $"{where}{CurrentTimeline.Main.Count} segment(s), {len} frames ({Controls.Timecode.Format(_project.Settings.Fps.SecondsFor(len))})"
             : where;
@@ -418,7 +421,7 @@ public partial class MainWindow : Window
         (SimpleMode ? "" : "B\t\tAdd a colour box at the playhead\nU\t\tAdd a blur box at the playhead\n") +
         (SimpleMode ? "Del\t\tDelete the selected segment / text / audio\n" : "Del\t\tDelete the selected segment / overlay / text / audio\n") +
         "S\t\tSplit segment at playhead\n" +
-        (SimpleMode ? "" : "Ctrl+G\t\tGroup the selected clips / items\nCtrl+Shift+G\tUngroup the selected group clip\nEsc\t\tLeave an open group\n") +
+        (SimpleMode ? "" : "Ctrl+G\t\tGroup the selected clips / items\nCtrl+Shift+G\tUngroup the selected group clip\nEsc\t\tClear the selection / leave an open group\n") +
         "Up / Down\tSelect the previous / next timeline item\n" +
         "Ctrl+wheel\tZoom timeline in/out\n" +
         "Ctrl+Z / Ctrl+Y\tUndo / redo\n\n" +
@@ -427,7 +430,7 @@ public partial class MainWindow : Window
         "Timeline: drag a video-lane item's right edge to trim; edit its In point in the inspector. " +
         "Drag segments to reorder. Drag either edge of text/audio items to trim, or their bodies to move them (also to another lane). " +
         "Drop media on an audio lane to add its audio. Double-click a segment to edit it in the source viewer. Ctrl+wheel to zoom. " +
-        "A group clip holds a whole scene (video, overlays, text and audio): double-click it to edit it, Esc to leave. " +
+        "A group clip holds a whole scene (video, overlays, text and audio): double-click it to open the group \u2014 there is no source viewer behind it \u2014 and Esc (or the breadcrumb) to leave. " +
         "With an overlay or text selected at the playhead, drag its box in the preview to set X/Y (Shift locks an axis; Esc cancels)." +
         (SimpleMode ? "" : "\n\nOverlay items also move/trim. Drop media on an overlay lane to place a picture over the video (higher lanes draw on top; text stays above overlays). A looped segment's right edge changes its loop count."),
         "AvsSplice Help");

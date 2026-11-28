@@ -104,7 +104,7 @@ public sealed class ScriptGenerator
         if (group.Content.Main.Count == 0 || frames <= 0)
         {
             _problemGroup = "";
-            Error(ScriptProblemKind.Video, "", $"Group \"{group.Name}\" has no video clips — add one to fix it.");
+            Error(ScriptProblemKind.Video, "", $"Group \"{_project.GroupLabel(group)}\" has no video clips — add one to fix it.");
         }
         return EmitScript(groups, data, null, group, frames);
     }
@@ -266,7 +266,7 @@ public sealed class ScriptGenerator
 
     private TimelineData BuildTimeline(Timeline tl, Group? group)
     {
-        _problemGroup = group?.Name ?? "";
+        _problemGroup = group == null ? "" : _project.GroupLabel(group);
         var d = new TimelineData { Tl = tl, Group = group };
 
         foreach (var seg in tl.Main)
@@ -276,26 +276,27 @@ public sealed class ScriptGenerator
                 var g = _project.FindGroup(seg.GroupId);
                 if (g == null) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} refers to missing group '{seg.GroupId}'."); continue; }
                 var content = g.Content.LayoutMain();
+                string clipName = _project.ClipName(seg);
                 if (g.Content.Main.Count == 0 || content.Length <= 0)
-                { Error(ScriptProblemKind.Video, "", $"Group \"{g.Name}\" has no video clips."); continue; }
+                { Error(ScriptProblemKind.Video, "", $"Group clip \"{clipName}\" has no video clips inside it."); continue; }
                 if (seg.In < 0 || seg.Out < seg.In)
-                { Error(ScriptProblemKind.Video, "", $"Group clip {seg.Id} (\"{g.Name}\") has an invalid trim {seg.In}..{seg.Out}."); continue; }
+                { Error(ScriptProblemKind.Video, "", $"Group clip \"{clipName}\" has an invalid trim {seg.In}..{seg.Out}."); continue; }
                 if (!(seg.Speed > 0) || double.IsInfinity(seg.Speed))
-                { Error(ScriptProblemKind.Video, "", $"Group clip {seg.Id} (\"{g.Name}\") has an invalid speed {seg.Speed}."); continue; }
+                { Error(ScriptProblemKind.Video, "", $"Group clip \"{clipName}\" has an invalid speed {seg.Speed}."); continue; }
                 if (seg.Loops < 1)
-                { Error(ScriptProblemKind.Video, "", $"Group clip {seg.Id} (\"{g.Name}\") has an invalid loop count {seg.Loops}."); continue; }
+                { Error(ScriptProblemKind.Video, "", $"Group clip \"{clipName}\" has an invalid loop count {seg.Loops}."); continue; }
                 int outFrame = seg.Out;
                 if (outFrame >= content.Length)
                 {
-                    Warn(ScriptProblemKind.Video, "", $"Group clip \"{g.Name}\" is trimmed past the end of the group ({content.Length} frames); limited.");
+                    Warn(ScriptProblemKind.Video, "", $"Group clip \"{clipName}\" is trimmed past the end of the group ({content.Length} frames); limited.");
                     outFrame = content.Length - 1;
                 }
                 int inFrame = seg.In;
                 if (inFrame > outFrame)
-                { Error(ScriptProblemKind.Video, "", $"Group clip \"{g.Name}\" starts past the end of the group."); continue; }
+                { Error(ScriptProblemKind.Video, "", $"Group clip \"{clipName}\" starts past the end of the group."); continue; }
                 int srcLen = outFrame - inFrame + 1;
                 int len = seg.SpeedLength(srcLen) * seg.Loops;
-                if (len <= 0) { Error(ScriptProblemKind.Video, "", $"Group clip \"{g.Name}\" is too short for speed {Float(seg.Speed)}."); continue; }
+                if (len <= 0) { Error(ScriptProblemKind.Video, "", $"Group clip \"{clipName}\" is too short for speed {Float(seg.Speed)}."); continue; }
                 d.Valid.Add(seg);
                 d.Sizes[seg] = srcLen;
                 d.Lengths[seg] = len;
@@ -364,7 +365,7 @@ public sealed class ScriptGenerator
     /// <summary>Emits the statements that build one timeline (the project's or a group function's body).</summary>
     private int EmitTimelineBody(TimelineData d)
     {
-        _problemGroup = d.Group?.Name ?? "";
+        _problemGroup = d.Group == null ? "" : _project.GroupLabel(d.Group);
         int length;
 
         if (d.Valid.Count == 0)
@@ -395,11 +396,9 @@ public sealed class ScriptGenerator
 
             string label = seg.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
             var source = new List<string>();
-            string? groupName = null;
             if (seg.IsGroup)
             {
                 var g = _project.FindGroup(seg.GroupId)!;
-                groupName = g.Name;
                 source.Add($"{GroupCall(g)}.Trim({seg.In}, length={srcLen})");
             }
             else if (seg.IsEmpty)
@@ -433,7 +432,7 @@ public sealed class ScriptGenerator
             if (Math.Abs(seg.Volume - 1) > 1e-9) fx.Add($".Amplify({Float(Math.Max(0, seg.Volume))})");
             int segLen = d.Lengths[seg];
             string extra = notes.Count > 0 ? $" ({string.Join(", ", notes)}: {segLen} frames)" : "";
-            string what = seg.IsGroup ? $"group \"{Comment(groupName!)}\"" : seg.IsEmpty ? "Empty clip" : media!.FileName;
+            string what = seg.IsGroup ? "group" : seg.IsEmpty ? "Empty clip" : media!.FileName;
             string expr = seg.IsGroup
                 ? $"{source[0]}{string.Concat(fx)}"
                 : $"{source[0]}.Trim({seg.In}, length={srcLen}){string.Concat(fx)}";

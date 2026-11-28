@@ -18,8 +18,6 @@ public partial class MainWindow
         Timeline.SelectedIndex >= 0 && Timeline.SelectedIndex < CurrentTimeline.Main.Count
             ? CurrentTimeline.Main[Timeline.SelectedIndex] : null;
 
-    private Group? SelectedGroup => SelectedSegment is { IsGroup: true } seg ? _project.FindGroup(seg.GroupId) : null;
-
     private OverlayItem? SelectedOverlay =>
         !SimpleMode && Timeline.Selection is { Kind: TimelineItemKind.Overlay, Index: var i } && i < CurrentTimeline.Overlays.Count
             ? CurrentTimeline.Overlays[i] : null;
@@ -44,7 +42,6 @@ public partial class MainWindow
             OverlayColor, OverlayStrength, OverlayLabel, OverlayKeyColor, OverlayKeyTolerance, OverlayFadeIn, OverlayFadeOut,
             TextBody, TextStart, TextLength, TextFont, TextSize, TextColor, TextHalo, TextX, TextY, TextFadeIn, TextFadeOut,
             AudioStart, AudioLength, AudioIn, AudioVolume, AudioMainVolume, AudioFadeIn, AudioFadeOut, AudioLabel,
-            GroupNameBox,
         ];
         foreach (var box in boxes)
         {
@@ -83,9 +80,6 @@ public partial class MainWindow
             }
 
             var seg = SelectedSegment;
-            bool groupClip = seg?.IsGroup == true;
-            GroupGroup.Visibility = groupClip && !multi ? Visibility.Visible : Visibility.Collapsed;
-            if (groupClip) RefreshGroupPanel(seg!, SelectedGroup);
             SegmentGroup.Visibility = seg != null && !multi ? Visibility.Visible : Visibility.Collapsed;
             if (seg != null) RefreshSegmentPanel(seg);
             var overlay = SelectedOverlay;
@@ -102,7 +96,7 @@ public partial class MainWindow
             ProjectFormatText.Text = $"{s.Width}×{s.Height}, {Dialogs.ProjectSettingsDialog.FormatFps(s.Fps)} fps, {s.PixelType}\n" +
                                      $"{s.AudioRate} Hz {(s.AudioChannels == 1 ? "mono" : s.AudioChannels == 2 ? "stereo" : s.AudioChannels + " channels")}, " +
                                      $"scaling: {s.Fit.ToString().ToLowerInvariant()}";
-            ProjectPanel.Header = CurrentGroup is { } openGroup ? $"Group \"{openGroup.Name}\" (fades)" : "Project";
+            ProjectPanel.Header = CurrentGroup is { } openGroup ? $"Group \"{_project.GroupLabel(openGroup)}\" (fades)" : "Project";
             SetTimingBox(FadeInBox, CurrentTimeline.FadeInFrames);
             SetTimingBox(FadeOutBox, CurrentTimeline.FadeOutFrames);
             SetBox(FadeColorBox, Hex(CurrentTimeline.FadeColor));
@@ -115,10 +109,13 @@ public partial class MainWindow
         RefreshMediaInfo();
     }
 
-    private void RefreshGroupPanel(Segment seg, Group? group)
+    /// <summary>
+    /// The group extras shown at the top of the clip panel: what is inside, how long it is, and
+    /// the Open/Ungroup buttons. A group clip has no name of its own any more — its label is the
+    /// name — so there is no separate "Group" panel and no name box.
+    /// </summary>
+    private void RefreshGroupBlock(Segment seg, Group? group)
     {
-        GroupGroup.Header = group == null ? "Group (missing)" : $"Group \"{group.Name}\"";
-        SetBox(GroupNameBox, group?.Name ?? "");
         if (group == null)
         {
             GroupStats.Text = "The group definition is missing.";
@@ -136,10 +133,10 @@ public partial class MainWindow
         var media = seg.IsGroup ? null : _project.FindMedia(seg.MediaId);
         var group = seg.IsGroup ? _project.FindGroup(seg.GroupId) : null;
         int idx = Timeline.SelectedIndex;
-        SegmentGroup.Header = seg.IsGroup
-            ? $"Group clip: {group?.Name ?? "(missing)"}"
-            : $"Segment {idx + 1} of {CurrentTimeline.Main.Count}";
-        SegMedia.Text = seg.IsGroup ? (group?.Name ?? "(missing group)") : seg.IsEmpty ? "(empty)" : media?.FileName ?? "(missing)";
+        SegmentGroup.Header = $"Segment {idx + 1} of {CurrentTimeline.Main.Count}";
+        GroupBlock.Visibility = seg.IsGroup ? Visibility.Visible : Visibility.Collapsed;
+        if (seg.IsGroup) RefreshGroupBlock(seg, group);
+        SegMedia.Text = seg.IsGroup ? "group clip (double-click to open it)" : seg.IsEmpty ? "(empty)" : media?.FileName ?? "(missing)";
         // A group clip has no media, crop or scaling; only its output trim, speed/loops,
         // volume, label and transition apply.
         foreach (UIElement field in SegmentFields.Children)
@@ -176,6 +173,9 @@ public partial class MainWindow
         SetBox(SegCropBottom, Int(crop.Bottom));
         SelectTag(SegFit, seg.Fit?.ToString() ?? "");
         SetBox(SegLabel, seg.Label ?? "");
+        SegLabel.ToolTip = seg.IsGroup
+            ? "Name of this group: the timeline, breadcrumb, panel title and messages all use it"
+            : "Shown on the timeline instead of the media file name";
         SetBox(SegVolume, Num(seg.Volume));
 
         bool last = idx == CurrentTimeline.Main.Count - 1;
@@ -419,9 +419,6 @@ public partial class MainWindow
             case nameof(SegIn) when seg != null && Int(out int v) && v != seg.In:
                 Apply(seg.IsGroup ? "Trim group output" : "Change in point",
                     () => seg.In = Math.Min(v, seg.IsGroup ? Math.Min(seg.Out, Edits.GroupContentLength(_project, seg) - 1) : seg.Out));
-                break;
-            case nameof(GroupNameBox) when SelectedGroup is { } group && text != group.Name:
-                Apply("Rename group", () => group.Name = text.Length == 0 ? "Group" : text);
                 break;
             case nameof(SegOut) when seg != null && Int(out int v) && v != seg.Out:
                 Apply(seg.IsGroup ? "Trim group output" : "Change out point",

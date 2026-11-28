@@ -318,7 +318,7 @@ public sealed class TimelineView : FrameworkElement
         var (_, total) = tl.LayoutMain();
         bool inGroup = _context is not null && !ReferenceEquals(_context, _project.Timeline);
         string context = inGroup
-            ? $"group \"{_project.Groups.FirstOrDefault(g => ReferenceEquals(g.Content, _context))?.Name ?? "(unknown)"}\""
+            ? $"group \"{_project.GroupLabel(_project.Groups.FirstOrDefault(g => ReferenceEquals(g.Content, _context)))}\""
             : "project";
         AutomationProperties.SetName(this,
             $"Timeline: {context}, {tl.Main.Count} segment(s), {total} frames");
@@ -403,10 +403,9 @@ public sealed class TimelineView : FrameworkElement
             {
                 var seg = tl.Main[s.Index];
                 var (starts, _) = tl.LayoutMain();
-                string name = seg.Label is { Length: > 0 } label ? label
-                    : seg.IsGroup ? _project.FindGroup(seg.GroupId)?.Name ?? "(missing group)"
-                    : seg.IsEmpty ? "empty clip"
-                    : _project.FindMedia(seg.MediaId)?.FileName ?? "(missing media)";
+                string name = seg.IsGroup && _project.FindGroup(seg.GroupId) == null
+                    ? "(missing group)"
+                    : _project.ClipName(seg);
                 var extra = new List<string>();
                 if (seg.IsGroup) extra.Add("group");
                 if (seg.In > 0 || seg.Out > 0) extra.Add($"source {seg.In}–{seg.Out}");
@@ -734,9 +733,7 @@ public sealed class TimelineView : FrameworkElement
             var media = seg.IsGroup ? null : _project!.FindMedia(seg.MediaId);
             var group = seg.IsGroup ? _project!.FindGroup(seg.GroupId) : null;
             dc.PushClip(new RectangleGeometry(new Rect(rect.X + 3, rect.Y, rect.Width - 6, rect.Height)));
-            string name = seg.Label is { Length: > 0 } l ? l
-                : seg.IsGroup ? group?.Name ?? "(missing group)"
-                : seg.IsEmpty ? "Empty clip" : media?.FileName ?? "(missing media)";
+            string name = seg.IsGroup && group == null ? "(missing group)" : _project!.ClipName(seg);
             if (seg.IsGroup) name = "▣ " + name;
             dc.DrawText(Text(name, 12, dpi, Brushes.White, bold: true), new Point(rect.X + 5, rect.Y + 4));
             string range = seg.IsGroup

@@ -104,10 +104,15 @@ AvsSplice.slnx
     `LayoutMain()` gives segment start frames (dissolves overlap). Segment `SourceLength` =
     Out - In + 1; `Length` = timeline frames = round-half-up(SourceLength / speed) × loops
     (what ChangeFPS produces); `SourceOffsetAt(k)` = floor(k × speed).
-  - `Group`: `Id`, `Name`, `Content: Timeline`; a group clip is a `Segment` with
+  - `Group`: `Id`, `Content: Timeline` (no name — see `Project.GroupLabel`); a group clip is a `Segment` with
     `GroupId != null` (`IsGroup`), no media, and `In`/`Out` acting as an output trim
     window into the content length. Groups are one occurrence each (not reusable assets);
     the project JSON stores their definitions, and they can nest arbitrarily.
+    `Project.ClipName(segment)` is the one place a main-track clip becomes a user-facing
+    name (label, else file name, else "Empty clip"/"Group"); `Project.GroupLabel(group)` is
+    the label of a labelled clip that references the group (else "Group"). Groups carry no
+    name of their own: a group clip's `Label` is the name, because copy/paste will duplicate
+    a group rather than share it.
   - `OverlayItem` (`Model/Overlay.cs`): `Kind` Media/Box/Blur, `MediaId`, `In`, `Start`,
     `Length`, `Lane` (stacking order, lane 0 first), `X`/`Y`, optional `Width`/`Height`
     stretch, `BoxColor`, `BlurStrength`, `Opacity`, `FadeIn`/`FadeOut`, `Mode` (blend/add/subtract/
@@ -122,6 +127,8 @@ AvsSplice.slnx
 - `ProjectFile`: `.avsproj` = camelCase JSON with string enums, including `groups` with
   each group's nested timeline; media paths stored relative to the project when on the same
   drive (≤ 2 levels up); atomic save (`.tmp` + move); rejects newer `Version`.
+  `Deserialize` also migrates older files: a legacy `groups[].name` is copied into the
+  `Label` of the clip that references that group when the label is empty, then ignored.
 - `Media/MediaProber`: runs `ffprobe -print_format json`; `Parse` (public for tests),
   `GuessKind`; detects VFR, full range (`pc`/`yuvj*`), alpha, bit depth; skips attached pictures.
 - `Edits`: model operations used by the UI and tests. Every timeline-targeted helper takes
@@ -322,9 +329,13 @@ AvsSplice.slnx
     `ProjectRange` summary), then Source range (In/Out) for main-track segments, audio
     and video overlays only. A SemiBold Properties heading follows In/Out (or the
     project-range summary for text) and stays visible on static overlays. Main-track Start
-    uses `CurrentTimeline.LayoutMain().Starts`; Start/Length are calculated. Group clips show
-    a Group panel with rename, content counts/length and Open/Ungroup; source/crop/scaling rows
-    are hidden and In/Out are clamped to `GroupContentLength`. While multi-select is active the
+    uses `CurrentTimeline.LayoutMain().Starts`; Start/Length are calculated. A group clip uses
+    the same panel (`Segment N of M`) with a `GroupBlock` on top: `GroupStats` counts/content
+    length plus Open/Ungroup, then the clip fields where `SegLabel` *is* the group's name;
+    source/crop/scaling rows are hidden and In/Out are clamped to `GroupContentLength`.
+    Picking a timeline item drops the media-bin highlight when the item does not use that
+    media (`DropMediaHighlightForTimelinePick`), so Media info describes what is selected;
+    `UpdateSourceTab` falls back to `_sourceMedia` so the Source tab never closes for it. While multi-select is active the
     inspector shows a selection summary instead of item panels. The project fades panel is
     retargeted to `CurrentTimeline` and headed `Group "X" (fades)` inside a group.
     Audio/overlay Out is calculated;

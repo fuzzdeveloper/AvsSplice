@@ -512,13 +512,13 @@ public static class Edits
             var o = tl.Overlays[i];
             if (o.End < start || o.Start > end)
             {
-                plan.Error = $"Overlay {Label(o)} is outside the selected video range; deselect it or select the video it belongs to.";
+                plan.Error = $"Overlay {Label(p, o)} is outside the selected video range; deselect it or select the video it belongs to.";
                 return plan;
             }
             if (o.Start < start)
-                plan.Warnings.Add($"Overlay {Label(o)} starts {start - o.Start} frame(s) before the selected video and will be trimmed to the group start.");
+                plan.Warnings.Add($"Overlay {Label(p, o)} starts {start - o.Start} frame(s) before the selected video and will be trimmed to the group start.");
             if (o.End > end)
-                plan.Warnings.Add($"Overlay {Label(o)} runs {o.End - end} frame(s) past the selected video and will be trimmed to the group end.");
+                plan.Warnings.Add($"Overlay {Label(p, o)} runs {o.End - end} frame(s) past the selected video and will be trimmed to the group end.");
         }
         foreach (var i in plan.Texts)
         {
@@ -538,13 +538,13 @@ public static class Edits
             var a = tl.Audio[i];
             if (a.End < start || a.Start > end)
             {
-                plan.Error = $"Audio clip {Label(a)} is outside the selected video range; deselect it or select the video it belongs to.";
+                plan.Error = $"Audio clip {Label(p, a)} is outside the selected video range; deselect it or select the video it belongs to.";
                 return plan;
             }
             if (a.Start < start)
-                plan.Warnings.Add($"Audio clip {Label(a)} starts {start - a.Start} frame(s) before the selected video and will be trimmed to the group start.");
+                plan.Warnings.Add($"Audio clip {Label(p, a)} starts {start - a.Start} frame(s) before the selected video and will be trimmed to the group start.");
             if (a.End > end)
-                plan.Warnings.Add($"Audio clip {Label(a)} runs {a.End - end} frame(s) past the selected video and will be trimmed to the group end.");
+                plan.Warnings.Add($"Audio clip {Label(p, a)} runs {a.End - end} frame(s) past the selected video and will be trimmed to the group end.");
         }
         return plan;
     }
@@ -588,16 +588,31 @@ public static class Edits
         foreach (var i in plan.Audio.OrderByDescending(i => i)) tl.Audio.RemoveAt(i);
         tl.Main.RemoveRange(plan.FirstMain, plan.Segments.Count);
 
-        var group = new Group { Id = p.NewId("g"), Name = $"Group {p.Groups.Count + 1}", Content = content };
+        var group = new Group { Id = p.NewId("g"), Content = content };
         p.Groups.Add(group);
 
         var clip = new Segment
         {
             Id = p.NewId("s"), GroupId = group.Id, In = 0, Out = Math.Max(0, plan.Length - 1),
-            TransitionOut = transition,
+            Label = NextGroupLabel(p), TransitionOut = transition,
         };
         tl.Main.Insert(plan.FirstMain, clip);
         return clip;
+    }
+
+    /// <summary>
+    /// A fresh name for a new group clip ("Group 3"). Groups have no name of their own now, so
+    /// the name is the clip's label; it skips numbers already used by another group clip so a
+    /// new group never starts out with a duplicate name.
+    /// </summary>
+    public static string NextGroupLabel(Project p)
+    {
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tl in p.AllTimelines())
+            foreach (var seg in tl.Main)
+                if (seg.IsGroup && seg.Label is { Length: > 0 } label) used.Add(label);
+        for (int n = 1; ; n++)
+            if (!used.Contains($"Group {n}")) return $"Group {n}";
     }
 
     private static void RebaseOverlay(Project p, OverlayItem o, int start, int length)
@@ -654,7 +669,9 @@ public static class Edits
         if (g == null) { reason = "The group definition is missing."; return false; }
         int len = g.Content.LayoutMain().Length;
         if (clip.In != 0 || clip.Out != len - 1)
-            reason = "The group clip is trimmed. Set its In to 0 and its Out to the group's full length first.";
+            reason = len > 0
+                ? $"The group clip is trimmed. Set its In to 0 and its Out to {len - 1} (it is {len} frames long) first."
+                : "The group clip is trimmed, but the group has no video clips to restore. Add one inside it first.";
         else if (Math.Abs(clip.Speed - 1) > 1e-9 || clip.Loops != 1)
             reason = "The group clip has a speed change or loop count. Reset those to 1 first.";
         return reason == null;
@@ -688,9 +705,13 @@ public static class Edits
         return true;
     }
 
-    private static string Label(OverlayItem o) => o.Label is { Length: > 0 } l ? $"\"{l}\"" : $"{o.Id}";
-    private static string Label(TextItem t) => t.Text.Length > 0 ? $"\"{Shorten(t.Text)}\"" : $"{t.Id}";
-    private static string Label(AudioClip a) => a.Label is { Length: > 0 } l ? $"\"{l}\"" : $"{a.Id}";
+    // Names for warnings and refusals: what the timeline shows, never an internal id like "o5".
+    private static string Label(Project p, OverlayItem o) => o.Label is { Length: > 0 } l ? $"\"{l}\""
+        : o.Kind == OverlayKind.Media ? $"\"{p.FindMedia(o.MediaId)?.FileName ?? "(missing media)"}\""
+        : o.Kind == OverlayKind.Box ? "colour box" : "blur box";
+    private static string Label(TextItem t) => t.Text.Length > 0 ? $"\"{Shorten(t.Text)}\"" : "text";
+    private static string Label(Project p, AudioClip a) => a.Label is { Length: > 0 } l ? $"\"{l}\""
+        : $"\"{p.FindMedia(a.MediaId)?.FileName ?? "(missing media)"}\"";
     private static string Shorten(string s) => s.Length <= 24 ? s : s[..21] + "...";
 }
 
@@ -698,7 +719,7 @@ public static class Edits
 public readonly record struct UndoView(int Playhead, double PixelsPerFrame, double Scroll);
 
 /// <summary>One undo or redo result: the project snapshot plus the context the edit belongs to.</summary>
-public sealed record UndoStep(Project Project, string Context, UndoView View);
+public sealed record UndoStep(Project Project, string Context, UndoView View, string Label);
 
 /// <summary>Snapshot-based undo/redo (projects are small, so whole-project JSON snapshots are cheap and robust).</summary>
 public sealed class UndoHistory
@@ -762,6 +783,6 @@ public sealed class UndoHistory
         // take the user back to where the edit happened.
         to.Add(entry with { Json = ProjectFile.Serialize(current) });
         _coalesceKey = null;
-        return new UndoStep(ProjectFile.Deserialize(entry.Json), entry.Context, entry.View);
+        return new UndoStep(ProjectFile.Deserialize(entry.Json), entry.Context, entry.View, entry.Label);
     }
 }

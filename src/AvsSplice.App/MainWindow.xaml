@@ -284,23 +284,17 @@
                             </StackPanel>
                         </GroupBox>
 
-                        <GroupBox x:Name="GroupGroup" Header="Group" Padding="6" Margin="0,0,0,8" Visibility="Collapsed">
-                            <StackPanel>
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                    <TextBlock Style="{StaticResource InspectorLabel}" Text="Name" />
-                                    <TextBox Grid.Column="1" x:Name="GroupNameBox" Style="{StaticResource InspectorBox}" ToolTip="Name of this group clip" />
-                                </Grid>
-                                <TextBlock x:Name="GroupStats" TextWrapping="Wrap" Margin="0,5,0,6" />
-                                <StackPanel Orientation="Horizontal">
-                                    <Button Style="{StaticResource BarButton}" x:Name="OpenGroupButton" Content="Open" Click="OnOpenGroup" ToolTip="Edit this group's contents (also double-click the clip)" />
-                                    <Button Style="{StaticResource BarButton}" x:Name="UngroupGroupButton" Content="Ungroup" Click="OnUngroup" ToolTip="Replace the clip with its contents (full length, speed 1, no loop)" />
-                                </StackPanel>
-                            </StackPanel>
-                        </GroupBox>
-
                         <GroupBox x:Name="SegmentGroup" Header="Segment" Padding="6" Margin="0,0,0,8">
-                            <Grid x:Name="SegmentFields">
+                            <StackPanel>
+                                <!-- Group clips only: what is inside, its length, Open/Ungroup. -->
+                                <StackPanel x:Name="GroupBlock" Visibility="Collapsed" Margin="0,0,0,6">
+                                    <TextBlock x:Name="GroupStats" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Style="{StaticResource BarButton}" x:Name="OpenGroupButton" Content="Open" Click="OnOpenGroup" ToolTip="Edit this group's contents (also double-click the clip)" />
+                                        <Button Style="{StaticResource BarButton}" x:Name="UngroupGroupButton" Content="Ungroup" Click="OnUngroup" ToolTip="Replace the clip with its contents (full length, speed 1, no loop)" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <Grid x:Name="SegmentFields">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
@@ -360,7 +354,8 @@
                                 <TextBox Grid.Row="13" Grid.Column="1" x:Name="TransFrames" Style="{StaticResource InspectorBox}" />
                                 <TextBlock Grid.Row="13" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Colour" />
                                 <ctl:ColorHexBox Grid.Row="13" Grid.Column="3" x:Name="TransColor" Style="{StaticResource ColorInspectorBox}" ToolTip="Hex colour, e.g. 000000 (black) or FFFFFF (white)" />
-                            </Grid>
+                                </Grid>
+                            </StackPanel>
                         </GroupBox>
 
                         <GroupBox x:Name="OverlayGroup" Header="Overlay" Padding="6" Margin="0,0,0,8">

@@ -169,13 +169,17 @@ public partial class MainWindow
     private void Undo()
     {
         var step = _history.UndoWithContext(_project);
-        if (step != null) ReplaceProject(step);
+        if (step == null) { SetStatus("Nothing to undo."); return; }
+        ReplaceProject(step);
+        SetStatus($"Undo: {step.Label}.");
     }
 
     private void Redo()
     {
         var step = _history.RedoWithContext(_project);
-        if (step != null) ReplaceProject(step);
+        if (step == null) { SetStatus("Nothing to redo."); return; }
+        ReplaceProject(step);
+        SetStatus($"Redo: {step.Label}.");
     }
 
     /// <summary>
@@ -331,8 +335,11 @@ public partial class MainWindow
             _settings.Save();
             RebuildRecentMenu();
             UpdateTitle();
-            ShowGeneratedScript(g);
-            SetStatus($"Saved {Path.GetFileName(_projectPath)} and {Path.GetFileName(avs)}.");
+            // Inside a group the Script tab and the timeline length label describe the group, so
+            // showing the whole-project script here would contradict the timeline on screen.
+            if (CurrentGroup == null) ShowGeneratedScript(g);
+            SetStatus($"Saved {Path.GetFileName(_projectPath)} and {Path.GetFileName(avs)}"
+                      + (CurrentGroup == null ? "." : " (the .avs is the whole project; the Script tab keeps showing the open group)."));
             return true;
         }
         catch (Exception ex)
@@ -618,6 +625,37 @@ public partial class MainWindow
 
     private MediaItem? SelectedMedia => MediaList.SelectedItem is MediaRow r ? _project.FindMedia(r.Id) : null;
 
+    /// <summary>
+    /// The media bin highlight and the timeline selection are separate things, and the inspector's
+    /// Media info follows the bin — so it could describe a file that is not the clip on screen.
+    /// Picking a timeline item therefore drops the highlight, except when that item uses exactly
+    /// the highlighted media (adding several clips of one file from the bin keeps working).
+    /// The Source tab keeps its media: <see cref="UpdateSourceTab"/> falls back to it.
+    /// </summary>
+    private void DropMediaHighlightForTimelinePick()
+    {
+        if (Timeline.Selection.Kind == TimelineItemKind.None) return;
+        if (SelectedMedia is not { } highlighted) return;
+        if (TimelineSelectionMediaId() == highlighted.Id) return;
+        _refreshingBin = true; // don't let the clear swap the Source tab out from under the user
+        try { MediaList.SelectedItem = null; }
+        finally { _refreshingBin = false; }
+    }
+
+    /// <summary>Media id behind the selected timeline item (null for groups, empty clips and text).</summary>
+    private string? TimelineSelectionMediaId()
+    {
+        var (kind, idx) = Timeline.Selection;
+        var tl = CurrentTimeline;
+        return kind switch
+        {
+            TimelineItemKind.Segment when (uint)idx < tl.Main.Count => tl.Main[idx].MediaId,
+            TimelineItemKind.Overlay when (uint)idx < tl.Overlays.Count => tl.Overlays[idx].MediaId,
+            TimelineItemKind.Audio when (uint)idx < tl.Audio.Count => tl.Audio[idx].MediaId,
+            _ => null,
+        };
+    }
+
     private void OnMediaSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         RefreshMediaInfo();
@@ -866,7 +904,7 @@ public partial class MainWindow
     {
         if (SelectedMedia is not { } m) return;
         int uses = Uses(m);
-        if (uses > 0 && MessageBox.Show(this, $"{m.FileName} is used {uses} time(s) (segments, audio clips or audio replacement). Remove it and those uses?", "Remove media",
+        if (uses > 0 && MessageBox.Show(this, $"{m.FileName} is used {uses} time(s) on the timeline(s) — as a clip, an overlay, text or audio, or as an audio replacement. Remove it and those uses?", "Remove media",
                 MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         Checkpoint("Remove media");
         Edits.RemoveMedia(_project, m);
@@ -884,7 +922,9 @@ public partial class MainWindow
 
     private void UpdateSourceTab()
     {
-        var media = SelectedMedia;
+        // Fall back to the open source: the bin highlight is dropped when a timeline item is
+        // picked, and that must not close (or switch) a Source tab the user is working in.
+        var media = SelectedMedia ?? _sourceMedia;
         if (!CanShowSource(media))
         {
             if (SourceTab.IsSelected) ShowTimeline();
@@ -1047,6 +1087,7 @@ public partial class MainWindow
         var b = Edits.SplitAt(_project, frame, CurrentTimeline)!;
         Timeline.SelectedIndex = CurrentTimeline.Main.IndexOf(b);
         ProjectChanged();
+        SetStatus($"Split at frame {frame}; the second clip is {b.Length} frames.");
     }
 
     private void OnSplit(object sender, RoutedEventArgs e) => Split();
@@ -1056,23 +1097,23 @@ public partial class MainWindow
     {
         var (kind, idx) = Timeline.Selection;
         var tl = CurrentTimeline;
+        string? status = null;
         switch (kind)
         {
             case TimelineItemKind.Segment:
             {
                 if (idx < 0 || idx >= tl.Main.Count) return;
                 var seg = tl.Main[idx];
-                if (seg.IsGroup)
-                {
-                    string name = _project.FindGroup(seg.GroupId)?.Name ?? "(missing group)";
-                    if (MessageBox.Show(this, $"Delete the group clip \"{name}\" and everything inside it?", "Delete group",
-                            MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-                }
+                string name = _project.ClipName(seg);
+                if (seg.IsGroup &&
+                    MessageBox.Show(this, $"Delete the group clip \"{name}\" and everything inside it?", "Delete group",
+                        MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
                 Checkpoint(seg.IsGroup ? "Delete group" : "Delete segment");
                 Edits.DeleteSegment(_project, tl, idx);
                 Timeline.Selection = tl.Main.Count > 0
                     ? new TimelineSel(TimelineItemKind.Segment, Math.Min(idx, tl.Main.Count - 1))
                     : TimelineSel.None;
+                status = seg.IsGroup ? $"Deleted the group clip \"{name}\" and everything inside it." : $"Deleted the clip \"{name}\".";
                 break;
             }
             case TimelineItemKind.Overlay:
@@ -1080,21 +1121,25 @@ public partial class MainWindow
                 Checkpoint("Delete overlay");
                 tl.Overlays.RemoveAt(idx);
                 Timeline.Selection = TimelineSel.None;
+                status = "Deleted the overlay.";
                 break;
             case TimelineItemKind.Text:
                 Checkpoint("Delete text");
                 tl.Texts.RemoveAt(idx);
                 Timeline.Selection = TimelineSel.None;
+                status = "Deleted the text.";
                 break;
             case TimelineItemKind.Audio:
                 Checkpoint("Delete audio clip");
                 tl.Audio.RemoveAt(idx);
                 Timeline.Selection = TimelineSel.None;
+                status = "Deleted the audio clip.";
                 break;
             default:
                 return;
         }
         ProjectChanged();
+        SetStatus(status);
     }
 
     private void AddText()

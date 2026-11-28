@@ -77,9 +77,10 @@ public partial class MainWindow
         _openTimelineScript = null;
         RebuildBreadcrumb();
         ShowTimeline(local);
+        string name = _project.GroupLabel(g);
         SetStatus(g.Content.Main.Count == 0
-            ? $"Group \"{g.Name}\" has no video clips — add one, or go back and fix the parent."
-            : $"Editing group \"{g.Name}\". Escape (or Close group) returns to the parent timeline.");
+            ? $"Group \"{name}\" has no video clips — add one, or go back and fix the parent."
+            : $"Editing group \"{name}\". Escape (or Close group) returns to the parent timeline.");
     }
 
     private void OnCloseGroup(object sender, RoutedEventArgs e) => CloseGroup();
@@ -109,7 +110,7 @@ public partial class MainWindow
         _openTimelineScript = null;
         RebuildBreadcrumb();
         ShowTimeline(Math.Clamp(Timeline.Playhead, 0, Math.Max(0, Timeline.Length - 1)));
-        SetStatus(CurrentGroup is { } g ? $"Editing group \"{g.Name}\"." : "Editing the project timeline.");
+        SetStatus(CurrentGroup is { } g ? $"Editing group \"{_project.GroupLabel(g)}\". Escape (or Close group) returns to the parent timeline." : "Editing the project timeline.");
     }
 
     /// <summary>After undo/redo the project may no longer contain the open group (or its parent clip).</summary>
@@ -146,7 +147,7 @@ public partial class MainWindow
         BreadcrumbPanel.Children.Add(Crumb("Project", 0, false));
         for (int i = 0; i < _levels.Count; i++)
         {
-            string name = _project.FindGroup(_levels[i].GroupId)?.Name ?? "(missing group)";
+            string name = _project.GroupLabel(_project.FindGroup(_levels[i].GroupId));
             BreadcrumbPanel.Children.Add(new TextBlock
             {
                 Text = "▸", VerticalAlignment = VerticalAlignment.Center,
@@ -243,7 +244,7 @@ public partial class MainWindow
         SetMultiSelect(false);
         ProjectChanged();
         Timeline.Selection = new TimelineSel(TimelineItemKind.Segment, tl.Main.IndexOf(clip));
-        SetStatus($"Grouped {plan.Segments.Count} video clip(s) into \"{_project.FindGroup(clip.GroupId)?.Name}\". Double-click it to edit its contents.");
+        SetStatus($"Grouped {plan.Segments.Count} video clip(s) into \"{_project.ClipName(clip)}\". Double-click it to edit its contents.");
     }
 
     private void OnOpenGroup(object sender, RoutedEventArgs e)
@@ -262,7 +263,7 @@ public partial class MainWindow
         }
         var g = _project.FindGroup(clip.GroupId);
         if (MessageBox.Show(this,
-                $"Replace \"{g?.Name}\" with its {g?.Content.Main.Count ?? 0} video clip(s) and its overlays/text/audio?",
+                $"Replace \"{_project.GroupLabel(g)}\" with its {g?.Content.Main.Count ?? 0} video clip(s) and its overlays/text/audio?",
                 "Ungroup", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         int index = Timeline.SelectedIndex;
         Checkpoint("Ungroup");

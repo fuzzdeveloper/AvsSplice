@@ -47,12 +47,13 @@ public sealed class Timeline
 
 /// <summary>
 /// A group (compound clip): its contents are a whole timeline of their own, played as one
-/// clip on the parent's video lane. Groups are one occurrence each (not reusable assets).
+/// clip on the parent's video lane. Groups are one occurrence each (not reusable assets), so a
+/// group has no name of its own — the user-facing name is the <see cref="Segment.Label"/> of the
+/// clip that stands for it (see <see cref="Project.GroupLabel"/>).
 /// </summary>
 public sealed class Group
 {
     public string Id { get; set; } = "";
-    public string Name { get; set; } = "";
     public Timeline Content { get; set; } = new();
 }
 

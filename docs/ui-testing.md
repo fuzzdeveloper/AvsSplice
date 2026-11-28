@@ -143,7 +143,7 @@ Measured on the real app (2026-11, `vids/testproject.avsproj`, 132 elements, 39 
   `SegFit`, `SegLabel`, `SegVolume`, `TransKind`, `TransFrames`, `OverlayStart`,
   `OverlayLength`, `OverlayProjectRange`, `OverlayOpacity`, `OverlayX/Y/Width/Height`,
   `TextStart`, `TextLength`, `TextProjectRange`, `TextBody`, `TextFont`, `TextSize`,
-  `GroupNameBox`, `GroupStats`, `OpenGroupButton`, `UngroupGroupButton`,
+  `GroupStats`, `OpenGroupButton`, `UngroupGroupButton`, `SegLabel` (a group's name),
   `CloseGroupButton`, `BreadcrumbPanel`.
 - Dialogs and message boxes as their own window (`AvsSplice Help` → `OK` = id `2`).
 
