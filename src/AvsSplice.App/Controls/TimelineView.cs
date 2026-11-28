@@ -774,12 +774,12 @@ public sealed class TimelineView : FrameworkElement
                 string name = o.Label is { Length: > 0 } l ? l
                     : o.Kind == OverlayKind.Box ? $"box {o.Width ?? 0}×{o.Height ?? 0}"
                     : o.Kind == OverlayKind.Blur ? $"blur {o.Width ?? 0}×{o.Height ?? 0}"
-                    : _project.FindMedia(o.MediaId)?.FileName ?? "(missing media)";
+                    : _project!.FindMedia(o.MediaId)?.FileName ?? "(missing media)";
                 dc.DrawText(Text(name, 11, dpi, Brushes.White, bold: true), new Point(r.X + 4, r.Y + 1));
                 // Second line like the main track's: source range (when there is one) and
                 // duration, then the settings that differ from the defaults.
                 var info = new List<string>();
-                if (Edits.OverlayHasSource(_project, o)) info.Add($"{o.In}–{o.Out}");
+                if (Edits.OverlayHasSource(_project!, o)) info.Add($"{o.In}–{o.Out}");
                 info.Add($"({FormatDuration(o.Length)})");
                 if (o.Opacity < 1) info.Add("op " + FormatNum(o.Opacity));
                 if (o.Kind == OverlayKind.Blur) info.Add("strength " + o.BlurStrength);
@@ -828,7 +828,7 @@ public sealed class TimelineView : FrameworkElement
             if (r.Width > 16)
             {
                 dc.PushClip(new RectangleGeometry(new Rect(r.X + 2, r.Y, r.Width - 4, r.Height)));
-                string name = a.Label is { Length: > 0 } l ? l : _project.FindMedia(a.MediaId)?.FileName ?? "(missing media)";
+                string name = a.Label is { Length: > 0 } l ? l : _project!.FindMedia(a.MediaId)?.FileName ?? "(missing media)";
                 dc.DrawText(Text(name, 11, dpi, Brushes.White, bold: true), new Point(r.X + 4, r.Y + 1));
                 var info = new List<string> { $"{a.In}–{a.Out}", $"({FormatDuration(a.Length)})" };
                 if (Math.Abs(a.Volume - 1) > 1e-9) info.Add("vol " + FormatNum(a.Volume));
@@ -1234,8 +1234,8 @@ public sealed class TimelineView : FrameworkElement
                 int sd = (int)Math.Round(d * (seg.Speed > 0 ? seg.Speed : 1));
                 // A group clip can only show frames its contents actually have.
                 int max = seg.IsGroup
-                    ? Math.Max(seg.In, Edits.GroupContentLength(_project, seg) - 1)
-                    : _project.FindMedia(seg.MediaId)?.FramesAt(Fps) is int total ? total - 1 : int.MaxValue;
+                    ? Math.Max(seg.In, Edits.GroupContentLength(_project!, seg) - 1)
+                    : _project!.FindMedia(seg.MediaId)?.FramesAt(Fps) is int total ? total - 1 : int.MaxValue;
                 int newIn = seg.In;
                 int newOut = Math.Clamp(_origOut + sd, _origIn, max);
                 // Keep at least one timeline frame (very high speeds can round a short range to 0).
@@ -1252,7 +1252,7 @@ public sealed class TimelineView : FrameworkElement
                 // only changes the length. Both are limited by the source left after the in point.
                 var o = tl.Overlays[_dragItem.Index];
                 var (newStart, newLength) = Edits.TrimPinnedIn(_origStart, _origLength, d,
-                    startEdge, Edits.OverlayMaxLength(_project, o), MaxItemEnd);
+                    startEdge, Edits.OverlayMaxLength(_project!, o), MaxItemEnd);
                 if (newStart == o.Start && newLength == o.Length) return;
                 StartEdit("Trim overlay");
                 (o.Start, o.Length) = (newStart, newLength);
@@ -1273,7 +1273,7 @@ public sealed class TimelineView : FrameworkElement
             {
                 var a = tl.Audio[_dragItem.Index];
                 var (newStart, newLength) = Edits.TrimPinnedIn(_origStart, _origLength, d,
-                    startEdge, Edits.AudioMaxLength(_project, a), MaxItemEnd);
+                    startEdge, Edits.AudioMaxLength(_project!, a), MaxItemEnd);
                 int newOut = a.In + newLength - 1;
                 if (newStart == a.Start && newOut == a.Out) return;
                 StartEdit("Trim audio clip");
