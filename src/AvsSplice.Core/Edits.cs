@@ -263,9 +263,14 @@ public static class Edits
         return true;
     }
 
-    /// <summary>Trim a timeline range without changing its source in point. Always enforce
-    /// the available source length, including for previously overlong ranges.</summary>
-    public static (int Start, int Length) TrimPinnedIn(int start, int length, int delta, bool startEdge, int available)
+    /// <summary>
+    /// Trim a timeline range without changing its source in point. Always enforce the available
+    /// source length, including for previously overlong ranges. The end can't be dragged past
+    /// <paramref name="maxEnd"/> (the last frame of the video); an end that is already past it
+    /// (the inspector doesn't clamp) stays put instead of jumping in, and can only be dragged back.
+    /// </summary>
+    public static (int Start, int Length) TrimPinnedIn(int start, int length, int delta, bool startEdge, int available,
+        int maxEnd = int.MaxValue)
     {
         int end = start + length - 1;
         if (startEdge)
@@ -273,7 +278,17 @@ public static class Edits
             int newStart = (int)Math.Clamp((long)start + delta, Math.Max(0, end - available + 1), end);
             return (newStart, end - newStart + 1);
         }
-        return (start, (int)Math.Clamp((long)length + delta, 1, available));
+
+        long newEnd = (long)end + delta;
+        if (delta >= 0)
+        {
+            // The source limit is always enforced (an overlong range snaps back in). The video's
+            // last frame is a limit too, except for an end that is already past it: that one can
+            // only be dragged back, never pushed further out.
+            newEnd = Math.Min(newEnd, (long)start + available - 1);
+            newEnd = Math.Min(newEnd, Math.Max(end, maxEnd));
+        }
+        return (start, (int)(Math.Max(newEnd, start) - start + 1));
     }
 
     private static int FreeLane(IEnumerable<(int Lane, int Start, int End)> items, int start, int end, int from = 0)

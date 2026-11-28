@@ -21,7 +21,7 @@ public partial class MainWindow
             () =>
             {
                 if (g.FrameCount == 0) return (null, "The timeline is empty.");
-                if (g.Errors.Count > 0) return (null, "Fix these first:\n" + string.Join("\n", g.Errors));
+                if (g.Errors.Count > 0) return (null, "Fix these first:\n" + string.Join("\n", g.Errors.Select(e => e.Describe())));
                 string path = Path.Combine(_tempDir, "export.avs");
                 File.WriteAllText(path, g.Text);
                 return (path, null);

@@ -1,4 +1,4 @@
-using AvsSplice.Core;
+﻿using AvsSplice.Core;
 using AvsSplice.Core.Generation;
 using AvsSplice.Core.Model;
 
@@ -137,7 +137,7 @@ public class M3cTests
         var (p2, m2) = Setup();
         Edits.AddSegment(p2, m2, 0, 9).Crop = new CropRect { Left = 1000, Right = 920 };
         var g2 = ScriptGenerator.Generate(p2);
-        Assert.Contains(g2.Errors, e => e.Contains("removes the whole"));
+        Assert.Contains(g2.Errors, e => e.Text.Contains("removes the whole"));
         Assert.DoesNotContain(".Crop(", g2.Text);
     }
 
@@ -158,7 +158,7 @@ public class M3cTests
         Assert.Contains("s2 = m1_crop.Trim(10", s);
         Assert.Contains("s3 = m1_crop.Trim(20", s);
         Assert.Contains("m1_crop2 = m1_crop2.Crop(2, 0, -4, 0)", s);
-        Assert.Contains(g.Warnings, w => w.Contains("rounded"));
+        Assert.Contains(g.Warnings, w => w.Text.Contains("rounded"));
         Assert.Contains("s1 = m1.Trim(0", s);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(s, @"^m1_crop = FFVideoSource", System.Text.RegularExpressions.RegexOptions.Multiline));
     }
@@ -181,6 +181,6 @@ public class M3cTests
         Assert.Contains("m1 = m1.FadeIn0(4)", g.Text);
 
         b.X = 400;
-        Assert.Contains(ScriptGenerator.Generate(p).Warnings, w => w.Contains("outside the frame"));
+        Assert.Contains(ScriptGenerator.Generate(p).Warnings, w => w.Text.Contains("outside the frame"));
     }
 }

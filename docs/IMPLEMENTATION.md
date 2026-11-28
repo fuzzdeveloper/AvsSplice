@@ -1,4 +1,4 @@
-# AvsSplice – implementation overview
+﻿# AvsSplice – implementation overview
 
 How the code is put together today. For goals, the agreed design, milestones and
 progress, see [`design.md`](design.md). Keep both files current when changing things.
@@ -132,7 +132,12 @@ AvsSplice.slnx
   (`Chr(34)` concatenation, any text), `Color` (`$RRGGBB`), `Float`, `Comment`.
 - `Generation/ScriptGenerator`: `Generate(project)` → `GeneratedScript { Text, Errors,
   Warnings, FrameCount }`; `GenerateMediaPreview(project, media, fit)` for the source
-  viewer. Emitted order:
+  viewer. Errors/warnings are `ScriptProblem { IsError, Kind (Video/Overlay/Text/Audio/
+  Project), Variable, Text }` (`ScriptProblem.cs`): `Text` is a plain sentence used by the
+  timeline bar, `Describe()` prefixes the script variable (`"o3: …"`) for the Script tab.
+  Overlay variables are `o<position in the overlay list + 1>` (also used for `p`/`m`), audio
+  clips `a<position in the emitted list + 1>`, text items `t<…>`, so a message can name the
+  same variable the script uses even for an item that isn't drawn. Emitted order:
   1. header comment, `LoadPlugin` for the selected file decoder (FFMS2 or L-SMASH);
      `GeneratorOptions.Ffms2Path` / `LsmashPath` come from app tool discovery. One scoped
      `Import(path, utf8=true)` per used `.avs` source. The helper keeps child local
@@ -239,6 +244,12 @@ AvsSplice.slnx
   its local StaticResource lookup runs before attachment and would find the light
   framework Button style instead. MainWindow.Project uses DarkError/DarkAccent for
   media-bin status colours; Script tab secondary/warning text uses the shared palette.
+  The timeline toolbar shows only the first script problem (`Errors` before `Warnings`) on
+  the same centred line as the segment/frame count: one `TextBlock` (`TimelineInfo`) with a
+  grey info `Run` and an orange `TimelineWarningRun`, using `Text` only (no variable). It is
+  clipped (`ClipToBounds`) rather than ellipsized: WPF draws the trimming ellipsis in the
+  TextBlock's own foreground, so it came out grey after orange text (user spotted it). No
+  "n more" hint – further problems appear as the first is fixed.
 - `MainWindow` is split into partial files:
   - `MainWindow.xaml(.cs)`: layout (menus; media bin left; centre tabs **Preview / Script / Source**;
     inspector right; timeline bottom), timeline regeneration to `%TEMP%\AvsSplice\<pid>\timeline.avs`
@@ -372,7 +383,11 @@ AvsSplice.slnx
   while the previous end was visible (`_lastContentEnd`). Shrinking never rescales.
   `SelectAdjacentItem(dir)` (Up/Down, from `MainWindow.OnPreviewKeyDown`) steps through all
   items in row order (segments, then overlay/text/audio lanes top-down, by start; starts at
-  the segment under the playhead) and scrolls the item into view. Main-track segments
+  the segment under the playhead) and scrolls the item into view. Overlay/text/audio moves
+  and right-edge trims are clamped to `MaxItemEnd` (the main track's last frame) through
+  `Edits.TrimPinnedIn(..., maxEnd)`; an item that is already past the end (inspector edits
+  are not clamped) can only be dragged back in, never further out. With no main track there
+  is no limit (the items define the length). The video lane is never clamped. Main-track segments
   now only expose right-edge trimming (Out, or loop count for looped segments);
   left-edge trimming is disabled in hit testing and guarded in the trim handler.
   In points remain inspector-editable. Other lane edge controls are unchanged.

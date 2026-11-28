@@ -1,4 +1,4 @@
-using AvsSplice.Avs;
+﻿using AvsSplice.Avs;
 using AvsSplice.Core;
 using AvsSplice.Core.Generation;
 using AvsSplice.Core.Model;
@@ -103,10 +103,10 @@ public class EmptyClipTests
     {
         var p = new Project();
         p.Timeline.Main.Add(new Segment { Id = "s1", MediaId = "missing", Out = 9 });
-        Assert.Contains(ScriptGenerator.Generate(p).Errors, e => e.Contains("missing media"));
+        Assert.Contains(ScriptGenerator.Generate(p).Errors, e => e.Text.Contains("missing media"));
         p.Timeline.Main.Clear();
         Edits.AddEmptyClip(p).EmptyColor = 0x1000000;
-        Assert.Contains(ScriptGenerator.Generate(p).Errors, e => e.Contains("invalid empty-clip colour"));
+        Assert.Contains(ScriptGenerator.Generate(p).Errors, e => e.Text.Contains("invalid empty-clip colour"));
     }
 
     [Theory]

@@ -99,6 +99,25 @@ public class AudioEditingTests
         Assert.Equal((start, length), Edits.TrimPinnedIn(30, 100, delta, left, available));
     }
 
+    // Dragging a right edge also stops at the end of the video (maxEnd = its last frame).
+    [Theory]
+    [InlineData(100, int.MaxValue, 149, 120)] // grows up to the video's last frame
+    [InlineData(20, int.MaxValue, 140, 111)]
+    [InlineData(20, int.MaxValue, 100, 100)]  // already past the end: no further growth
+    [InlineData(-50, int.MaxValue, 100, 50)]  // dragging back in still works
+    [InlineData(20, 110, int.MaxValue, 110)]  // the source can still be the limit
+    public void Trim_StopsTheEndAtTheEndOfTheVideo(int delta, int available, int maxEnd, int length)
+    {
+        Assert.Equal((30, length), Edits.TrimPinnedIn(30, 100, delta, false, available, maxEnd));
+    }
+
+    [Fact]
+    public void Trim_TheStartEdgeIgnoresTheEndOfTheVideo()
+    {
+        // The start edge only shortens the item; the end stays where it was.
+        Assert.Equal((50, 80), Edits.TrimPinnedIn(30, 100, 20, true, int.MaxValue, 100));
+    }
+
     [Fact]
     public void Fps30To15_RescalesNonzeroInAndLengthIndependently()
     {

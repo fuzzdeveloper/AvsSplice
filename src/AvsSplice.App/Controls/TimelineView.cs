@@ -156,6 +156,15 @@ public sealed class TimelineView : FrameworkElement
     public int Length => _project == null ? 0
         : _project.Timeline.Main.Count > 0 ? _project.Timeline.LayoutMain().Length : ContentEnd;
 
+    /// <summary>
+    /// Last frame (inclusive) that an overlay, text item or audio clip may reach: the end of the
+    /// main track. Without a main track there is no limit – the items themselves define the length.
+    /// Dragging is limited to this (the inspector isn't); the video lane itself is never limited.
+    /// </summary>
+    private int MaxItemEnd => _project != null && _project.Timeline.Main.Count > 0
+        ? _project.Timeline.LayoutMain().Length - 1
+        : int.MaxValue;
+
     /// <summary>Last frame (exclusive) used by anything on the timeline.</summary>
     private int ContentEnd
     {
@@ -909,7 +918,7 @@ public sealed class TimelineView : FrameworkElement
                 // only changes the length. Both are limited by the source left after the in point.
                 var o = tl.Overlays[_dragItem.Index];
                 var (newStart, newLength) = Edits.TrimPinnedIn(_origStart, _origLength, d,
-                    startEdge, Edits.OverlayMaxLength(_project, o));
+                    startEdge, Edits.OverlayMaxLength(_project, o), MaxItemEnd);
                 if (newStart == o.Start && newLength == o.Length) return;
                 StartEdit("Trim overlay");
                 (o.Start, o.Length) = (newStart, newLength);
@@ -918,9 +927,9 @@ public sealed class TimelineView : FrameworkElement
             case TimelineItemKind.Text:
             {
                 var t = tl.Texts[_dragItem.Index];
-                int end = _origStart + _origLength - 1;
-                int newStart = startEdge ? Math.Clamp(_origStart + d, 0, end) : t.Start;
-                int newLength = startEdge ? end - newStart + 1 : Math.Max(1, _origLength + d);
+                // Text has no source length, so only the end of the video limits it.
+                var (newStart, newLength) = Edits.TrimPinnedIn(_origStart, _origLength, d,
+                    startEdge, int.MaxValue, MaxItemEnd);
                 if (newStart == t.Start && newLength == t.Length) return;
                 StartEdit("Trim text");
                 (t.Start, t.Length) = (newStart, newLength);
@@ -930,7 +939,7 @@ public sealed class TimelineView : FrameworkElement
             {
                 var a = tl.Audio[_dragItem.Index];
                 var (newStart, newLength) = Edits.TrimPinnedIn(_origStart, _origLength, d,
-                    startEdge, Edits.AudioMaxLength(_project, a));
+                    startEdge, Edits.AudioMaxLength(_project, a), MaxItemEnd);
                 int newOut = a.In + newLength - 1;
                 if (newStart == a.Start && newOut == a.Out) return;
                 StartEdit("Trim audio clip");
@@ -945,21 +954,29 @@ public sealed class TimelineView : FrameworkElement
     /// <summary>Live move of an overlay / text item / audio clip: start by <paramref name="d"/> frames, lane from the mouse row.</summary>
     private void MoveItem(int d, double y)
     {
-        int start = Math.Max(0, _origStart + d);
         var tl = _project!.Timeline;
-        int curStart, curLane;
+        int curStart, curLane, curLength;
         switch (_dragItem.Kind)
         {
             case TimelineItemKind.Overlay:
-                (curStart, curLane) = (tl.Overlays[_dragItem.Index].Start, tl.Overlays[_dragItem.Index].Lane);
+                (curStart, curLane, curLength) = (tl.Overlays[_dragItem.Index].Start, tl.Overlays[_dragItem.Index].Lane,
+                    tl.Overlays[_dragItem.Index].Length);
                 break;
             case TimelineItemKind.Text:
-                (curStart, curLane) = (tl.Texts[_dragItem.Index].Start, tl.Texts[_dragItem.Index].Lane);
+                (curStart, curLane, curLength) = (tl.Texts[_dragItem.Index].Start, tl.Texts[_dragItem.Index].Lane,
+                    tl.Texts[_dragItem.Index].Length);
                 break;
             default:
-                (curStart, curLane) = (tl.Audio[_dragItem.Index].Start, tl.Audio[_dragItem.Index].Lane);
+                (curStart, curLane, curLength) = (tl.Audio[_dragItem.Index].Start, tl.Audio[_dragItem.Index].Lane,
+                    tl.Audio[_dragItem.Index].Length);
                 break;
         }
+
+        // Don't drag an item past the end of the video. An item that is already too long, or was
+        // put past the end in the inspector, can still be dragged back in but not further out.
+        int start = Math.Max(0, _origStart + d);
+        long maxStart = Math.Max(_origStart, (long)MaxItemEnd - curLength + 1);
+        if (start > maxStart) start = (int)Math.Max(0, maxStart);
 
         // Lane from the mouse row within the item's own group; past the last lane = a new lane.
         int lanes = _dragItem.Kind switch

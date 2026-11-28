@@ -1,4 +1,4 @@
-using AvsSplice.Avs;
+﻿using AvsSplice.Avs;
 using AvsSplice.Core.Generation;
 using AvsSplice.Core.Media;
 using AvsSplice.Core.Model;
@@ -229,7 +229,7 @@ public class GeneratorRuntimeTests(ITestOutputHelper output)
         var g = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = Ffms2Path });
         output.WriteLine(g.Text);
         Assert.Empty(g.Errors);
-        Assert.Contains(g.Warnings, x => x.Contains("differs in length"));
+        Assert.Contains(g.Warnings, x => x.Text.Contains("differs in length"));
 
         using var env = new ScriptEnvironment();
         using var outClip = env.Eval(g.Text);
@@ -510,7 +510,7 @@ public class GeneratorRuntimeTests(ITestOutputHelper output)
         output.WriteLine(g.Text);
         Assert.Empty(g.Errors);
         Assert.Equal(250, g.FrameCount);
-        Assert.Contains(g.Warnings, w => w.Contains("last frame is held"));
+        Assert.Contains(g.Warnings, w => w.Text.Contains("last frame is held"));
         Assert.Contains(".Loop(-1", g.Text);
 
         var plain = new Project { Settings = p.Settings, Media = p.Media, Timeline = new Timeline { Main = p.Timeline.Main } };
@@ -543,7 +543,7 @@ public class GeneratorRuntimeTests(ITestOutputHelper output)
         Assert.Empty(g.Errors);
         Assert.Contains(".Trim(100, length=20)", g.Text);
         Assert.DoesNotContain(".Loop(-1", g.Text);
-        Assert.DoesNotContain(g.Warnings, w => w.Contains("last frame is held"));
+        Assert.DoesNotContain(g.Warnings, w => w.Text.Contains("last frame is held"));
 
         var plain = new Project { Settings = p.Settings, Media = p.Media, Timeline = new Timeline { Main = p.Timeline.Main } };
         using var env = new ScriptEnvironment();

@@ -5,7 +5,16 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 ## Progress (keep updated)
 
-Last updated: moving between inspector text fields (e.g. Fade in / Fade out / Fade
+Last updated: overlays, text and audio clips can no longer be dragged past the end of the
+video (moves and right-edge trims clamp to the main track's last frame; the inspector is
+not clamped, and the video lane itself never is, so trimming/deleting video that leaves
+items overhanging still just warns). The timeline bar shows the first script problem as a
+plain orange sentence on the same row as the segment/frame count (e.g. "Overlay is cut
+off at the end of the video (70 frames).", truncated to fit), while the Script tab keeps
+the same full messages with their script variable names: problems are now
+`ScriptProblem { IsError, Kind, Variable, Text }` instead of strings. Text that runs past
+the end is now warned about too (it already was silently cut). 232 tests pass. Before
+that: moving between inspector text fields (e.g. Fade in / Fade out / Fade
 colour) no longer sometimes needs a second click; an unchanged/invalid field losing
 focus was force-refreshing and clearing the focus of the field just clicked. Timeline
 clicks now hit-test before committing a focused inspector edit, only open on a
@@ -903,3 +912,19 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
   regenerated on save, so no compatibility concern). The `.avsproj` project extension is
   unchanged. There is no migration of old `%APPDATA%\AvsEditor` settings (the app has
   not been released, so no need).
+- Dragging an overlay, text item or audio clip is clamped to the end of the video (moves
+  and right-edge trims): the timeline stops at the end instead of letting the user push
+  an item into a state that only warns, which was confusing ("small warning, details in
+  another tab"). Only drags are clamped. Inspector edits, dropping new media and the video
+  lane itself are not: the user may still shorten or delete video that leaves items
+  overhanging, and that simply warns. An item that is already past the end (inspector,
+  old project) can be dragged back in but not further out, so nothing jumps unexpectedly.
+- Script problems are structured (`ScriptProblem`: kind + script variable + plain text)
+  instead of pre-formatted strings, so the timeline bar can say "Overlay is cut off at the
+  end of the video (70 frames)." without the script variable name (`o3` means nothing to
+  the user, and Simple mode has no Script tab), while the Script tab keeps showing
+  "o3: …" and the same full messages. Only the first problem is shown by the timeline (errors
+  before warnings), on the same row and truncated to fit; there is no "n more" hint, because
+  the next one simply appears once the first is fixed. Errors that break the script still show the
+  red preview box, which is what the generator's `Errors` do to the script; this change
+  only adds the orange text, it doesn't replace that.

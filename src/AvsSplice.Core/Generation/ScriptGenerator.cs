@@ -18,9 +18,9 @@ public sealed class GeneratedScript
 {
     public string Text { get; init; } = "";
     /// <summary>Problems that make the script unusable (it still renders a placeholder).</summary>
-    public IReadOnlyList<string> Errors { get; init; } = [];
+    public IReadOnlyList<ScriptProblem> Errors { get; init; } = [];
     /// <summary>Things that work but may not be what the user wants.</summary>
-    public IReadOnlyList<string> Warnings { get; init; } = [];
+    public IReadOnlyList<ScriptProblem> Warnings { get; init; } = [];
     /// <summary>Total length of the timeline in frames.</summary>
     public int FrameCount { get; init; }
 }
@@ -35,8 +35,8 @@ public sealed class ScriptGenerator
     private readonly Project _project;
     private readonly ProjectSettings _s;
     private readonly GeneratorOptions _options;
-    private readonly List<string> _errors = [];
-    private readonly List<string> _warnings = [];
+    private readonly List<ScriptProblem> _errors = [];
+    private readonly List<ScriptProblem> _warnings = [];
     private readonly StringBuilder _sb = new();
     private bool _emittedDownmix51;
 
@@ -71,15 +71,15 @@ public sealed class ScriptGenerator
         foreach (var seg in main)
         {
             var media = _project.FindMedia(seg.MediaId);
-            if (!seg.IsEmpty && media == null) { _errors.Add($"Segment {seg.Id} refers to missing media '{seg.MediaId}'."); continue; }
-            if (!seg.IsEmpty && media!.Kind == MediaKind.Audio) { _errors.Add($"{media.FileName} is audio-only and can't be on the main track."); continue; }
+            if (!seg.IsEmpty && media == null) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} refers to missing media '{seg.MediaId}'."); continue; }
+            if (!seg.IsEmpty && media!.Kind == MediaKind.Audio) { Error(ScriptProblemKind.Video, "", $"{media.FileName} is audio-only and can't be on the main track."); continue; }
             string name = seg.IsEmpty ? "Empty clip" : media!.FileName;
-            if (seg.In < 0 || seg.Out < seg.In) { _errors.Add($"Segment {seg.Id} ({name}) has an invalid range {seg.In}..{seg.Out}."); continue; }
-            if (!(seg.Speed > 0) || double.IsInfinity(seg.Speed)) { _errors.Add($"Segment {seg.Id} ({name}) has an invalid speed {seg.Speed}."); continue; }
-            if (seg.Loops < 1) { _errors.Add($"Segment {seg.Id} ({name}) has an invalid loop count {seg.Loops}."); continue; }
-            if (seg.Length <= 0) { _errors.Add($"Segment {seg.Id} ({name}) is too short for speed {Float(seg.Speed)} (no frames left)."); continue; }
-            if (seg.Crop is { } c && (c.Left < 0 || c.Top < 0 || c.Right < 0 || c.Bottom < 0)) { _errors.Add($"Segment {seg.Id} ({name}) has a negative crop."); continue; }
-            if (seg.EmptyColor is < 0 or > 0xFFFFFF) { _errors.Add($"Segment {seg.Id} has an invalid empty-clip colour."); continue; }
+            if (seg.In < 0 || seg.Out < seg.In) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} ({name}) has an invalid range {seg.In}..{seg.Out}."); continue; }
+            if (!(seg.Speed > 0) || double.IsInfinity(seg.Speed)) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} ({name}) has an invalid speed {seg.Speed}."); continue; }
+            if (seg.Loops < 1) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} ({name}) has an invalid loop count {seg.Loops}."); continue; }
+            if (seg.Length <= 0) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} ({name}) is too short for speed {Float(seg.Speed)} (no frames left)."); continue; }
+            if (seg.Crop is { } c && (c.Left < 0 || c.Top < 0 || c.Right < 0 || c.Bottom < 0)) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} ({name}) has a negative crop."); continue; }
+            if (seg.EmptyColor is < 0 or > 0xFFFFFF) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} has an invalid empty-clip colour."); continue; }
             validSegments.Add(seg);
             if (seg.IsEmpty || media == null) continue;
 
@@ -107,9 +107,9 @@ public sealed class ScriptGenerator
         foreach (var a in tl.Audio)
         {
             var media = _project.FindMedia(a.MediaId);
-            if (media == null) { _errors.Add($"Audio clip {a.Id} refers to missing media '{a.MediaId}'."); continue; }
-            if (!media.CanProvideAudio) { _errors.Add($"{media.FileName} has no audio."); continue; }
-            if (a.In < 0 || a.Out < a.In || a.Start < 0) { _errors.Add($"Audio clip {a.Id} ({media.FileName}) has an invalid range."); continue; }
+            if (media == null) { Error(ScriptProblemKind.Audio, "", $"Audio clip {a.Id} refers to missing media '{a.MediaId}'."); continue; }
+            if (!media.CanProvideAudio) { Error(ScriptProblemKind.Audio, "", $"{media.FileName} has no audio."); continue; }
+            if (a.In < 0 || a.Out < a.In || a.Start < 0) { Error(ScriptProblemKind.Audio, "", $"Audio clip {a.Id} ({media.FileName}) has an invalid range."); continue; }
             audioClips.Add((a, media));
         }
         var audioMedia = audioClips.Select(x => x.Media).Distinct().ToList();
@@ -120,25 +120,25 @@ public sealed class ScriptGenerator
         var overlayItems = new List<(OverlayItem Item, MediaItem? Media, MediaItem? MaskMedia)>();
         foreach (var o in tl.Overlays)
         {
-            if (o.Length <= 0) { _errors.Add($"Overlay {OverlayLabel(o)} has no length."); continue; }
-            if (o.Start < 0) { _errors.Add($"Overlay {OverlayLabel(o)} starts before the start of the timeline."); continue; }
+            if (o.Length <= 0) { Error(ScriptProblemKind.Overlay, "", $"Overlay {OverlayLabel(o)} has no length."); continue; }
+            if (o.Start < 0) { Error(ScriptProblemKind.Overlay, "", $"Overlay {OverlayLabel(o)} starts before the start of the timeline."); continue; }
             MediaItem? media = null, maskMedia = null;
             if (o.Kind == OverlayKind.Media)
             {
                 media = _project.FindMedia(o.MediaId);
-                if (media == null) { _errors.Add($"Overlay {OverlayLabel(o)} refers to missing media '{o.MediaId}'."); continue; }
-                if (media.Kind == MediaKind.Audio) { _errors.Add($"{media.FileName} is audio-only and can't be used as an overlay."); continue; }
+                if (media == null) { Error(ScriptProblemKind.Overlay, "", $"Overlay {OverlayLabel(o)} refers to missing media '{o.MediaId}'."); continue; }
+                if (media.Kind == MediaKind.Audio) { Error(ScriptProblemKind.Overlay, "", $"{media.FileName} is audio-only and can't be used as an overlay."); continue; }
             }
             else if (o.Width is not > 0 || o.Height is not > 0)
             {
-                _errors.Add($"Overlay {OverlayLabel(o)} ({o.Kind.ToString().ToLowerInvariant()}) needs a positive width and height.");
+                Error(ScriptProblemKind.Overlay, "", $"Overlay {OverlayLabel(o)} ({o.Kind.ToString().ToLowerInvariant()}) needs a positive width and height.");
                 continue;
             }
             if (o.Mask == OverlayMask.MaskClip && o.Kind != OverlayKind.Blur)
             {
                 maskMedia = _project.FindMedia(o.MaskMediaId ?? "");
-                if (maskMedia == null) { _errors.Add($"Overlay {OverlayLabel(o)} has no mask media (or it is missing)."); continue; }
-                if (maskMedia.Kind == MediaKind.Audio) { _errors.Add($"{maskMedia.FileName} is audio-only and can't supply a mask."); continue; }
+                if (maskMedia == null) { Error(ScriptProblemKind.Overlay, "", $"Overlay {OverlayLabel(o)} has no mask media (or it is missing)."); continue; }
+                if (maskMedia.Kind == MediaKind.Audio) { Error(ScriptProblemKind.Overlay, "", $"{maskMedia.FileName} is audio-only and can't supply a mask."); continue; }
             }
             overlayItems.Add((o, media, maskMedia));
         }
@@ -224,7 +224,7 @@ public sealed class ScriptGenerator
 
             string label = seg.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
             if (media?.FramesAt(_s.Fps) is int total && seg.Out >= total)
-                _warnings.Add($"Segment {i + 1} ({media.FileName}) ends at frame {seg.Out}, past the end of the media ({(media.IsMeasured(_s.Fps) ? "" : "~")}{total} frames).");
+                Warn(ScriptProblemKind.Video, sv, $"{media.FileName} ends at frame {seg.Out}, past the end of the media ({(media.IsMeasured(_s.Fps) ? "" : "~")}{total} frames).");
             // Order: trim -> speed -> loop -> volume (crop and fit happen in the source variable).
             var fx = new List<string>();
             var notes = new List<string>();
@@ -265,7 +265,7 @@ public sealed class ScriptGenerator
                     int max = Math.Min(prev.Length, cur.Length);
                     if (n > max)
                     {
-                        _warnings.Add($"Dissolve between segments {i} and {i + 1} shortened from {n} to {max} frames (segments too short).");
+                        Warn(ScriptProblemKind.Video, "", $"Dissolve between segments {i} and {i + 1} shortened from {n} to {max} frames (segments too short).");
                         n = max;
                     }
                     Line($"last = Dissolve(last, {sv}, {n})");
@@ -277,7 +277,7 @@ public sealed class ScriptGenerator
                     int nOut = Math.Min(t.Frames, prev.Length);
                     int nIn = Math.Min(t.Frames, cur.Length);
                     if (nOut < t.Frames || nIn < t.Frames)
-                        _warnings.Add($"Fade between segments {i} and {i + 1} shortened (segments too short).");
+                        Warn(ScriptProblemKind.Video, "", $"Fade between segments {i} and {i + 1} shortened (segments too short).");
                     Line($"last = last.FadeOut0({nOut}, color={Color(t.Color)}) ++ {sv}.FadeIn0({nIn}, color={Color(t.Color)})");
                     length += cur.Length;
                     break;
@@ -326,21 +326,27 @@ public sealed class ScriptGenerator
     /// </summary>
     private void EmitOverlayItems(int length, List<(OverlayItem Item, MediaItem? Media, MediaItem? MaskMedia)> overlays)
     {
-        foreach (var (o, _, _) in overlays.Where(x => x.Item.Start >= length))
-            _warnings.Add($"Overlay {OverlayLabel(o)} starts after the end of the video and is not shown.");
-        var shown = overlays.Where(x => x.Item.Start < length)
-            .OrderBy(x => x.Item.Lane).ThenBy(x => x.Item.Start).ThenBy(x => x.Item.Id).ToList();
+        // Variables are numbered by position in the overlay list (not by drawing order), so every
+        // message about an overlay can name the same "o<n>" the script uses – even one that
+        // isn't drawn at all because it starts past the end of the video.
+        string Var(int index) => "o" + (index + 1);
+        var shown = overlays.Select((Entry, Index) => (Entry, Index))
+            .Where(x => x.Entry.Item.Start < length)
+            .OrderBy(x => x.Entry.Item.Lane).ThenBy(x => x.Entry.Item.Start).ThenBy(x => x.Entry.Item.Id).ToList();
+        for (int i = 0; i < overlays.Count; i++)
+            if (overlays[i].Item.Start >= length)
+                Warn(ScriptProblemKind.Overlay, Var(i), "Overlay starts after the end of the video and is not shown.");
         if (shown.Count == 0) return;
 
         Line();
         Line("# ---- overlays (pictures over the main track; lane 0 first, so higher lanes are on top) ----");
-        int k = 0;
-        foreach (var (o, media, maskMedia) in shown)
+        foreach (var (entry, index) in shown)
         {
-            k++;
+            var (o, media, maskMedia) = entry;
+            int k = index + 1;
             int s = o.Start, e = Math.Min(o.End, length - 1), n = e - s + 1;
             if (n < o.Length)
-                _warnings.Add($"Overlay {OverlayLabel(o)} is cut off at the end of the video ({o.Length - n} frames).");
+                Warn(ScriptProblemKind.Overlay, Var(index), $"Overlay is cut off at the end of the video ({o.Length - n} frames).");
 
             if (o.Kind == OverlayKind.Blur)
             {
@@ -349,7 +355,7 @@ public sealed class ScriptGenerator
             }
 
             string pic = "p" + k;
-            var (pw, ph) = EmitOverlayPicture(pic, o, media, n);
+            var (pw, ph) = EmitOverlayPicture(pic, o, media, n, Var(index));
             string? mask = EmitOverlayMask("m" + k, o, pic, maskMedia, n, pw, ph);
 
             var args = new List<string> { pic };
@@ -390,7 +396,7 @@ public sealed class ScriptGenerator
         int w = x1 - x0, h = y1 - y0;
         if (w < 2 || h < 2)
         {
-            _warnings.Add($"Blur {OverlayLabel(o)} is outside the frame and has no effect.");
+            Warn(ScriptProblemKind.Overlay, "o" + k, "Blur is outside the frame and has no effect.");
             return;
         }
         int strength = Math.Clamp(o.BlurStrength, 2, 100);
@@ -414,7 +420,7 @@ public sealed class ScriptGenerator
     }
 
     /// <summary>Emits the overlay picture clip and returns its size in pixels.</summary>
-    private (int Width, int Height) EmitOverlayPicture(string pic, OverlayItem o, MediaItem? media, int n)
+    private (int Width, int Height) EmitOverlayPicture(string pic, OverlayItem o, MediaItem? media, int n, string ovVar)
     {
         if (o.Kind == OverlayKind.Box)
         {
@@ -432,13 +438,13 @@ public sealed class ScriptGenerator
             int left = total - inFrame;
             if (left <= 0)
             {
-                _warnings.Add($"Overlay {OverlayLabel(o)} starts past the end of {m.FileName}; its last frame is held.");
+                Warn(ScriptProblemKind.Overlay, ovVar, $"Overlay starts past the end of {m.FileName}; its last frame is held.");
                 inFrame = Math.Max(0, total - 1);
                 avail = 1;
             }
             else if (left < n)
             {
-                _warnings.Add($"Overlay {OverlayLabel(o)} runs past the end of {m.FileName}; its last frame is held.");
+                Warn(ScriptProblemKind.Overlay, ovVar, $"Overlay runs past the end of {m.FileName}; its last frame is held.");
                 avail = left;
             }
         }
@@ -461,7 +467,7 @@ public sealed class ScriptGenerator
         }
         else if (ow <= 0 || oh <= 0)
         {
-            _warnings.Add($"{m.FileName} has not been probed; its overlay size is unknown.");
+            Warn(ScriptProblemKind.Overlay, ovVar, $"{m.FileName} has not been probed; its overlay size is unknown.");
         }
         return (w > 0 ? w : ow, h > 0 ? h : oh);
     }
@@ -505,7 +511,7 @@ public sealed class ScriptGenerator
                 int mw = mm.Info?.Width ?? 0, mh = mm.Info?.Height ?? 0;
                 if (mw > 0 && mh > 0 && pw > 0 && ph > 0 && (mw != pw || mh != ph))
                 {
-                    _warnings.Add($"Mask {mm.FileName} ({mw}x{mh}) is resized to the overlay size ({pw}x{ph}).");
+                    Warn(ScriptProblemKind.Overlay, mask, $"Mask {mm.FileName} ({mw}x{mh}) is resized to the overlay size ({pw}x{ph}).");
                     Line($"{mask} = {mask}.{_s.Resizer}({pw}, {ph})");
                 }
                 defined = true;
@@ -534,7 +540,7 @@ public sealed class ScriptGenerator
         string what = asMask ? "mask" : "overlay";
         Line($"# {v}: {what} {Comment(media.FileName)}{(info != null ? $" ({Comment(info.ToString())})" : "")}");
         if (info == null)
-            _warnings.Add($"{media.FileName} has not been probed; assuming its size and format are usable.");
+            Warn(ScriptProblemKind.Overlay, v, $"{media.FileName} has not been probed; assuming its size and format are usable.");
 
         if (media.Kind == MediaKind.Image)
         {
@@ -609,18 +615,18 @@ public sealed class ScriptGenerator
         foreach (var (a, media) in clips)
         {
             k++;
+            string v = "a" + k;
             if (a.Start >= length)
             {
-                _warnings.Add($"Audio clip {media.FileName} starts after the end of the video and is not heard.");
+                Warn(ScriptProblemKind.Audio, v, $"Audio clip {media.FileName} starts after the end of the video and is not heard.");
                 continue;
             }
             int n = Math.Min(a.Length, length - a.Start);
             if (n < a.Length)
-                _warnings.Add($"Audio clip {media.FileName} is cut off at the end of the video ({a.Length - n} frames).");
+                Warn(ScriptProblemKind.Audio, v, $"Audio clip {media.FileName} is cut off at the end of the video ({a.Length - n} frames).");
             if (media.FramesAt(_s.Fps) is int total && a.Out >= total + 1)
-                _warnings.Add($"Audio clip {media.FileName} runs past the end of the file (silence is added).");
+                Warn(ScriptProblemKind.Audio, v, $"Audio clip {media.FileName} runs past the end of the file (silence is added).");
 
-            string v = "a" + k;
             string label = a.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
             Line($"# {v}{label}: {Comment(media.FileName)} [{a.In}..{a.In + n - 1}] at frame {a.Start}");
             Line($"{v} = AudioDub(BlankClip(last, length={a.In + n}), {AudioVar(media)}).Trim({a.In}, length={n})");
@@ -646,12 +652,15 @@ public sealed class ScriptGenerator
         foreach (var t in texts)
         {
             k++;
+            string textVar = "t" + k;
             if (t.Start >= length)
             {
-                _warnings.Add($"Text \"{Shorten(t.Text)}\" starts after the end of the video and is not shown.");
+                Warn(ScriptProblemKind.Text, textVar, $"Text \"{Shorten(t.Text)}\" starts after the end of the video and is not shown.");
                 continue;
             }
             int s = t.Start, e = Math.Min(t.End, length - 1);
+            if (e < t.End)
+                Warn(ScriptProblemKind.Text, textVar, $"Text \"{Shorten(t.Text)}\" is cut off at the end of the video ({t.End - e} frames).");
             string call = SubtitleCall(t, s, e);
             int fi = Math.Min(t.FadeIn, e - s + 1), fo = Math.Min(t.FadeOut, e - s + 1);
             Line($"# text {k}: frames {s}..{e}");
@@ -786,7 +795,7 @@ public sealed class ScriptGenerator
         string path = Quote(media.Path);
         Line($"# {v}: {Comment(media.FileName)}{(info != null ? $" ({Comment(info.ToString())})" : "")}");
         if (info == null)
-            _warnings.Add($"{media.FileName} has not been probed; assuming it matches the project format.");
+            Warn(ScriptProblemKind.Video, v, $"{media.FileName} has not been probed; assuming it matches the project format.");
 
         bool isRgb;
         switch (media.Kind)
@@ -846,10 +855,10 @@ public sealed class ScriptGenerator
         }
         int l = crop.Left / mx * mx, r = crop.Right / mx * mx, t = crop.Top / my * my, b = crop.Bottom / my * my;
         if (l != crop.Left || r != crop.Right || t != crop.Top || b != crop.Bottom)
-            _warnings.Add($"Crop of {media.FileName} rounded to multiples of {mx}x{my} pixels for its chroma subsampling ({l}, {t}, {r}, {b}).");
+            Warn(ScriptProblemKind.Video, v, $"Crop of {media.FileName} rounded to multiples of {mx}x{my} pixels for its chroma subsampling ({l}, {t}, {r}, {b}).");
         if (w > 0 && h > 0 && (l + r >= w || t + b >= h))
         {
-            _errors.Add($"Crop of {media.FileName} ({l}, {t}, {r}, {b}) removes the whole {w}x{h} picture; ignored.");
+            Error(ScriptProblemKind.Video, v, $"Crop of {media.FileName} ({l}, {t}, {r}, {b}) removes the whole {w}x{h} picture; ignored.");
             return (w, h);
         }
         if (l + r + t + b == 0) return (w, h);
@@ -927,10 +936,10 @@ public sealed class ScriptGenerator
                 Line($"{v} = AudioDub({v}, {a})");
                 if (rep.Info != null && info != null && info.DurationSeconds > 0 &&
                     Math.Abs(rep.Info.DurationSeconds - info.DurationSeconds) > 1.0)
-                    _warnings.Add($"Replacement audio {rep.FileName} ({rep.Info.DurationSeconds:0.0} s) differs in length from {media.FileName} ({info.DurationSeconds:0.0} s).");
+                    Warn(ScriptProblemKind.Audio, a, $"Replacement audio {rep.FileName} ({rep.Info.DurationSeconds:0.0} s) differs in length from {media.FileName} ({info.DurationSeconds:0.0} s).");
                 return;
             }
-            _errors.Add($"Replacement audio for {media.FileName} is missing or has no audio; using the original.");
+            Error(ScriptProblemKind.Audio, "", $"Replacement audio for {media.FileName} is missing or has no audio; using the original.");
         }
 
         if (media.Kind == MediaKind.Video && (info == null || info.HasAudio))
@@ -976,7 +985,7 @@ public sealed class ScriptGenerator
         }
         else if (channels > want)
         {
-            _warnings.Add($"{channels}-channel audio is reduced to its first {want} channels (no downmix).");
+            Warn(ScriptProblemKind.Audio, a, $"{channels}-channel audio is reduced to its first {want} channels (no downmix).");
             Line($"{a} = {a}.GetChannel({string.Join(", ", Enumerable.Range(1, want))})  # first {want} of {channels} channels");
         }
         else
@@ -1034,6 +1043,14 @@ public sealed class ScriptGenerator
     }
 
     private void Line(string s = "") => _sb.Append(s).Append("\r\n");
+
+    // Problems carry the thing they are about, the script variable (if any) and a plain
+    // sentence, so the timeline bar can show the sentence and the Script tab the variable too.
+    private void Error(ScriptProblemKind kind, string variable, string text) =>
+        _errors.Add(new ScriptProblem { IsError = true, Kind = kind, Variable = variable, Text = text });
+
+    private void Warn(ScriptProblemKind kind, string variable, string text) =>
+        _warnings.Add(new ScriptProblem { Kind = kind, Variable = variable, Text = text });
 
     private GeneratedScript Result(int frames) => new()
     {

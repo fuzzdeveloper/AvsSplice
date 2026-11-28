@@ -169,14 +169,30 @@ public partial class MainWindow : Window
     private void ShowGeneratedScript(GeneratedScript g)
     {
         ScriptText.Text = g.Text;
-        var problems = g.Errors.Select(e => "Error: " + e).Concat(g.Warnings.Select(w => "Warning: " + w)).ToList();
+        var problems = g.Errors.Select(e => "Error: " + e.Describe())
+            .Concat(g.Warnings.Select(w => "Warning: " + w.Describe())).ToList();
         ScriptProblems.Text = string.Join("\n", problems);
         ScriptProblems.Visibility = problems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowTimelineWarning(g);
         int len = g.FrameCount;
-        TimelineInfo.Text = len > 0
+        TimelineInfoRun.Text = len > 0
             ? $"{_project.Timeline.Main.Count} segment(s), {len} frames ({Controls.Timecode.Format(_project.Settings.Fps.SecondsFor(len))})"
-              + (problems.Count > 0 ? $"  •  {problems.Count} problem(s)" + (SimpleMode ? " – switch to Advanced mode to see the Script tab" : " – see Script tab") : "")
             : "";
+    }
+
+    /// <summary>
+    /// Says what the first problem actually is, in orange, next to the timeline length: the
+    /// Script tab has the full list (with script variable names), but Simple mode hides it and
+    /// names like "o3" mean nothing to the user anyway. Only the first problem is shown – the
+    /// others surface as each one is fixed. Errors win over warnings, so the most serious
+    /// message is the one on show.
+    /// </summary>
+    private void ShowTimelineWarning(GeneratedScript g)
+    {
+        var first = g.Errors.Count > 0 ? g.Errors[0] : g.Warnings.Count > 0 ? g.Warnings[0] : null;
+        TimelineWarningRun.Text = first == null
+            ? ""
+            : "  •  " + (first.IsError ? "Error: " + first.Text : first.Text);
     }
 
     private void OnPreviewFrameChanged(int frame)

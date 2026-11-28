@@ -544,7 +544,14 @@
                         <Button Style="{StaticResource BarButton}" x:Name="DeleteButton" Content="Delete [Del]" Click="OnDeleteSegment" ToolTip="Delete the selected segment, overlay, text or audio clip" />
                         <Button Style="{StaticResource BarButton}" x:Name="SplitButton" Content="Split [S]" Click="OnSplit" ToolTip="Split the segment under the playhead" />
                     </StackPanel>
-                    <TextBlock Grid.Column="1" x:Name="TimelineInfo" Foreground="#FFAAAAAA" VerticalAlignment="Center" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="10,0" />
+                    <!-- Length and the first problem share one centred line (two runs). A longer
+                         line is clipped at the column edge: the trimming ellipsis took the
+                         TextBlock's colour (grey after orange text), so it is not used. -->
+                    <TextBlock Grid.Column="1" x:Name="TimelineInfo" VerticalAlignment="Center" ClipToBounds="True"
+                               TextAlignment="Center" Margin="10,0">
+                        <Run x:Name="TimelineInfoRun" Foreground="#FFAAAAAA" />
+                        <Run x:Name="TimelineWarningRun" Foreground="{StaticResource DarkWarning}" FontWeight="SemiBold" />
+                    </TextBlock>
                     <StackPanel Grid.Column="2" Orientation="Horizontal">
                         <Button Style="{StaticResource BarButton}" Content="Zoom to fit" Click="OnZoomTimelineFit" ToolTip="Ctrl+wheel zooms, wheel scrolls" />
                         <Button x:Name="ExportButton" Style="{StaticResource BarButton}" Content="Export video…" Command="{StaticResource ExportCommand}" ToolTip="Render to video file (Ctrl+E)" />

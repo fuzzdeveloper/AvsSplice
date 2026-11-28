@@ -1,4 +1,4 @@
-using AvsSplice.Core;
+﻿using AvsSplice.Core;
 using AvsSplice.Core.Generation;
 using AvsSplice.Core.Media;
 using AvsSplice.Core.Model;
@@ -396,7 +396,34 @@ public class ScriptGeneratorTests
         p.Timeline.Main[0].TransitionOut!.Frames = 500;
         var g = ScriptGenerator.Generate(p);
         Assert.Contains("last = Dissolve(last, s2, 60)", g.Text);
-        Assert.Contains(g.Warnings, w => w.Contains("shortened"));
+        Assert.Contains(g.Warnings, w => w.Text.Contains("shortened"));
+    }
+
+    [Fact]
+    public void OverlayCutOff_WarnsPlainlyAndKeepsTheVariableForTheScriptTab()
+    {
+        var p = TwoClipProject();                          // main track: frames 0..179
+        Edits.AddOverlay(p, p.Media[0], 150, 100);          // 150..249: runs 70 frames past it
+        var g = ScriptGenerator.Generate(p);
+        Assert.Empty(g.Errors);
+        var w = Assert.Single(g.Warnings);
+        Assert.Equal(ScriptProblemKind.Overlay, w.Kind);
+        Assert.Equal("o1", w.Variable);
+        Assert.Equal("Overlay is cut off at the end of the video (70 frames).", w.Text);
+        Assert.StartsWith("o1: Overlay is cut off", w.Describe());
+        Assert.StartsWith("Warning: o1: ", w.ToString());
+    }
+
+    [Fact]
+    public void TextCutOffAtTheEndOfTheVideo_IsReported()
+    {
+        var p = TwoClipProject();
+        Edits.AddText(p, 150, 100, "Title");
+        var g = ScriptGenerator.Generate(p);
+        var w = Assert.Single(g.Warnings);
+        Assert.Equal(ScriptProblemKind.Text, w.Kind);
+        Assert.Equal("t1", w.Variable);
+        Assert.Contains("is cut off at the end of the video (70 frames)", w.Text);
     }
 }
 
