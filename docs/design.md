@@ -20,7 +20,7 @@ snapshot, so undoing an edit made in another timeline shows it instead of rescal
 current one. Deleting media (or a video clip inside a group) no longer drops empty
 groups: their parent clip and In/Out are kept, the group can still be opened, and the
 generator reports it as an error (no preview) until a replacement video is added.
-254 tests pass (21 group tests). Manual UI testing is the next step; `group-tests.md` lists
+254 tests pass (21 group tests). Manual UI testing is the next step; `docs/group-tests.md` lists
 the checks and now marks which cases the automated suite already covers (`✅ auto`,
 still-manual remainder filled in after the check box, `◐ partial` for cases only half
 covered, plus a short list of automation gaps worth closing). An MCP server
@@ -38,7 +38,7 @@ group inspector fields, Open/Close with breadcrumb and badge, playhead restore, 
 refusal, the Ungroup loops refusal and confirm box, delete-asks-first plus undo, and
 right-edge drag/inspector Out clamping with one undo step per drag. Real drags are driven
 by a small `SendInput` helper because UIA cannot drag painted timeline items. Two bugs
-found and logged in `group-tests.md`: window shortcuts (Esc, F1, Ctrl+Z…) stop working
+found and logged in `docs/group-tests.md`: window shortcuts (Esc, F1, Ctrl+Z…) stop working
 while keyboard focus is null after a frame-box or inspector commit, and the status bar
 keeps a stale message after deleting a clip or undoing.
 
@@ -55,7 +55,7 @@ select clips by name, the lasso selects 9 mixed items, a three-level nest (Proje
 Group 2 ▸ Group 3) keeps 652 frames and the right content at every level, breadcrumbs close the
 whole chain, a playhead parked outside the clip clamps to local 0 and restores exactly, and
 File ▸ Save project as… while three levels deep writes the whole project (all groups in the JSON,
-`group3` defined first in the `.avs`). A third pass (2026-11, ~20 more cases, all ticked in `group-tests.md`) exercised the refusal
+`group3` defined first in the `.avs`). A third pass (2026-11, ~20 more cases, all ticked in `docs/group-tests.md`) exercised the refusal
 paths (non-contiguous / no video / item outside the run, all modal), cancelling a trim warning,
 single-clip groups with duplicate names, adding text/box/blur/empty inside a group, split/delete
 inside a group, the source viewer's “Update segment” editing the group's clip (checked in the
@@ -67,7 +67,7 @@ overlay ids in messages, media-delete confirm wording, help text about double-cl
 clip). The user's own pass covered Ctrl+click selection,
 double-click to open, undo/redo of group creation and ungroup, nested undo/redo jumping to the
 right timeline, the empty-clip fallback colour, reordering inside a group, Simple mode and an
-export of a grouped project; all of that is ticked in `group-tests.md`. Bugs open there: none — 2b was a
+export of a grouped project; all of that is ticked in `docs/group-tests.md`. Bugs open there: none — 2b was a
 tooling blind spot, and the rest were fixed in a fourth pass (2026-11) together with the
 design change below. **A group clip's label is now its name**: `Group.Name` is gone, old
 files migrate `groups[].name` into the referencing clip's label on load, grouping seeds a free
