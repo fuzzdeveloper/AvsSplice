@@ -1,7 +1,8 @@
 ﻿# AvsSplice – design draft
 
 Status: **agreed draft**. Decisions log at the bottom. How the code is
-structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
+structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
+[`app-ui.md`](app-ui.md).
 
 ## Progress (keep updated)
 
@@ -20,7 +21,7 @@ snapshot, so undoing an edit made in another timeline shows it instead of rescal
 current one. Deleting media (or a video clip inside a group) no longer drops empty
 groups: their parent clip and In/Out are kept, the group can still be opened, and the
 generator reports it as an error (no preview) until a replacement video is added.
-254 tests pass (21 group tests). Manual UI testing is the next step; `docs/group-tests.md` lists
+257 tests pass, 24 of them group tests. Manual UI testing is the next step; `docs/group-tests.md` lists
 the checks and now marks which cases the automated suite already covers (`✅ auto`,
 still-manual remainder filled in after the check box, `◐ partial` for cases only half
 covered, plus a short list of automation gaps worth closing). An MCP server
@@ -86,8 +87,9 @@ giving Out 651, Ctrl+S inside a group leaving the label and Script tab on the gr
 highlight dropping when another clip is picked, a label rename reaching the item, crumb, badge,
 status and fades panel, an emptied group still opening, and the new media-delete wording.
 Still unverified in the app: the rewritten F1 help text (bug 11) and the overlay names in
-group refusals (bug 9, covered by a unit test). `groups-plan.md` has the full design and progress note, and
-`docs/IMPLEMENTATION.md` documents the implementation. Fix any bugs the manual pass finds.
+group refusals (bug 9, covered by a unit test). `docs/IMPLEMENTATION.md` documents the
+implementation (model, generator, UI context, reminders in the gotchas list); the grouping
+decisions are in the log below. Fix any bugs the manual pass finds.
 Before that: overlays, text and audio clips can no longer be dragged past the end of the
 video (moves and right-edge trims clamp to the main track's last frame; the inspector is
 not clamped, and the video lane itself never is, so trimming/deleting video that leaves

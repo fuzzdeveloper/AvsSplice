@@ -1,0 +1,260 @@
+# AvsSplice.App – UI fine print
+
+The details of the WPF layer that are easiest to break: layout rules, drawing and drag
+behaviour, preview internals, theming. Project structure, the model, script generation and
+the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decisions in
+[`design.md`](design.md).
+
+**Contents:** [Shell and files](#shell-files-and-timeline-bar) · [Inspector](#inspector) ·
+[Groups](#groups) · [Timeline view](#timeline-view) · [Preview](#preview) ·
+[Trimming rules](#trimming-rules) · [Dialogs, theme, helpers](#dialogs-theme-simple-mode-helpers)
+
+## Shell, files and timeline bar
+
+(`MainWindow.xaml(.cs)`, `MainWindow.Project.cs`)
+
+- Layout: menus, media bin left, centre tabs **Preview / Script / Source**, inspector right,
+  timeline bottom. Regeneration writes `%TEMP%\AvsSplice\<pid>\timeline.avs` with a 250 ms
+  debounce. Preview always shows the current timeline (project or open group); Source appears
+  when an available media file is selected in the bin (double-clicking a normal segment selects
+  its media and opens Source for in/out editing; a group clip opens the group instead). The two
+  tabs share one `PreviewPanel`/frame server and remember their positions separately. Audio-only
+  Source uses a small blank clip timed from the decoded sample count, with normal transport and
+  no video in/out controls. While a group is open a breadcrumb bar (Project ▸ … ▸ current group)
+  and Close-group button sit above the timeline. Keyboard: Ctrl+G / Ctrl+Shift+G group/ungroup,
+  Ctrl+J focuses the preview frame box; Escape clears multi-select, then leaves the open group
+  (not while a TextBox has focus, on the Script tab, or during a preview drag). An empty
+  generated timeline shows the first generator error in the preview placeholder.
+- Files: New/Open/Save (also writes `<name>.avs` beside the `.avsproj`), import, source viewer
+  (in/out marks, add / update segment), split/delete, undo/redo. All add/edit/delete paths
+  target `CurrentTimeline`; group clips cannot be split and open the group instead; deleting a
+  group clip asks first and removes its definition with it. Deletes and splits end with a
+  `SetStatus` naming what happened, and undo/redo report the `UndoStep.Label`. `SaveProject`
+  regenerates the whole-project script but only pushes it into the label/Script tab when no
+  group is open, so saving inside a group does not relabel it.
+- Commands: `AddEmptyClip` (E; after the selected video segment or at the end; switches to
+  Preview), `AddAudioClip`, `AddOverlay` (+`CentreOverlay`), `AddBox`, `AddBlur`, `AddText`, the
+  "Add ▾" bar menu (`OnAddButtonClick`/`OnAddMenuOpened`), delete of any selected item,
+  audio-only import, "Replace audio with" bin submenu.
+- Media bin: mutable `MediaRow`s with property-change updates, rebuilt only when media ids/order
+  change (so edits do not destroy the row under the mouse). Import uses ffprobe for regular
+  media and `MediaMeasurer` for exact normalised counts; `.avs` files (drop or Ctrl+I) take
+  metadata from `MediaMeasurer` and must return video. A matching fps makes the native count
+  exact, otherwise the normalised source is measured. Ctrl+O and Recent only open projects;
+  self-import and saving a generated script over an input are blocked.
+
+## Inspector
+
+(`MainWindow.Inspector.cs`, plus `MainWindow.xaml`)
+
+- Panels: segment (incl. group clips), overlay, text, audio clip, multi-selection summary,
+  project fades, media info. Commits on Enter (Ctrl+Enter for multiline text) or lost focus with
+  coalesced undo checkpoints; empty X/Y/outline boxes mean null.
+- Item panels use paired fields in one four-column grid (no nested timing grids) with
+  headings/summaries spanning columns: Position in project (Start/Length + a common
+  `ProjectRange` summary), Source range (In/Out) for main-track segments, audio and video
+  overlays only, then a SemiBold Properties heading (kept on static overlays). Main-track Start
+  comes from `CurrentTimeline.LayoutMain().Starts`; Start/Length are calculated. Multi-select
+  replaces the item panels with the summary.
+- A group clip uses the same panel (`Segment N of M`) with a `GroupBlock` on top: `GroupStats`
+  (counts, content length) + Open/Ungroup, then the clip fields, where `SegLabel` *is* the
+  group's name. Source/crop/scaling rows are hidden and In/Out clamp to `GroupContentLength`.
+- Picking a timeline item drops the bin highlight when the item does not use that media
+  (`DropMediaHighlightForTimelinePick`), so Media info describes the selection; `UpdateSourceTab`
+  falls back to `_sourceMedia` so the Source tab never closes for it. The fades panel follows
+  `CurrentTimeline` and is headed `Group "X" (fades)` inside a group.
+- Audio/overlay Out is calculated; editable audio Length uses `Edits.SetAudioLength` without
+  moving Start/In. Static overlay heading/labels/fields collapse individually; Auto rows remove
+  their space. Calculated fields are read-only, shaded, skipped by Tab and always refreshed by
+  `SetBox` even when focused. Invalid/unchanged values left by focus loss refresh in place
+  without `Keyboard.ClearFocus` (so the first click into the next field is not swallowed);
+  Enter/Escape force-refresh and clear focus.
+- `InspectorLabel` adds a left margin at `Grid.Column=2`; overlay Opacity spans columns 1–3. The
+  overlay-kind description and item action buttons (Delete / Edit in source viewer) are gone;
+  Project → Settings… is the only project-level push button, the group panel has Open/Ungroup,
+  and the text Bold/Italic checkboxes remain. Empty main-track clips make `SegLength` editable
+  and show `SegEmptyColor`, hiding source range, speed/loop, crop/scaling and audio fields in
+  `SegmentFields`; Label and transitions stay.
+
+## Groups
+
+(`MainWindow.Groups.cs`)
+
+- Open-group stack: `GroupLevel` saves the parent playhead, zoom and scroll; `_savedViews` caches
+  each timeline's last view. `CurrentTimeline`, `OpenGroup`/`CloseGroup`/`CloseToLevel`/
+  `SetGroupPath`, `RebuildBreadcrumb`; `SetGroupPath` rebuilds the stack after undo/redo,
+  dropping levels whose group or clip is gone.
+- Multi-select (`SetMultiSelect`, `GroupCommand`, `GroupSelection`) and `Ungroup`. The Group
+  button is a two-step toggle: the first press clears the selection and enters multi-select, the
+  second groups or cancels; lasso/click/Ctrl+click feed it. Grouping plans, warns about
+  trims/cuts in a confirmation dialog, applies one undo step, then selects the new group clip
+  and reports its name.
+- Simple mode forces multi-select off and hides the group commands and the group panel's
+  Open/Ungroup; leaving Simple re-enables them.
+
+## Timeline view
+
+(`Controls/TimelineView.cs`)
+
+Custom-drawn `FrameworkElement`: header gutter, ruler, main track (segments, dissolve/fade
+wedges, global fades), overlay/text/audio lanes, playhead. Row order top to bottom: video,
+overlays, text, audio. Wedges are clipped to the item rect with no outline (no white line past
+a clip edge) and the video lane draws in three passes — fills, wedges, labels — so a fade never
+covers a label. Each lane group is the used lanes (min 1); dragging below the last lane adds one
+only if the item's lane keeps other items, and the height follows.
+
+- `SegmentBrush`: stable colour per media id, hue = `id-number × 137.508°` (golden angle) plus
+  hash-derived saturation/value (a polynomial hash of `m1`/`m2`/… gave adjacent hues, so every
+  video looked blue); images lighter/less saturated; empty clips a neutral grey bar. Group clips
+  show `▣ name`, content counts and a content/trim line, filled with the colour of the first real
+  video inside them (recursing into nested groups; teal fallback when empty).
+- `Selection` is `TimelineSel(Kind, Index)`; `HitItem` → item + edge. The view edits `Context`
+  (project or an open group's timeline): layouts, hit tests and drags use it, and
+  `PixelsPerFrame` is readable/settable so opening/closing groups restores zoom. Multi-select
+  disables trims/moves, draws a lasso, toggles an item on click/Ctrl+click and raises
+  `MultiSelectionChanged`. Double-clicking a group clip raises `ItemDoubleClicked`.
+- Mouse-down hit-tests before focusing, so committing a focused inspector edit cannot move the
+  timeline under the click; a second click only opens an item when it is the one the first click
+  selected. Drags: scrub; main-track right-edge trim (sped segments: source frames = timeline
+  frames × speed; looped segments: the right edge changes `Loops` in whole plays; group clips
+  clamp to `GroupContentLength − 1`); segment reorder (insert marker; passes `Context`, so a
+  reorder inside a group never moves a parent item); overlay/text/audio move (frame + lane).
+  Bin drops (`"AvsSplice.MediaId"`) → `MediaDropped(id, index)` / `OverlayDropped(id, lane,
+  frame)` / `AudioDropped(id, lane, frame)`.
+- Ctrl+wheel zooms. No auto-fit mode: `FitAll` runs on "Zoom to fit" and project open (deferred
+  via `_fitPending` until the control has a width) and `Refresh` zooms out only when the content
+  end grew past the right edge while the previous end was visible (`_lastContentEnd`); shrinking
+  never rescales. `SelectAdjacentItem(dir)` (Up/Down) steps through all items in row order
+  (segments, then overlay/text/audio lanes top-down by start, starting at the segment under the
+  playhead) and scrolls them into view.
+- Overlay/text/audio moves and right-edge trims clamp to `MaxItemEnd` (the main track's last
+  frame) via `Edits.TrimPinnedIn(..., maxEnd)`; an item already past the end (inspector edits are
+  not clamped) can only be dragged back in, and with no main track there is no limit. The video
+  lane is never clamped and main-track segments only trim from the right (Out, or loop count);
+  left-edge trimming is disabled in hit testing and guarded in the trim handler, while In stays
+  inspector-editable.
+- `FocusVisualStyle` is null (no dotted focus rectangle). `TimelineAutomationPeer`/
+  `TimelineItemAutomationPeer` expose items to UI automation as
+  `AutomationId TimelineItem:{Kind}:{Index}`; item names come from `ClipName`/`GroupLabel`.
+
+## Preview
+
+(`Preview/`, `Controls/PreviewPanel`)
+
+- `PreviewPanel`: wraps `PreviewEngine` + transport (play, step, frame box, scrubber with in/out
+  marks, volume, zoom) and `Timecode.Format`. The picture has a `SelectionCanvas` in its scroll
+  content: `SetDragTarget(PreviewDragTarget?)` draws the selected overlay/text box and handles
+  move drags (Shift axis lock, Escape cancel), raising `DragCompleted(x, y)` only on mouse-up.
+  Geometry is in project px transformed through the displayed picture rect, so it follows
+  fit/100% zoom, letterboxing and scrolling; items outside the frame are clipped.
+- `TextBoundsMeasurer`: evaluates a one-frame `BlankClip(...).Subtitle(...)` in-process to
+  measure real text/outline pixels, cached per text/style/position (max 64); exposes
+  `DefaultAnchor` (left 8 / centre W/2 / right W−8; top 0 / middle H/2 / bottom H−2), which
+  reproduces AviSynth's omitted-X/Y positions. Failure falls back to the anchor-only selection.
+- `PreviewEngine`: opens on a background thread (kills a stuck host). Scrubbing is latest-wins —
+  `RequestFrame` sets one target, the worker keeps at most one fetch in flight (pooled buffers).
+  Playback uses a 6-frame decode-ahead queue presented against the audio clock (`AudioOutput`,
+  WASAPI shared mode via NAudio) or a stopwatch when silent; the UI polls `TakeFrameToShow` from
+  `CompositionTarget.Rendering`, and clock/audio start only when the first frame is ready.
+- The WASAPI client is created once per audio format on a background task after an open
+  (`AttachAudio`/`StartPrepareAudio`, keyed by `_audioGen` rather than the frame generation, so
+  pressing play during setup does not discard it). Pause keeps the device and resume refills and
+  restarts it (`Start` with a `GetPosition` baseline) — `WasapiOut.Init` costs ~250–350 ms. A
+  format-matching device is rebound on re-open and a silent script keeps it (paused).
+- The panel returns every shown frame via `Presented`; the engine keeps the newest in `_shown`
+  (out of the pool) so `Play` re-tags it as the first frame and `RequestFrame` for the frame
+  already on screen does no work. `Stop` clears the pending scrub target (a pause must not
+  re-serve the last drag position) and the play worker skips an already-queued frame. Frames
+  carry a generation; `Play` sets `_playing` *before* bumping it.
+- `MediaMeasurer`: separate host used only to open a media-preview script and read its exact
+  frame count (and to trigger selected-loader indexing at import). Loader changes remeasure
+  without clamping edit ranges; reopen/undo/redo remeasure missing counts without range changes.
+  Requests use unique temporary scripts and ids, and results must still match media identity,
+  fps, loader and the newest id. Project settings and undo/redo also reload the Source preview.
+
+## Trimming rules
+
+- `Edits.TrimPinnedIn` is shared by audio and overlay edge drags and always enforces the
+  available source length (no exception for old overlong items). `AudioMaxLength` gives the
+  source left after `In`; `SetAudioIn` preserves length unless the source runs out, clamping to
+  the current `Out` like a segment and rejecting negatives. FPS rescaling corrects audio source
+  bounds too. Inspector commits force the committed field to display its canonical value even
+  when focused; Project settings move logical (`FocusManager.SetFocusedElement`) and keyboard
+  focus to the timeline before opening the dialog and before applying new-rate values.
+- Overlay `In` is source frames and only the inspector changes it (a drag never does);
+  `Edits.OverlayHasSource`/`OverlayMaxLength`/`SetOverlayIn` hold the rules (clamp to the last
+  frame, shorten the length only when it would over-run, leave it alone when `In` goes down).
+  Drags clamp to `OverlayMaxLength` and keep the current value as a floor.
+
+## Dialogs, theme, simple mode, helpers
+
+- `ProjectSettingsDialog`: size presets, fps, pixel type, audio, Scaling/fit, Resizer, image
+  length, match first clip. While "match first clip" is pending (`_matchFirstClip`) add commands
+  are disabled and every `Add*`/`AddToTimeline` entry point calls `EnsureFormatDecided` (keyboard
+  and drop paths bypass menu enabling); imports stay unrestricted and accepting settings settles
+  the format. The resizer uses built-in names/default parameters (BilinearResize by default) and
+  keeps unknown names from existing projects as extra entries. Source loader sits between Frame
+  rate and Colour format (label L-SMASH, JSON `LSMASHWorks`); the chooser is disabled and fixed
+  when only one plugin is found (the saved value changes only when settings are opened and
+  accepted) and stays disabled with the saved value when neither is found. Accepting Advanced
+  New/Project settings stores the loader as `AppSettings.SourceLoader`, which
+  `Tools.DefaultProjectSettings` uses for new projects while its plugin exists. Simple mode hides
+  the row, preserves the project value and does not overwrite the app choice; it also collapses
+  source loader/colour format/audio/Resizer/default content length rows, and OK preserves hidden
+  settings (rescaling default duration from its original precision when fps changes).
+  `ModeChoiceDialog` explains the modes on first run. `OptionsDialog`: tool paths with detected
+  hints. `ExportDialog`: output, CRF slider, separate preset/tune rows with selection-dependent
+  grey hints, native AAC / FDK AAC / qaac with unavailable choices disabled, progress/ETA, log,
+  Play / Show in folder; Simple mode collapses tune/audio rows and uses no tune/native AAC,
+  without probing optional encoders or replacing saved Advanced preferences.
+- `SimpleMode.cs`: first-run `ModeChoiceDialog`, persisted View checkbox, visibility and mode
+  switching. Focus moves to the timeline before units change, committing pending edits with the
+  old units. Hides overlay actions/inspector, Script/F3, segment Speed/Loop/Crop, group
+  button/menu entries and the group panel's Open/Ungroup. `Timeline.ShowOverlays` removes overlay
+  rows, drawing, hit testing and keyboard selection while keeping output/scroll extents from the
+  full model. No project mutation; `MainWindow.xaml.cs` guards hidden shortcuts and provides
+  mode-aware Help.
+- `Theme.cs`: dark native title bar via DwmSetWindowAttribute (DWMWA_USE_IMMERSIVE_DARK_MODE) on
+  source initialization; older Windows may keep the native caption. Main window only.
+- `Themes/MainWindowDark.xaml`: always-dark palette and templates merged into
+  **MainWindow.Resources only** (dialogs/file pickers stay native). Covers menus/context menus,
+  inputs, buttons/toggles, tabs, checkboxes, lists, group boxes, tooltips, scrollbars and
+  horizontal preview sliders, keeping WPF parts and adding hover/focus/selection/disabled
+  states. `GridSplitter`s use `DarkButton` and the neutral-grey `DarkSplitterHover` (`#555555`)
+  on hover, not `DarkAccent`. The `GroupBox` template recreates the stock title (frame starts
+  7 px down, header is a DarkBackground patch over its top line — group boxes only appear in the
+  main window). Centre tabs have rounded top corners and the active tab overlaps the content
+  border by 1 px (TabPanel ZIndex=1) to join the panel; tab headers have no bottom border (the
+  panel's top border is the baseline) and SemiBold applies only to the header presenter, so it
+  does not inherit into content. Keyed inspector/bar styles inherit the implicit styles;
+  read-only inspector values use DarkButton, not the editable DarkInput background.
+  `PreviewPanel` transport buttons use DynamicResource `TransportButton` from the window (local
+  StaticResource lookup runs before attachment and finds the light framework style). The bin
+  uses DarkError/DarkAccent for status colours; Script tab secondary/warning text uses the shared
+  palette. The timeline bar shows only the first script problem (`Errors` before `Warnings`) on
+  the same centred line as the segment/frame count: one `TextBlock` (`TimelineInfo`) with a grey
+  `Run` and an orange `TimelineWarningRun`, `Text` only, clipped (`ClipToBounds`) rather than
+  ellipsized (WPF draws the trimming ellipsis in the TextBlock's own grey foreground). No
+  "n more" hint.
+- `Assets/Icons/AvsSplice.ico`: executable icon (`ApplicationIcon`) and a WPF resource for
+  `MainWindow.Icon`; 16–256 px frames, the 16/20/24 px ones from `AvsSplice-small.svg`.
+  `AvsSpliceProject.ico` is an optional `.avsproj` icon for future packaging, not registered.
+  Regenerate with `python src/AvsSplice.App/Assets/Icons/build_icons.py` (needs
+  `resvg-py==0.5.0`); building/running the app needs no Python.
+- `TimingInput`: invariant-culture UI-only seconds/frame formatting/parsing, finite/overflow
+  validation, unchanged-display preservation at high fps. `SetTimingBox` converts all timing
+  TextBoxes including calculated/read-only ones; `_displayedTiming` keeps the last displayed
+  frame value so focusing/leaving a rounded field cannot lose frames. In/Out/Start/Length,
+  transition length and fades use this path, not pixels or counts; tooltips are unit-neutral in
+  both modes. `AssemblyInfo.cs` gives tests access to internal app types.
+- `Controls/ColorHexBox`: TextBox subclass preserving named fields, editing and automation, with
+  `PART_PickerButton` in its template and a read-only swatch brush updated as the hex changes.
+  `MainWindow.Resources.ColorInspectorBox` inherits `InspectorBox`, placing the 24 px
+  vertically-stretched button beside `PART_ContentHost` in the original cell; colour fields have
+  a user-tuned MinWidth of 76 px and the inspector defaults to 310 px wide. Used by all seven hex
+  fields including the optional text outline; `HookInspector` commits `ColorChosen` immediately
+  and the text-key handler ignores the nested button's events so Enter/Space activate it.
+- `Dialogs/NativeColorDialog`: P/Invoke `ChooseColorW` (expanded, owner-modal), 16-entry custom
+  colours kept for the session, RGB↔COLORREF conversion, Cancel/error handling; no WinForms or
+  third-party dependency. Accept writes uppercase six-digit hex; an optional outline is still
+  cleared by emptying its field.
