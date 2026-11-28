@@ -40,7 +40,10 @@ public partial class MainWindow
         {
             ScriptTab, ViewScript, EditAddOverlay, EditAddBox, EditAddBlur,
             AddMenuOverlay, AddMenuBox, AddMenuBlur, AddAsOverlayMenu,
+            GroupButton, EditGroup, EditUngroup, OpenGroupButton, UngroupGroupButton,
         }) element.Visibility = advanced;
+        if (SimpleMode) SetMultiSelect(false);
+        else UpdateGroupButtons();  // re-enable controls that were disabled in Simple mode
         Timeline.ShowOverlays = !SimpleMode;
         TransLengthLabel.Text = SimpleMode ? "Seconds" : "Frames";
         // Also refreshes the Add button's tooltip, which depends on the mode.

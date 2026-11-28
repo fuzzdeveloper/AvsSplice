@@ -48,7 +48,8 @@ public partial class MainWindow : Window
         RebuildRecentMenu();
 
         Timeline.SeekRequested += OnTimelineSeek;
-        Timeline.SelectionChanged += RefreshInspector;
+        Timeline.SelectionChanged += () => { RefreshInspector(); UpdateGroupButtons(); };
+        Timeline.MultiSelectionChanged += () => { RefreshInspector(); UpdateGroupButtons(); };
         Timeline.EditStarting += label => Checkpoint(label);
         Timeline.Edited += () => ProjectChanged(regenerate: false);
         Timeline.EditCompleted += ScheduleRegenerate;
@@ -125,19 +126,25 @@ public partial class MainWindow : Window
     private async void RegenerateTimeline()
     {
         _regenTimer.Stop();
-        var g = ScriptGenerator.Generate(_project, GeneratorOptions());
+        var g = CurrentGroup is { } group
+            ? ScriptGenerator.GenerateGroup(_project, group, GeneratorOptions())
+            : ScriptGenerator.Generate(_project, GeneratorOptions());
         _lastGenerated = g;
         ShowGeneratedScript(g);
         if (_mode != PreviewMode.Timeline) return;
 
-        Preview.Badge = "Timeline";
+        Preview.Badge = CurrentGroup is { } badgeGroup ? $"Group: {badgeGroup.Name}" : "Timeline";
         if (g.FrameCount == 0)
         {
             _openTimelineScript = null;
             ++_previewLoadId;
-            Preview.ShowPlaceholder(_project.Media.Count == 0
-                ? "Import media (Ctrl+I or drop them into media bin on left),\nthen add it to the timeline."
-                : "Drag media from the media bin on left, to the timeline below.");
+            Preview.ShowPlaceholder(g.Errors.Count > 0
+                ? "Can't build a preview:" + Environment.NewLine + g.Errors[0].Text
+                : _project.Media.Count == 0
+                    ? "Import media (Ctrl+I or drop them into media bin on left)," + Environment.NewLine + "then add it to the timeline."
+                    : CurrentGroup is { } emptyGroup && emptyGroup.Content.Main.Count == 0
+                        ? "This group has no video clips." + Environment.NewLine + "Add one to its timeline below."
+                        : "Drag media from the media bin on left, to the timeline below.");
             return;
         }
         if (g.Text == _openTimelineScript && Preview.Info != null)
@@ -175,9 +182,10 @@ public partial class MainWindow : Window
         ScriptProblems.Visibility = problems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ShowTimelineWarning(g);
         int len = g.FrameCount;
+        string where = CurrentGroup is { } gname ? $"Group \"{gname.Name}\": " : "";
         TimelineInfoRun.Text = len > 0
-            ? $"{_project.Timeline.Main.Count} segment(s), {len} frames ({Controls.Timecode.Format(_project.Settings.Fps.SecondsFor(len))})"
-            : "";
+            ? $"{where}{CurrentTimeline.Main.Count} segment(s), {len} frames ({Controls.Timecode.Format(_project.Settings.Fps.SecondsFor(len))})"
+            : where;
     }
 
     /// <summary>
@@ -190,9 +198,10 @@ public partial class MainWindow : Window
     private void ShowTimelineWarning(GeneratedScript g)
     {
         var first = g.Errors.Count > 0 ? g.Errors[0] : g.Warnings.Count > 0 ? g.Warnings[0] : null;
+        string inGroup = first is { Group.Length: > 0 } ? $"In group \"{first.Group}\": " : "";
         TimelineWarningRun.Text = first == null
             ? ""
-            : "  •  " + (first.IsError ? "Error: " + first.Text : first.Text);
+            : "  •  " + inGroup + (first.IsError ? "Error: " + first.Text : first.Text);
     }
 
     private void OnPreviewFrameChanged(int frame)
@@ -239,6 +248,29 @@ public partial class MainWindow : Window
 
         if (ctrl && e.Key == Key.Z) { Undo(); e.Handled = true; return; }
         if (ctrl && e.Key == Key.Y) { Redo(); e.Handled = true; return; }
+
+        // Ctrl+G is grouping now; "go to frame" moved to Ctrl+J in the preview transport.
+        if (ctrl && e.Key == Key.G)
+        {
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) OnUngroup(this, new RoutedEventArgs());
+            else GroupCommand();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Escape && Timeline.MultiSelectMode && Keyboard.FocusedElement is not TextBox)
+        {
+            SetMultiSelect(false);
+            SetStatus("Group selection cancelled.");
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Escape && _levels.Count > 0 && !ScriptTab.IsSelected &&
+            Keyboard.FocusedElement is not TextBox && _mode == PreviewMode.Timeline)
+        {
+            CloseGroup();
+            e.Handled = true;
+            return;
+        }
 
         if (!ctrl)
         {
@@ -355,7 +387,7 @@ public partial class MainWindow : Window
         "Space\t\tPlay / pause\n" +
         "Left / Right\tPrevious / next frame (Shift: 1 s, Ctrl: 10 s)\n" +
         "Home / End\tFirst / last frame\n" +
-        "Ctrl+G\t\tGo to frame\n\n" +
+        "Ctrl+J\t\tGo to frame\n\n" +
         "F2\t\tTimeline preview\n" +
         (SimpleMode ? "" : "F3\t\tScript\n") +
         "F4\t\tSource preview\n" +
@@ -365,6 +397,7 @@ public partial class MainWindow : Window
         (SimpleMode ? "" : "B\t\tAdd a colour box at the playhead\nU\t\tAdd a blur box at the playhead\n") +
         (SimpleMode ? "Del\t\tDelete the selected segment / text / audio\n" : "Del\t\tDelete the selected segment / overlay / text / audio\n") +
         "S\t\tSplit segment at playhead\n" +
+        (SimpleMode ? "" : "Ctrl+G\t\tGroup the selected clips / items\nCtrl+Shift+G\tUngroup the selected group clip\nEsc\t\tLeave an open group\n") +
         "Up / Down\tSelect the previous / next timeline item\n" +
         "Ctrl+wheel\tZoom timeline in/out\n" +
         "Ctrl+Z / Ctrl+Y\tUndo / redo\n\n" +
@@ -373,6 +406,7 @@ public partial class MainWindow : Window
         "Timeline: drag a video-lane item's right edge to trim; edit its In point in the inspector. " +
         "Drag segments to reorder. Drag either edge of text/audio items to trim, or their bodies to move them (also to another lane). " +
         "Drop media on an audio lane to add its audio. Double-click a segment to edit it in the source viewer. Ctrl+wheel to zoom. " +
+        "A group clip holds a whole scene (video, overlays, text and audio): double-click it to edit it, Esc to leave. " +
         "With an overlay or text selected at the playhead, drag its box in the preview to set X/Y (Shift locks an axis; Esc cancels)." +
         (SimpleMode ? "" : "\n\nOverlay items also move/trim. Drop media on an overlay lane to place a picture over the video (higher lanes draw on top; text stays above overlays). A looped segment's right edge changes its loop count."),
         "AvsSplice Help");

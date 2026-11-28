@@ -85,7 +85,9 @@ AvsSplice.slnx
 ### AvsSplice.Core
 
 - `Model/`
-  - `Project`: `Version` (=1), `Settings`, `Media[]`, `Timeline`, `NewId(prefix)`.
+  - `Project`: `Version` (=1), `Settings`, `Media[]`, `Timeline`, `Groups[]`,
+    `FindMedia`/`FindGroup`, `AllTimelines()` (the project's plus every group's content),
+    `NewId(prefix)` (unique across media, all timelines and group ids).
   - `ProjectSettings`: size, `Rational Fps`, `PixelType` (YV12/YV16/YV24/RGB32), audio
     rate/channels, default `FitMode` (Fit/Fill/Stretch), border colour, resizer,
     still-image length, `SourceLoader` (FFMS2 / LSMASHWorks; missing = FFMS2).
@@ -102,6 +104,10 @@ AvsSplice.slnx
     `LayoutMain()` gives segment start frames (dissolves overlap). Segment `SourceLength` =
     Out - In + 1; `Length` = timeline frames = round-half-up(SourceLength / speed) × loops
     (what ChangeFPS produces); `SourceOffsetAt(k)` = floor(k × speed).
+  - `Group`: `Id`, `Name`, `Content: Timeline`; a group clip is a `Segment` with
+    `GroupId != null` (`IsGroup`), no media, and `In`/`Out` acting as an output trim
+    window into the content length. Groups are one occurrence each (not reusable assets);
+    the project JSON stores their definitions, and they can nest arbitrarily.
   - `OverlayItem` (`Model/Overlay.cs`): `Kind` Media/Box/Blur, `MediaId`, `In`, `Start`,
     `Length`, `Lane` (stacking order, lane 0 first), `X`/`Y`, optional `Width`/`Height`
     stretch, `BoxColor`, `BlurStrength`, `Opacity`, `FadeIn`/`FadeOut`, `Mode` (blend/add/subtract/
@@ -113,31 +119,59 @@ AvsSplice.slnx
     `Volume`, `FadeIn`/`FadeOut`, `MainVolume` (main-track audio level while it plays:
     1 unchanged, 0.2 ducked, 0 replaced, >1 boosted), `Label`.
   - `Rational`: fps as num/den; `default` (0/0) = unknown (images, VFR).
-- `ProjectFile`: `.avsproj` = camelCase JSON with string enums; media paths stored
-  relative to the project when on the same drive (≤ 2 levels up); atomic save
-  (`.tmp` + move); rejects newer `Version`.
+- `ProjectFile`: `.avsproj` = camelCase JSON with string enums, including `groups` with
+  each group's nested timeline; media paths stored relative to the project when on the same
+  drive (≤ 2 levels up); atomic save (`.tmp` + move); rejects newer `Version`.
 - `Media/MediaProber`: runs `ffprobe -print_format json`; `Parse` (public for tests),
   `GuessKind`; detects VFR, full range (`pc`/`yuvj*`), alpha, bit depth; skips attached pictures.
-- `Edits`: model operations used by the UI and tests: `HitTest`, `AddSegment`,
-  `AddEmptyClip` (black, default still-image duration; insertion index or append),
-  `SetEmptyClipLength` (positive frames, no media bound),
-  `CanSplitAt`/`SplitAt` (not inside looped segments; sped segments split at the shown source frame), `Move`, `RemoveMedia` (also audio clips + replacement refs),
-  `AddText`/`AddAudio` (first free lane; audio drops search from the dropped lane),
-  `AddOverlay`/`AddBox`/`AddBlur` (first free overlay lane; alpha-capable media default to the
-  alpha mask), `ApplySettings` (rescales **all** frame values when fps changes),
-  `MatchMedia`. Changing `SourceLoader` invalidates ordinary-video frame counts,
-  leaving script/image metadata and timeline ranges intact. `UndoHistory`: whole-project JSON snapshots, 200 deep,
-  checkpoints with the same coalesce key within 1.5 s merge.
+- `Edits`: model operations used by the UI and tests. Every timeline-targeted helper takes
+  an optional `Timeline?` (defaults to the project timeline), so the same code edits group
+  content: `HitTest`, `AddSegment`, `AddEmptyClip` (black, default still-image duration;
+  insertion index or append), `SetEmptyClipLength` (positive frames, no media bound),
+  `CanSplitAt`/`SplitAt` (not looped segments or group clips; sped segments split at the
+  shown source frame), `Move`, `AddText`/`AddAudio` (first free lane; audio drops search
+  from the dropped lane), `AddOverlay`/`AddBox`/`AddBlur` (first free overlay lane;
+  alpha-capable media default to the alpha mask), overlay/audio trim helpers,
+  `ApplySettings` (rescales **all** frame values when fps changes; recursive two-pass
+  through groups) and `MatchMedia`. Changing `SourceLoader` invalidates ordinary-video frame
+  counts, leaving script/image metadata and timeline ranges intact.
+  `RemoveMedia` also reaches group content and audio-replacement refs. Groups are **not**
+  dropped when their video lane becomes empty: the group clip and its In/Out stay, generation
+  reports an error, and the user can open it and add a replacement. `PruneGroups` removes only
+  unreachable definitions; `DeleteSegment` removes a clip and prunes (deleting the group clip
+  itself removes its definition).
+  Group operations: `PlanGroup` validates a contiguous video run, rejects items entirely
+  outside it, and returns warnings for head/tail trims; `ApplyGroup` moves the selection into
+  a new `Group` (rebases overlays/text/audio, trims tails to the run, moves the last
+  transition onto the group clip, output window `In=0`/`Out=length-1`); `GroupContentLength`,
+  `CanUngroup`/`Ungroup`.
+  `UndoHistory` stores whole-project JSON snapshots, 200 deep, coalescing same-key edits within
+  1.5 s. Each entry also records the timeline context (`""` = project, otherwise a group-id
+  path) and an `UndoView` (playhead, pixels/frame, scroll); `UndoWithContext`/`RedoWithContext`
+  return `UndoStep` so the app switches to where the edit happened. The simple `Undo`/`Redo`
+  wrappers remain for tests.
 - `Generation/AvsSyntax`: `Quote` (triple quotes if text has `"`), `QuoteAny`
   (`Chr(34)` concatenation, any text), `Color` (`$RRGGBB`), `Float`, `Comment`.
 - `Generation/ScriptGenerator`: `Generate(project)` → `GeneratedScript { Text, Errors,
   Warnings, FrameCount }`; `GenerateMediaPreview(project, media, fit)` for the source
-  viewer. Errors/warnings are `ScriptProblem { IsError, Kind (Video/Overlay/Text/Audio/
-  Project), Variable, Text }` (`ScriptProblem.cs`): `Text` is a plain sentence used by the
-  timeline bar, `Describe()` prefixes the script variable (`"o3: …"`) for the Script tab.
-  Overlay variables are `o<position in the overlay list + 1>` (also used for `p`/`m`), audio
-  clips `a<position in the emitted list + 1>`, text items `t<…>`, so a message can name the
-  same variable the script uses even for an item that isn't drawn. Emitted order:
+  viewer; `GenerateGroup(project, group)` for previewing one group only (its nested groups
+  and media, no parent timeline). Errors/warnings are `ScriptProblem { IsError, Kind
+  (Video/Overlay/Text/Audio/Project), Group, Variable, Text }` (`ScriptProblem.cs`): `Text`
+  is a plain sentence used by the timeline bar, `Group` names the containing group (the app
+  shows `In group "X": …`), and `Describe()` prefixes `group "X" ›` and the script variable
+  (`"o3: …"`) for the Script tab. Overlay variables are
+  `o<position in the overlay list + 1>` (also used for `p`/`m`), audio clips
+  `a<position in the emitted list + 1>`, text items `t<…>`, so a message can name the same
+  variable the script uses even for an item that isn't drawn.
+  For a full project, `CollectGroups` walks groups innermost first; `EmitScript` emits one
+  `function groupN(...)` before the top-level body. Functions are named from the group id
+  (`g3` → `group3`) and take every media clip used anywhere in their subtree as untyped
+  `clip` parameters (top-level AviSynth variables are not visible inside functions, and
+  globals would leak into scripts that `Import()` the output). Calls are therefore
+  `group3(m4, ov_m1)`; nested groups pass their parent's parameters through. A group clip
+  emits `groupN(...).Trim(In, length=…)` followed by the normal speed/loop/volume suffixes.
+  Empty/missing groups are errors (no preview); an empty group's clip and In/Out stay
+  editable so it can be repaired. Emitted order:
   1. header comment, `LoadPlugin` for the selected file decoder (FFMS2 or L-SMASH);
      `GeneratorOptions.Ffms2Path` / `LsmashPath` come from app tool discovery. One scoped
      `Import(path, utf8=true)` per used `.avs` source. The helper keeps child local
@@ -253,31 +287,47 @@ AvsSplice.slnx
 - `MainWindow` is split into partial files:
   - `MainWindow.xaml(.cs)`: layout (menus; media bin left; centre tabs **Preview / Script / Source**;
     inspector right; timeline bottom), timeline regeneration to `%TEMP%\AvsSplice\<pid>\timeline.avs`
-    with a 250 ms debounce, keyboard shortcuts. Preview always shows the timeline; Source
-    appears when an available media file is selected in the bin (double-clicking a
-    segment selects its media and opens Source for in/out editing). The two tabs share one
+    with a 250 ms debounce, keyboard shortcuts. Preview always shows the current timeline
+    (the project or the open group); Source appears when an available media file is selected
+    in the bin (double-clicking a normal segment selects its media and opens Source for
+    in/out editing; a group clip opens the group). The two tabs share one
     `PreviewPanel`/frame server and remember their positions separately. Audio-only Source
     uses a small blank clip timed from the decoded audio sample count, with normal transport
-    and no video in/out controls. Script shows generated code.
+    and no video in/out controls. Script shows generated code. While a group is open, a
+    breadcrumb bar (Project ▸ … ▸ current group) and Close-group button appear above the
+    timeline, and Preview/Script use the group's content. Keyboard: Ctrl+G / Ctrl+Shift+G
+    group/ungroup, Ctrl+J focuses the preview frame box; Escape cancels multi-select, then
+    closes an open group (not while a TextBox has focus, the Script tab is active, or a
+    preview drag is running). An empty generated timeline shows the first generator error in
+    the preview placeholder.
   - `MainWindow.Project.cs`: New/Open/Save (also writes `<name>.avs` next to the
     `.avsproj`), import, media bin (mutable `MediaRow`s with property-change updates;
     rows are only rebuilt when the media ids/order change, so edits no longer destroy the
     item under the mouse), source viewer (in/out marks, add / update segment),
-    split/delete, undo/redo. Import uses ffprobe for regular media and `MediaMeasurer`
+    split/delete, undo/redo. All add/edit/delete paths target `CurrentTimeline` (the project
+    timeline or the open group's content); group clips cannot be split and open the group
+    instead; deleting a group clip asks first and removes its definition with it.
+    Import uses ffprobe for regular media and `MediaMeasurer`
     for exact normalized counts. `.avs` files (drop or Ctrl+I) get their metadata from
     `MediaMeasurer` instead of ffprobe and must return video. When the FPS matches, the
     native count is exact; otherwise the normalized source is measured. Ctrl+O and
     the Recent menu only open projects. Direct self-import and saving generated scripts
     over imported inputs are blocked.
-  - `MainWindow.Inspector.cs`: segment, overlay, text, audio clip, project fades and media info
-    panels; commits on Enter (Ctrl+Enter for the multiline text) / lost focus with
+  - `MainWindow.Inspector.cs`: segment, group clip, overlay, text, audio clip, selection
+    summary, project fades and media info panels; commits on Enter (Ctrl+Enter for the
+    multiline text) / lost focus with
     coalesced undo checkpoints. Empty X/Y/outline boxes mean null. Item panels use paired
     fields directly in one four-column grid per inspector (no nested timing grids), with
     headings/summaries spanning columns: Position in project (Start/Length + common
     `ProjectRange` summary), then Source range (In/Out) for main-track segments, audio
     and video overlays only. A SemiBold Properties heading follows In/Out (or the
     project-range summary for text) and stays visible on static overlays. Main-track Start
-    uses `LayoutMain().Starts`; Start/Length are calculated. Audio/overlay Out is calculated;
+    uses `CurrentTimeline.LayoutMain().Starts`; Start/Length are calculated. Group clips show
+    a Group panel with rename, content counts/length and Open/Ungroup; source/crop/scaling rows
+    are hidden and In/Out are clamped to `GroupContentLength`. While multi-select is active the
+    inspector shows a selection summary instead of item panels. The project fades panel is
+    retargeted to `CurrentTimeline` and headed `Group "X" (fades)` inside a group.
+    Audio/overlay Out is calculated;
     editable audio Length uses `Edits.SetAudioLength` without changing Start/In. Static
     overlay source heading, labels and fields are collapsed individually; Auto rows remove
     their space. Calculated fields are read-only, shaded, skipped by Tab and always
@@ -288,7 +338,8 @@ AvsSplice.slnx
     `InspectorLabel` style adds a left margin when `Grid.Column=2`; overlay Opacity
     spans columns 1–3. The overlay-kind description and all item-inspector action buttons
     (Delete / Edit in source viewer) are removed. Project → Settings… is the only remaining
-    inspector push button; text Bold/Italic checkboxes remain. Empty main-track clips
+    project-level push button; the Group panel has Open/Ungroup, and text Bold/Italic
+    checkboxes remain. Empty main-track clips
     make `SegLength` editable and show `SegEmptyColor`, hiding source range, speed/loop,
     crop/scaling and audio fields in `SegmentFields`. Label and transitions remain.
   - `MainWindow.Project.cs` also has: audio-only import, "Replace audio with" bin
@@ -299,11 +350,21 @@ AvsSplice.slnx
   - `MainWindow.Theme.cs`: requests a dark native title bar via DwmSetWindowAttribute
     (DWMWA_USE_IMMERSIVE_DARK_MODE) on source initialization; unsupported Windows
     versions can retain their native caption. Only affects the main window.
+  - `MainWindow.Groups.cs`: open-group stack (`GroupLevel` saves the parent playhead, zoom and
+    scroll; `_savedViews` caches each timeline's last view), `CurrentTimeline`,
+    `OpenGroup`/`CloseGroup`/`CloseToLevel`/`SetGroupPath`, `RebuildBreadcrumb`,
+    `SetGroupPath` for rebuilding the open stack after undo/redo, multi-select state
+    (`SetMultiSelect`, `GroupCommand`, `GroupSelection`) and `Ungroup`. The Group button is a
+    two-step toggle: first press clears
+    the selection and enters multi-select, second press groups or cancels; lasso/click/Ctrl+click
+    feed it. Grouping plans/checks/warns before applying one undo step.
   - `MainWindow.Export.cs`: builds the timeline's `ExportSource` and shows `ExportDialog`.
   - `MainWindow.SimpleMode.cs`: first-run `ModeChoiceDialog`, persisted View checkbox,
     UI visibility and mode switching. Focus moves to the timeline before units change,
     committing pending edits with the old units. Hides overlay actions/inspector,
-    Script/F3 and segment Speed/Loop/Crop; no project mutation. Timeline's `ShowOverlays`
+    Script/F3 and segment Speed/Loop/Crop; no project mutation. Group button/menu entries and
+    group-inspector Open/Ungroup are hidden too; entering Simple mode forces multi-select off,
+    and returning to Advanced re-enables the group controls. Timeline's `ShowOverlays`
     removes overlay rows, drawing, hit testing and keyboard selection while retaining
     output/scroll extents from the full model. No special out-of-range overlay handling.
     `MainWindow.xaml.cs` guards hidden shortcuts and provides mode-aware Help (F1).
@@ -313,9 +374,8 @@ AvsSplice.slnx
   `_displayedTiming` retains the
   last displayed frame value so focusing/leaving a rounded field cannot lose frames.
   In/Out/Start/Length, transition length and fades use this path, not pixels or counts.
-  Timing tooltips are unit-neutral in both modes. Range summaries, media details
-  and Ctrl+G are untouched. `AssemblyInfo.cs` grants test access to
-  internal app types.
+  Timing tooltips are unit-neutral in both modes. Range summaries and media details are
+  untouched. `AssemblyInfo.cs` grants test access to internal app types.
 - `Controls/ColorHexBox`: TextBox subclass preserving existing named fields and text
   editing/automation, with `PART_PickerButton` in its template and a read-only swatch
   brush DP updated as hex changes. `MainWindow.Resources.ColorInspectorBox` inherits
@@ -368,13 +428,22 @@ AvsSplice.slnx
   video, overlays, text, audio. Segment fills come from `SegmentBrush`: a stable colour per
   media id, hue = `id-number × 137.508°` (golden angle) plus hash-derived saturation/value
   (a polynomial hash of `m1`/`m2`/… gave adjacent hues, so all videos looked one blue);
-  images are lighter/less saturated, empty colour clips use a neutral grey bar. Selection
+  images are lighter/less saturated, empty colour clips use a neutral grey bar. Group clips
+  use `▣ name`, content counts, a content/trim line and the colour of the first real video
+  inside them (recursing nested groups; teal fallback when empty). Selection
   `TimelineSel(Kind, Index)`; `HitItem` → item +
-  edge. Mouse-down hit-tests before focusing, so committing a focused inspector edit
-  cannot move the timeline under the click; a second click only opens an item when it is
+  edge. The view edits `Context` (project or an open group's timeline); all layouts, hit
+  tests and drags use it, and `PixelsPerFrame` is readable/settable so opening/closing groups
+  restores zoom. Multi-select mode (fed by Group) disables trims/moves, draws a lasso,
+  toggles one item on click/Ctrl+click, and raises `MultiSelectionChanged`.
+  Double-clicking a group clip raises `ItemDoubleClicked` and opens it. Mouse-down
+  hit-tests before focusing, so committing a focused inspector edit cannot move the
+  timeline under the click; a second click only opens an item when it is
   the one the first click selected (debounced/different-item double-clicks select it
   normally). Drags: scrub, main-track right-edge trim (sped segments: source frames = timeline frames × speed;
-  looped segments: right edge changes `Loops` in whole plays), segment reorder (insert marker), overlay/text/audio
+  looped segments: right edge changes `Loops` in whole plays; group clips clamp to
+  `GroupContentLength - 1`), segment reorder (insert marker; passes `Context` so a reorder
+  inside a group never moves a parent item), overlay/text/audio
   move (frame + lane). Drop from media bin (`"AvsSplice.MediaId"`): main track →
   `MediaDropped(id, index)`, overlay lane → `OverlayDropped(id, lane, frame)`, audio lane
   → `AudioDropped(id, lane, frame)`. Ctrl+wheel zoom. No auto-fit mode: `FitAll` runs on
@@ -444,7 +513,7 @@ AvsSplice.slnx
   collapses tune/audio rows and uses no tune/native AAC, without probing optional
   encoders or replacing saved Advanced tune/audio preferences.
 
-## Tests (`tests/AvsSplice.Tests`, 224 tests, ~7 s + build)
+## Tests (`tests/AvsSplice.Tests`, 254 tests, ~7 s + build)
 
 - `SourceLoaderTests.cs`: 38 model/generator/discovery/STA-dialog and installed
   L-SMASH runtime cases: default/persistence, app-level last-choice fallback,
@@ -456,9 +525,15 @@ AvsSplice.slnx
   MP4/MKV/WAV/M4A normalization, delayed-audio leading silence and sample equality,
   real host preview and FFmpeg/native-AAC export. Optional FRAPS media is absent here.
   Uses a nonparallel collection while changing global Tools/PATH for discovery.
-- `CoreTests.cs`: rationals, JSON round trip (including overlays), prober parsing,
+- `CoreTests.cs`: rationals, JSON round trip (including overlays/groups), prober parsing,
   generator snapshots, `EditsTests` (add/split/move/rescale/lanes/undo, overlay lane
-  allocation and frame-rate rescale, `SetOverlayIn` clamping and length fix-ups).
+  allocation and frame-rate rescale, `SetOverlayIn` clamping and length fix-ups), and the
+  undo context/view round-trip.
+- `GroupTests.cs`: 21 plan/apply/ungroup/nesting cases: contiguous video runs, head trims and
+  tail cut-offs with warnings, transition transfer, output window, no zero-length items,
+  settings rescale, media removal that leaves empty/nested groups openable, JSON round-trip,
+  group generator functions/preview, group problems/media parameters (including nested
+  pass-through) and tail trimming.
 - `ResizerTests.cs`: default resizer, settings application, JSON round-trip and generator
   use for all 11 dropdown choices; installed-runtime checks with RGB32/YV12, default
   filter parameters and named source rectangles (including actual frame requests).
@@ -510,6 +585,10 @@ AvsSplice.slnx
 - `Trim` past the end clamps instead of erroring – hold the last frame with
   `Loop(-1, last, last)` when a source runs out mid-item.
 - All user text and paths go through `Quote`/`QuoteAny`; comments through `Comment`.
+- Group functions must take every media clip they use as `clip` parameters: AviSynth
+  top-level variables are not visible inside functions, and using globals would leak into
+  scripts that `Import()` the generated file. Nested groups pass their parent's parameters
+  through. Never drop a group just because its content became empty; emit a problem instead.
 - XAML: elements inside a `UserControl`'s content can't be named from the host
   window (MC3093), so host-specific bars live outside `PreviewPanel`.
 - `TabControl` only realises the selected tab's content (matters for UI automation).

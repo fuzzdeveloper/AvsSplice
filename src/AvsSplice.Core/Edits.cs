@@ -2,15 +2,16 @@ using AvsSplice.Core.Model;
 
 namespace AvsSplice.Core;
 
-/// <summary>Editing operations on a project's main track. All frame values are project frames.</summary>
+/// <summary>Editing operations on a project's timelines. All frame values are project frames.</summary>
 public static class Edits
 {
     /// <summary>Index of the segment under a timeline frame (the later one inside a dissolve), or -1.</summary>
-    public static int HitTest(Project p, int frame)
+    public static int HitTest(Project p, int frame, Timeline? timeline = null)
     {
-        var (starts, _) = p.Timeline.LayoutMain();
+        var tl = timeline ?? p.Timeline;
+        var (starts, _) = tl.LayoutMain();
         for (int i = starts.Length - 1; i >= 0; i--)
-            if (frame >= starts[i] && frame < starts[i] + p.Timeline.Main[i].Length) return i;
+            if (frame >= starts[i] && frame < starts[i] + tl.Main[i].Length) return i;
         return -1;
     }
 
@@ -18,27 +19,29 @@ public static class Edits
     /// Adds a segment using frames [in, out] of the media. Out is clamped to the media's length.
     /// Inserts at <paramref name="index"/> (or appends when -1). Returns the new segment.
     /// </summary>
-    public static Segment AddSegment(Project p, MediaItem media, int @in = 0, int? @out = null, int index = -1)
+    public static Segment AddSegment(Project p, MediaItem media, int @in = 0, int? @out = null, int index = -1, Timeline? timeline = null)
     {
+        var tl = timeline ?? p.Timeline;
         int total = media.FramesAt(p.Settings.Fps) ?? p.Settings.DefaultImageFrames;
         int o = Math.Clamp(@out ?? total - 1, 0, media.Kind == MediaKind.Image ? int.MaxValue : Math.Max(0, total - 1));
         int i = Math.Clamp(@in, 0, o);
         var seg = new Segment { Id = p.NewId("s"), MediaId = media.Id, In = i, Out = o };
-        if (index < 0 || index > p.Timeline.Main.Count) p.Timeline.Main.Add(seg);
-        else p.Timeline.Main.Insert(index, seg);
+        if (index < 0 || index > tl.Main.Count) tl.Main.Add(seg);
+        else tl.Main.Insert(index, seg);
         return seg;
     }
 
     /// <summary>Adds a black (or coloured) generated clip, after the chosen insertion index or at the end.</summary>
-    public static Segment AddEmptyClip(Project p, int? length = null, int color = 0x000000, int index = -1)
+    public static Segment AddEmptyClip(Project p, int? length = null, int color = 0x000000, int index = -1, Timeline? timeline = null)
     {
+        var tl = timeline ?? p.Timeline;
         var seg = new Segment
         {
             Id = p.NewId("s"), EmptyColor = Math.Clamp(color, 0, 0xFFFFFF),
             Out = Math.Max(1, length ?? p.Settings.DefaultImageFrames) - 1,
         };
-        if (index < 0 || index > p.Timeline.Main.Count) p.Timeline.Main.Add(seg);
-        else p.Timeline.Main.Insert(index, seg);
+        if (index < 0 || index > tl.Main.Count) tl.Main.Add(seg);
+        else tl.Main.Insert(index, seg);
         return seg;
     }
 
@@ -53,13 +56,15 @@ public static class Edits
         return true;
     }
 
-    public static bool CanSplitAt(Project p, int frame)
+    public static bool CanSplitAt(Project p, int frame, Timeline? timeline = null)
     {
-        int idx = HitTest(p, frame);
+        var tl = timeline ?? p.Timeline;
+        int idx = HitTest(p, frame, tl);
         if (idx < 0) return false;
-        var seg = p.Timeline.Main[idx];
+        var seg = tl.Main[idx];
+        if (seg.IsGroup) return false;            // a group clip stands for one whole scene
         if (seg.Loops > 1) return false;          // a looped segment repeats its frames: no single split point
-        int k = frame - p.Timeline.LayoutMain().Starts[idx];
+        int k = frame - tl.LayoutMain().Starts[idx];
         int ks = seg.SourceOffsetAt(k);
         return k > 0 && k < seg.Length && ks > 0 && ks < seg.SourceLength;
     }
@@ -70,12 +75,13 @@ public static class Edits
     /// the source frame shown at that timeline frame; the halves' rounded lengths may then add up
     /// to one frame more or less than before.
     /// </summary>
-    public static Segment? SplitAt(Project p, int frame)
+    public static Segment? SplitAt(Project p, int frame, Timeline? timeline = null)
     {
-        if (!CanSplitAt(p, frame)) return null;
-        int idx = HitTest(p, frame);
-        var (starts, _) = p.Timeline.LayoutMain();
-        var a = p.Timeline.Main[idx];
+        var tl = timeline ?? p.Timeline;
+        if (!CanSplitAt(p, frame, tl)) return null;
+        int idx = HitTest(p, frame, tl);
+        var (starts, _) = tl.LayoutMain();
+        var a = tl.Main[idx];
         int ks = a.SourceOffsetAt(frame - starts[idx]);
         var b = new Segment
         {
@@ -84,13 +90,13 @@ public static class Edits
         };
         a.Out = a.In + ks - 1;
         a.TransitionOut = null;
-        p.Timeline.Main.Insert(idx + 1, b);
+        tl.Main.Insert(idx + 1, b);
         return b;
     }
 
-    public static void Move(Project p, int from, int to)
+    public static void Move(Project p, int from, int to, Timeline? timeline = null)
     {
-        var main = p.Timeline.Main;
+        var main = (timeline ?? p.Timeline).Main;
         if (from < 0 || from >= main.Count) return;
         to = Math.Clamp(to, 0, main.Count - 1);
         if (from == to) return;
@@ -99,25 +105,57 @@ public static class Edits
         main.Insert(to, s);
     }
 
-    /// <summary>Removes a media item and every segment / audio clip using it.</summary>
+    /// <summary>Removes a media item and every segment / audio clip using it (also inside groups).</summary>
     public static void RemoveMedia(Project p, MediaItem m)
     {
-        p.Timeline.Main.RemoveAll(s => s.MediaId == m.Id);
-        p.Timeline.Audio.RemoveAll(a => a.MediaId == m.Id);
-        p.Timeline.Overlays.RemoveAll(o => o.Kind == OverlayKind.Media && o.MediaId == m.Id);
-        foreach (var o in p.Timeline.Overlays)
-            if (o.MaskMediaId == m.Id) { o.Mask = OverlayMask.None; o.MaskMediaId = null; }
+        foreach (var tl in p.AllTimelines().ToList())
+        {
+            tl.Main.RemoveAll(s => s.MediaId == m.Id);
+            tl.Audio.RemoveAll(a => a.MediaId == m.Id);
+            tl.Overlays.RemoveAll(o => o.Kind == OverlayKind.Media && o.MediaId == m.Id);
+            foreach (var o in tl.Overlays)
+                if (o.MaskMediaId == m.Id) { o.Mask = OverlayMask.None; o.MaskMediaId = null; }
+        }
         foreach (var other in p.Media)
             if (other.AudioReplacementId == m.Id) other.AudioReplacementId = null;
         p.Media.Remove(m);
+        // Keep groups whose video lane just became empty: the group clip stays where it was,
+        // with its In/Out, and the generator reports the empty group as an error. The user can
+        // open it and add a replacement video instead of losing the whole nested structure.
+        PruneGroups(p);
+    }
+
+    /// <summary>Removes group definitions no longer referenced by any group clip.</summary>
+    public static void PruneGroups(Project p)
+    {
+        var reachable = new HashSet<string>();
+        void Visit(Timeline tl)
+        {
+            foreach (var seg in tl.Main)
+            {
+                if (seg.GroupId is not { } id || !reachable.Add(id)) continue;
+                if (p.FindGroup(id) is { } g) Visit(g.Content);
+            }
+        }
+        Visit(p.Timeline);
+        p.Groups.RemoveAll(g => !reachable.Contains(g.Id));
+    }
+
+    /// <summary>Removes a main-track segment, deleting the group definition when it is a group clip.</summary>
+    public static void DeleteSegment(Project p, Timeline tl, int index)
+    {
+        if (index < 0 || index >= tl.Main.Count) return;
+        tl.Main.RemoveAt(index);
+        PruneGroups(p);
     }
 
     /// <summary>Adds a text item at a timeline frame, on the first lane where it doesn't overlap.</summary>
-    public static TextItem AddText(Project p, int start, int length, string text)
+    public static TextItem AddText(Project p, int start, int length, string text, Timeline? timeline = null)
     {
+        var tl = timeline ?? p.Timeline;
         var t = new TextItem { Id = p.NewId("t"), Start = Math.Max(0, start), Length = Math.Max(1, length), Text = text };
-        t.Lane = FreeLane(p.Timeline.Texts.Select(x => (x.Lane, x.Start, x.End)), t.Start, t.End);
-        p.Timeline.Texts.Add(t);
+        t.Lane = FreeLane(tl.Texts.Select(x => (x.Lane, x.Start, x.End)), t.Start, t.End);
+        tl.Texts.Add(t);
         return t;
     }
 
@@ -125,13 +163,14 @@ public static class Edits
     /// Adds a media item's audio at a timeline frame (whole file, or <paramref name="length"/> frames)
     /// on the first lane from <paramref name="lane"/> (default 0) where it doesn't overlap another clip.
     /// </summary>
-    public static AudioClip AddAudio(Project p, MediaItem m, int start, int? length = null, int? lane = null)
+    public static AudioClip AddAudio(Project p, MediaItem m, int start, int? length = null, int? lane = null, Timeline? timeline = null)
     {
+        var tl = timeline ?? p.Timeline;
         int total = m.FramesAt(p.Settings.Fps) ?? p.Settings.DefaultImageFrames;
         int n = Math.Clamp(length ?? total, 1, Math.Max(1, total));
         var a = new AudioClip { Id = p.NewId("a"), MediaId = m.Id, Start = Math.Max(0, start), In = 0, Out = n - 1 };
-        a.Lane = FreeLane(p.Timeline.Audio.Select(x => (x.Lane, x.Start, x.End)), a.Start, a.End, Math.Max(0, lane ?? 0));
-        p.Timeline.Audio.Add(a);
+        a.Lane = FreeLane(tl.Audio.Select(x => (x.Lane, x.Start, x.End)), a.Start, a.End, Math.Max(0, lane ?? 0));
+        tl.Audio.Add(a);
         return a;
     }
 
@@ -140,8 +179,9 @@ public static class Edits
     /// first lane from <paramref name="lane"/> where it doesn't overlap another overlay.
     /// Items with an alpha channel default to the alpha mask.
     /// </summary>
-    public static OverlayItem AddOverlay(Project p, MediaItem m, int start, int? length = null, int? lane = null)
+    public static OverlayItem AddOverlay(Project p, MediaItem m, int start, int? length = null, int? lane = null, Timeline? timeline = null)
     {
+        var tl = timeline ?? p.Timeline;
         int total = m.FramesAt(p.Settings.Fps) ?? p.Settings.DefaultImageFrames;
         int n = Math.Clamp(length ?? total, 1, Math.Max(1, total));
         var o = new OverlayItem
@@ -150,23 +190,24 @@ public static class Edits
             Start = Math.Max(0, start), Length = n,
             Mask = m.Info?.HasAlpha == true ? OverlayMask.Alpha : OverlayMask.None,
         };
-        o.Lane = FreeLane(p.Timeline.Overlays.Select(x => (x.Lane, x.Start, x.End)), o.Start, o.End, Math.Max(0, lane ?? 0));
-        p.Timeline.Overlays.Add(o);
+        o.Lane = FreeLane(tl.Overlays.Select(x => (x.Lane, x.Start, x.End)), o.Start, o.End, Math.Max(0, lane ?? 0));
+        tl.Overlays.Add(o);
         return o;
     }
 
     /// <summary>Adds a solid colour box (text backing plate, dimmed region, …) over the main track.</summary>
     public static OverlayItem AddBox(Project p, int start, int? length = null, int width = 400, int height = 82,
-        int color = 0x000000, int? lane = null)
+        int color = 0x000000, int? lane = null, Timeline? timeline = null)
     {
+        var tl = timeline ?? p.Timeline;
         var o = new OverlayItem
         {
             Id = p.NewId("o"), Kind = OverlayKind.Box,
             Start = Math.Max(0, start), Length = Math.Clamp(length ?? 90, 1, int.MaxValue),
             Width = Math.Max(1, width), Height = Math.Max(1, height), BoxColor = color,
         };
-        o.Lane = FreeLane(p.Timeline.Overlays.Select(x => (x.Lane, x.Start, x.End)), o.Start, o.End, Math.Max(0, lane ?? 0));
-        p.Timeline.Overlays.Add(o);
+        o.Lane = FreeLane(tl.Overlays.Select(x => (x.Lane, x.Start, x.End)), o.Start, o.End, Math.Max(0, lane ?? 0));
+        tl.Overlays.Add(o);
         return o;
     }
 
@@ -175,8 +216,9 @@ public static class Edits
     /// middle of the frame unless a position is given.
     /// </summary>
     public static OverlayItem AddBlur(Project p, int start, int? length = null, int? width = null, int? height = null,
-        int? x = null, int? y = null, int? lane = null)
+        int? x = null, int? y = null, int? lane = null, Timeline? timeline = null)
     {
+        var tl = timeline ?? p.Timeline;
         int w = Math.Max(1, width ?? Math.Max(2, p.Settings.Width / 4 / 2 * 2));
         int h = Math.Max(1, height ?? Math.Max(2, p.Settings.Height / 4 / 2 * 2));
         var o = new OverlayItem
@@ -186,8 +228,8 @@ public static class Edits
             Width = w, Height = h,
             X = x ?? (p.Settings.Width - w) / 2, Y = y ?? (p.Settings.Height - h) / 2,
         };
-        o.Lane = FreeLane(p.Timeline.Overlays.Select(it => (it.Lane, it.Start, it.End)), o.Start, o.End, Math.Max(0, lane ?? 0));
-        p.Timeline.Overlays.Add(o);
+        o.Lane = FreeLane(tl.Overlays.Select(it => (it.Lane, it.Start, it.End)), o.Start, o.End, Math.Max(0, lane ?? 0));
+        tl.Overlays.Add(o);
         return o;
     }
 
@@ -319,51 +361,70 @@ public static class Edits
 
         double ratio = s.Fps.Value / old.Value;
         int Scale(int f) => (int)Math.Round(f * ratio);
-        foreach (var seg in p.Timeline.Main)
+        var timelines = p.AllTimelines().ToList();
+
+        // First scale everything that is not a group clip (group content lengths must be final
+        // before the clips' output windows are clamped to them).
+        foreach (var tl in timelines)
         {
-            int len = Math.Max(1, Scale(seg.SourceLength));
-            seg.In = Scale(seg.In);
-            seg.Out = seg.In + len - 1;
-            if (seg.TransitionOut != null) seg.TransitionOut.Frames = Scale(seg.TransitionOut.Frames);
-            if (p.FindMedia(seg.MediaId) is { } m && m.FramesAt(s.Fps) is int total && m.IsMeasured(s.Fps))
-                seg.Out = Math.Min(seg.Out, Math.Max(seg.In, total - 1));
-        }
-        foreach (var t in p.Timeline.Texts)
-        {
-            t.Start = Scale(t.Start);
-            t.Length = Math.Max(1, Scale(t.Length));
-            t.FadeIn = Scale(t.FadeIn);
-            t.FadeOut = Scale(t.FadeOut);
-        }
-        foreach (var a in p.Timeline.Audio)
-        {
-            int len = Math.Max(1, Scale(a.Length));
-            a.Start = Scale(a.Start);
-            a.In = Scale(a.In);
-            if (p.FindMedia(a.MediaId)?.FramesAt(s.Fps) is int total)
-                a.In = Math.Min(a.In, Math.Max(0, total - 1));
-            a.Out = a.In + Math.Min(len, AudioMaxLength(p, a)) - 1;
-            a.FadeIn = Scale(a.FadeIn);
-            a.FadeOut = Scale(a.FadeOut);
-        }
-        foreach (var o in p.Timeline.Overlays)
-        {
-            int len = Math.Max(1, Scale(o.Length));
-            o.Start = Scale(o.Start);
-            o.Length = len;
-            o.In = Scale(o.In);
-            o.FadeIn = Scale(o.FadeIn);
-            o.FadeOut = Scale(o.FadeOut);
-            // Rounding can push the in point past the rescaled source: fix it only if needed.
-            if (OverlayHasSource(p, o) && p.FindMedia(o.MediaId) is { } om &&
-                om.FramesAt(s.Fps) is int total && om.IsMeasured(s.Fps))
+            foreach (var seg in tl.Main)
             {
-                o.In = Math.Min(o.In, Math.Max(0, total - 1));
-                if ((long)o.In + o.Length - 1 > total - 1) o.Length = Math.Max(1, total - o.In);
+                if (seg.TransitionOut != null) seg.TransitionOut.Frames = Scale(seg.TransitionOut.Frames);
+                if (seg.IsGroup) continue; // output window, scaled after every content length is final
+                int len = Math.Max(1, Scale(seg.SourceLength));
+                seg.In = Scale(seg.In);
+                seg.Out = seg.In + len - 1;
+                if (p.FindMedia(seg.MediaId) is { } m && m.FramesAt(s.Fps) is int total && m.IsMeasured(s.Fps))
+                    seg.Out = Math.Min(seg.Out, Math.Max(seg.In, total - 1));
             }
+            foreach (var t in tl.Texts)
+            {
+                t.Start = Scale(t.Start);
+                t.Length = Math.Max(1, Scale(t.Length));
+                t.FadeIn = Scale(t.FadeIn);
+                t.FadeOut = Scale(t.FadeOut);
+            }
+            foreach (var a in tl.Audio)
+            {
+                int len = Math.Max(1, Scale(a.Length));
+                a.Start = Scale(a.Start);
+                a.In = Scale(a.In);
+                if (p.FindMedia(a.MediaId)?.FramesAt(s.Fps) is int total)
+                    a.In = Math.Min(a.In, Math.Max(0, total - 1));
+                a.Out = a.In + Math.Min(len, AudioMaxLength(p, a)) - 1;
+                a.FadeIn = Scale(a.FadeIn);
+                a.FadeOut = Scale(a.FadeOut);
+            }
+            foreach (var o in tl.Overlays)
+            {
+                int len = Math.Max(1, Scale(o.Length));
+                o.Start = Scale(o.Start);
+                o.Length = len;
+                o.In = Scale(o.In);
+                o.FadeIn = Scale(o.FadeIn);
+                o.FadeOut = Scale(o.FadeOut);
+                // Rounding can push the in point past the rescaled source: fix it only if needed.
+                if (OverlayHasSource(p, o) && p.FindMedia(o.MediaId) is { } om &&
+                    om.FramesAt(s.Fps) is int total && om.IsMeasured(s.Fps))
+                {
+                    o.In = Math.Min(o.In, Math.Max(0, total - 1));
+                    if ((long)o.In + o.Length - 1 > total - 1) o.Length = Math.Max(1, total - o.In);
+                }
+            }
+            tl.FadeInFrames = Scale(tl.FadeInFrames);
+            tl.FadeOutFrames = Scale(tl.FadeOutFrames);
         }
-        p.Timeline.FadeInFrames = Scale(p.Timeline.FadeInFrames);
-        p.Timeline.FadeOutFrames = Scale(p.Timeline.FadeOutFrames);
+
+        // Group clips: In/Out are a window into the content, so scale and clamp them now.
+        foreach (var tl in timelines)
+            foreach (var seg in tl.Main.Where(s => s.IsGroup))
+            {
+                int content = p.FindGroup(seg.GroupId)?.Content.LayoutMain().Length ?? 0;
+                if (content <= 0) continue;
+                int len = Math.Max(1, Scale(seg.SourceLength));
+                seg.In = Math.Clamp(Scale(seg.In), 0, content - 1);
+                seg.Out = Math.Clamp(seg.In + len - 1, seg.In, content - 1);
+            }
     }
 
     /// <summary>Settings matching a clip's size/rate (for "match first clip").</summary>
@@ -383,13 +444,269 @@ public static class Edits
         }
         return s;
     }
+
+    // ---- Groups ---------------------------------------------------------------------
+
+    /// <summary>What grouping the current selection would do, or why it can't.</summary>
+    public sealed class GroupPlan
+    {
+        public string? Error { get; set; }
+        public List<string> Warnings { get; } = [];
+
+        /// <summary>Selected item indices (sorted, distinct).</summary>
+        public List<int> Segments { get; } = [];
+        public List<int> Overlays { get; } = [];
+        public List<int> Texts { get; } = [];
+        public List<int> Audio { get; } = [];
+
+        /// <summary>First/last selected main-track segment, in timeline frames.</summary>
+        public int FirstMain { get; set; }
+        public int Start { get; set; }
+        public int Length { get; set; }
+
+        public bool Ok => Error == null;
+    }
+
+    /// <summary>
+    /// Works out what grouping the selection would do: checks the video clips are a contiguous
+    /// run, finds items that lie outside it, and describes the head trims and tail cut-offs.
+    /// Video clips are never split; text/overlay/audio items starting before the first video are
+    /// trimmed by moving their start and (for sources) their in point.
+    /// </summary>
+    public static GroupPlan PlanGroup(Project p, Timeline tl, IEnumerable<int> segments,
+        IEnumerable<int> overlays, IEnumerable<int> texts, IEnumerable<int> audio)
+    {
+        var plan = new GroupPlan();
+        plan.Segments.AddRange(segments.Where(i => i >= 0 && i < tl.Main.Count).Distinct().OrderBy(i => i));
+        plan.Overlays.AddRange(overlays.Where(i => i >= 0 && i < tl.Overlays.Count).Distinct().OrderBy(i => i));
+        plan.Texts.AddRange(texts.Where(i => i >= 0 && i < tl.Texts.Count).Distinct().OrderBy(i => i));
+        plan.Audio.AddRange(audio.Where(i => i >= 0 && i < tl.Audio.Count).Distinct().OrderBy(i => i));
+
+        if (plan.Segments.Count == 0)
+        {
+            plan.Error = "Select at least one video clip to group.";
+            return plan;
+        }
+        var segs = plan.Segments;
+        for (int i = 1; i < segs.Count; i++)
+            if (segs[i] != segs[i - 1] + 1)
+            {
+                plan.Error = "The selected video clips must be next to each other on the video track. " +
+                             "Select the clips between them too, or move them together first.";
+                return plan;
+            }
+
+        var (starts, _) = tl.LayoutMain();
+        plan.FirstMain = segs[0];
+        plan.Start = starts[segs[0]];
+        plan.Length = starts[segs[^1]] + tl.Main[segs[^1]].Length - plan.Start;
+        if (plan.Length <= 0)
+        {
+            plan.Error = "The selected video clips have no length.";
+            return plan;
+        }
+        int start = plan.Start, end = plan.Start + plan.Length - 1;
+
+        foreach (var i in plan.Overlays)
+        {
+            var o = tl.Overlays[i];
+            if (o.End < start || o.Start > end)
+            {
+                plan.Error = $"Overlay {Label(o)} is outside the selected video range; deselect it or select the video it belongs to.";
+                return plan;
+            }
+            if (o.Start < start)
+                plan.Warnings.Add($"Overlay {Label(o)} starts {start - o.Start} frame(s) before the selected video and will be trimmed to the group start.");
+            if (o.End > end)
+                plan.Warnings.Add($"Overlay {Label(o)} runs {o.End - end} frame(s) past the selected video and will be trimmed to the group end.");
+        }
+        foreach (var i in plan.Texts)
+        {
+            var t = tl.Texts[i];
+            if (t.End < start || t.Start > end)
+            {
+                plan.Error = $"Text {Label(t)} is outside the selected video range; deselect it or select the video it belongs to.";
+                return plan;
+            }
+            if (t.Start < start)
+                plan.Warnings.Add($"Text {Label(t)} starts {start - t.Start} frame(s) before the selected video and will be trimmed to the group start.");
+            if (t.End > end)
+                plan.Warnings.Add($"Text {Label(t)} runs {t.End - end} frame(s) past the selected video and will be trimmed to the group end.");
+        }
+        foreach (var i in plan.Audio)
+        {
+            var a = tl.Audio[i];
+            if (a.End < start || a.Start > end)
+            {
+                plan.Error = $"Audio clip {Label(a)} is outside the selected video range; deselect it or select the video it belongs to.";
+                return plan;
+            }
+            if (a.Start < start)
+                plan.Warnings.Add($"Audio clip {Label(a)} starts {start - a.Start} frame(s) before the selected video and will be trimmed to the group start.");
+            if (a.End > end)
+                plan.Warnings.Add($"Audio clip {Label(a)} runs {a.End - end} frame(s) past the selected video and will be trimmed to the group end.");
+        }
+        return plan;
+    }
+
+    /// <summary>Applies a <see cref="PlanGroup"/>: moves the items into a new group and replaces them with one group clip.</summary>
+    public static Segment? ApplyGroup(Project p, Timeline tl, GroupPlan plan)
+    {
+        if (!plan.Ok) return null;
+        int start = plan.Start;
+        var content = new Timeline();
+
+        var segments = plan.Segments.Select(i => tl.Main[i]).ToList();
+        var last = segments[^1];
+        var transition = last.TransitionOut;
+        last.TransitionOut = null;
+        content.Main.AddRange(segments);
+
+        // Move (and trim) the non-video items.
+        foreach (var i in plan.Overlays)
+        {
+            var o = tl.Overlays[i];
+            RebaseOverlay(p, o, start, plan.Length);
+            content.Overlays.Add(o);
+        }
+        foreach (var i in plan.Texts)
+        {
+            var t = tl.Texts[i];
+            RebaseText(t, start, plan.Length);
+            content.Texts.Add(t);
+        }
+        foreach (var i in plan.Audio)
+        {
+            var a = tl.Audio[i];
+            RebaseAudio(a, start, plan.Length);
+            content.Audio.Add(a);
+        }
+
+        // Remove from the parent (descending so the indices stay valid).
+        foreach (var i in plan.Overlays.OrderByDescending(i => i)) tl.Overlays.RemoveAt(i);
+        foreach (var i in plan.Texts.OrderByDescending(i => i)) tl.Texts.RemoveAt(i);
+        foreach (var i in plan.Audio.OrderByDescending(i => i)) tl.Audio.RemoveAt(i);
+        tl.Main.RemoveRange(plan.FirstMain, plan.Segments.Count);
+
+        var group = new Group { Id = p.NewId("g"), Name = $"Group {p.Groups.Count + 1}", Content = content };
+        p.Groups.Add(group);
+
+        var clip = new Segment
+        {
+            Id = p.NewId("s"), GroupId = group.Id, In = 0, Out = Math.Max(0, plan.Length - 1),
+            TransitionOut = transition,
+        };
+        tl.Main.Insert(plan.FirstMain, clip);
+        return clip;
+    }
+
+    private static void RebaseOverlay(Project p, OverlayItem o, int start, int length)
+    {
+        int delta = Math.Max(0, start - o.Start);
+        o.Start = Math.Max(0, o.Start - start);
+        if (delta > 0)
+        {
+            if (OverlayHasSource(p, o)) o.In += delta;
+            o.Length = Math.Max(1, o.Length - delta);
+        }
+        // Trim the tail to the group's video range too, so content never runs past its last frame.
+        o.Length = Math.Min(o.Length, Math.Max(1, length - o.Start));
+        o.FadeIn = Math.Min(o.FadeIn, o.Length);
+        o.FadeOut = Math.Min(o.FadeOut, o.Length);
+    }
+
+    private static void RebaseText(TextItem t, int start, int length)
+    {
+        int delta = Math.Max(0, start - t.Start);
+        t.Start = Math.Max(0, t.Start - start);
+        if (delta > 0) t.Length = Math.Max(1, t.Length - delta);
+        t.Length = Math.Min(t.Length, Math.Max(1, length - t.Start));
+        t.FadeIn = Math.Min(t.FadeIn, t.Length);
+        t.FadeOut = Math.Min(t.FadeOut, t.Length);
+    }
+
+    private static void RebaseAudio(AudioClip a, int start, int length)
+    {
+        int delta = Math.Max(0, start - a.Start);
+        int oldLength = a.Length; // computed from In/Out, so read it before moving In
+        a.Start = Math.Max(0, a.Start - start);
+        if (delta > 0)
+        {
+            a.In += delta;
+            a.Out = a.In + Math.Max(1, oldLength - delta) - 1;
+        }
+        int maxLength = Math.Max(1, length - a.Start);
+        if (a.Length > maxLength) a.Out = a.In + maxLength - 1;
+        a.FadeIn = Math.Min(a.FadeIn, a.Length);
+        a.FadeOut = Math.Min(a.FadeOut, a.Length);
+    }
+
+    /// <summary>Length of the group's content (its output before the clip's trim window).</summary>
+    public static int GroupContentLength(Project p, Segment clip) =>
+        p.FindGroup(clip.GroupId)?.Content.LayoutMain().Length ?? 0;
+
+    /// <summary>True when the clip's window covers the whole content and it plays it once at normal speed.</summary>
+    public static bool CanUngroup(Project p, Segment clip, out string? reason)
+    {
+        reason = null;
+        if (!clip.IsGroup) { reason = "Select a group clip."; return false; }
+        var g = p.FindGroup(clip.GroupId);
+        if (g == null) { reason = "The group definition is missing."; return false; }
+        int len = g.Content.LayoutMain().Length;
+        if (clip.In != 0 || clip.Out != len - 1)
+            reason = "The group clip is trimmed. Set its In to 0 and its Out to the group's full length first.";
+        else if (Math.Abs(clip.Speed - 1) > 1e-9 || clip.Loops != 1)
+            reason = "The group clip has a speed change or loop count. Reset those to 1 first.";
+        return reason == null;
+    }
+
+    /// <summary>
+    /// Replaces a group clip with its contents at the clip's position (only when the whole
+    /// content is shown once at normal speed). The clip's outgoing transition moves to the
+    /// last restored segment. Group-level fades are discarded.
+    /// </summary>
+    public static bool Ungroup(Project p, Timeline tl, Segment clip)
+    {
+        if (!CanUngroup(p, clip, out _)) return false;
+        int index = tl.Main.IndexOf(clip);
+        if (index < 0) return false;
+        var g = p.FindGroup(clip.GroupId)!;
+        var content = g.Content;
+        int offset = tl.LayoutMain().Starts[index];
+        var transition = clip.TransitionOut;
+
+        tl.Main.RemoveAt(index);
+        tl.Main.InsertRange(index, content.Main);
+        if (content.Main.Count > 0) content.Main[^1].TransitionOut = transition;
+
+        foreach (var o in content.Overlays) { o.Start += offset; tl.Overlays.Add(o); }
+        foreach (var t in content.Texts) { t.Start += offset; tl.Texts.Add(t); }
+        foreach (var a in content.Audio) { a.Start += offset; tl.Audio.Add(a); }
+
+        p.Groups.Remove(g);
+        PruneGroups(p);
+        return true;
+    }
+
+    private static string Label(OverlayItem o) => o.Label is { Length: > 0 } l ? $"\"{l}\"" : $"{o.Id}";
+    private static string Label(TextItem t) => t.Text.Length > 0 ? $"\"{Shorten(t.Text)}\"" : $"{t.Id}";
+    private static string Label(AudioClip a) => a.Label is { Length: > 0 } l ? $"\"{l}\"" : $"{a.Id}";
+    private static string Shorten(string s) => s.Length <= 24 ? s : s[..21] + "...";
 }
+
+/// <summary>The timeline view at the moment an edit was made (used to show where undo/redo happened).</summary>
+public readonly record struct UndoView(int Playhead, double PixelsPerFrame, double Scroll);
+
+/// <summary>One undo or redo result: the project snapshot plus the context the edit belongs to.</summary>
+public sealed record UndoStep(Project Project, string Context, UndoView View);
 
 /// <summary>Snapshot-based undo/redo (projects are small, so whole-project JSON snapshots are cheap and robust).</summary>
 public sealed class UndoHistory
 {
-    private readonly List<(string Label, string Json)> _undo = [];
-    private readonly List<(string Label, string Json)> _redo = [];
+    private sealed record Entry(string Label, string Json, string Context, UndoView View);
+
+    private readonly List<Entry> _undo = [];
+    private readonly List<Entry> _redo = [];
     private string? _coalesceKey;
     private DateTime _coalesceTime;
 
@@ -402,8 +719,11 @@ public sealed class UndoHistory
     /// <summary>
     /// Records the state *before* an edit. Repeated checkpoints with the same non-null
     /// <paramref name="coalesceKey"/> within 1.5 s merge into one undo step (e.g. typing in a box).
+    /// <paramref name="context"/> is the timeline the edit belongs to (empty for the project timeline,
+    /// otherwise the open group-id path) and <paramref name="view"/> is where the user was looking.
     /// </summary>
-    public void Checkpoint(Project before, string label, string? coalesceKey = null)
+    public void Checkpoint(Project before, string label, string? coalesceKey = null,
+        string context = "", int playhead = 0, double pixelsPerFrame = 0, double scroll = 0)
     {
         var now = DateTime.UtcNow;
         if (coalesceKey != null && coalesceKey == _coalesceKey && now - _coalesceTime < TimeSpan.FromSeconds(1.5) && _undo.Count > 0)
@@ -413,13 +733,18 @@ public sealed class UndoHistory
         }
         _coalesceKey = coalesceKey;
         _coalesceTime = now;
-        _undo.Add((label, ProjectFile.Serialize(before)));
+        _undo.Add(new Entry(label, ProjectFile.Serialize(before), context, new UndoView(playhead, pixelsPerFrame, scroll)));
         if (_undo.Count > Limit) _undo.RemoveAt(0);
         _redo.Clear();
     }
 
-    public Project? Undo(Project current) => Swap(_undo, _redo, current);
-    public Project? Redo(Project current) => Swap(_redo, _undo, current);
+    public Project? Undo(Project current) => UndoWithContext(current)?.Project;
+    public Project? Redo(Project current) => RedoWithContext(current)?.Project;
+
+    /// <summary>Undoes one step and reports which timeline it was made in.</summary>
+    public UndoStep? UndoWithContext(Project current) => Swap(_undo, _redo, current);
+    /// <summary>Redoes one step and reports which timeline it was made in.</summary>
+    public UndoStep? RedoWithContext(Project current) => Swap(_redo, _undo, current);
 
     public void Clear()
     {
@@ -428,13 +753,15 @@ public sealed class UndoHistory
         _coalesceKey = null;
     }
 
-    private Project? Swap(List<(string Label, string Json)> from, List<(string Label, string Json)> to, Project current)
+    private UndoStep? Swap(List<Entry> from, List<Entry> to, Project current)
     {
         if (from.Count == 0) return null;
-        var (label, json) = from[^1];
+        var entry = from[^1];
         from.RemoveAt(from.Count - 1);
-        to.Add((label, ProjectFile.Serialize(current)));
+        // The opposite stack remembers the same context/view: redoing this step should also
+        // take the user back to where the edit happened.
+        to.Add(entry with { Json = ProjectFile.Serialize(current) });
         _coalesceKey = null;
-        return ProjectFile.Deserialize(json);
+        return new UndoStep(ProjectFile.Deserialize(entry.Json), entry.Context, entry.View);
     }
 }

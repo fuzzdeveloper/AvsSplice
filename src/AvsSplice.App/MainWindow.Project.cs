@@ -76,6 +76,10 @@ public partial class MainWindow
         Timeline.Playhead = 0;
         _modeFrames[PreviewMode.Timeline] = 0;
         _modeFrames[PreviewMode.Source] = 0;
+        _levels.Clear();
+        _savedViews.Clear();
+        SetMultiSelect(false);
+        RebuildBreadcrumb();
         _openTimelineScript = null;
         RefreshAll();
         Timeline.FitAll();
@@ -90,10 +94,18 @@ public partial class MainWindow
         RefreshBin();
         Timeline.Refresh();
         RefreshInspector();
+        UpdateGroupButtons();
     }
 
     /// <summary>Call before modifying the project (records an undo step).</summary>
-    private void Checkpoint(string label, string? coalesceKey = null) => _history.Checkpoint(_project, label, coalesceKey);
+    private void Checkpoint(string label, string? coalesceKey = null)
+    {
+        string context = CurrentGroupPath;
+        // Don't merge rapid edits made in different timelines (e.g. same field index in two groups).
+        if (coalesceKey != null) coalesceKey = context + "" + coalesceKey;
+        _history.Checkpoint(_project, label, coalesceKey, context, Timeline.Playhead,
+            Timeline.PixelsPerFrame, Timeline.ScrollFrames);
+    }
 
     /// <summary>Call after modifying the project.</summary>
     private void ProjectChanged(bool regenerate = true)
@@ -152,28 +164,51 @@ public partial class MainWindow
 
     private void Undo()
     {
-        var p = _history.Undo(_project);
-        if (p != null) ReplaceProject(p);
+        var step = _history.UndoWithContext(_project);
+        if (step != null) ReplaceProject(step);
     }
 
     private void Redo()
     {
-        var p = _history.Redo(_project);
-        if (p != null) ReplaceProject(p);
+        var step = _history.RedoWithContext(_project);
+        if (step != null) ReplaceProject(step);
     }
 
-    private void ReplaceProject(Project p)
+    /// <summary>
+    /// Applies an undo/redo snapshot and switches to the timeline the edit was made in, at the
+    /// playhead/zoom/scroll the user had at that moment (so undoing a parent edit inside a group
+    /// does not leave the group's view rescaled to the parent's length).
+    /// </summary>
+    private void ReplaceProject(UndoStep step)
     {
-        var sel = Timeline.Selection;
+        var p = step.Project;
+        bool sameContext = CurrentGroupPath == step.Context;
+        var sel = sameContext ? Timeline.Selection : TimelineSel.None;
+        SaveCurrentView();
+
         _project = p;
         Timeline.Project = p;
-        Timeline.Selection = sel;
+        SetGroupPath(step.Context);
+        Timeline.Context = CurrentTimeline;
+        if (step.View.PixelsPerFrame > 0) Timeline.PixelsPerFrame = step.View.PixelsPerFrame;
+        else Timeline.FitAll(raise: false);
+        Timeline.ScrollFrames = step.View.Scroll;
+        int frame = Math.Clamp(step.View.Playhead, 0, Math.Max(0, Timeline.Length - 1));
+        Timeline.Playhead = frame;
+        _modeFrames[PreviewMode.Timeline] = frame;
+
+        if (CurrentGroupPath == step.Context) _savedViews[step.Context] = step.View;
+        Timeline.Selection = CurrentGroupPath == step.Context ? sel : TimelineSel.None;
         if (_sourceMedia != null) _sourceMedia = p.FindMedia(_sourceMedia.Id);
         _sourceSegment = null;
         _mediaStatus.Clear();
+        _openTimelineScript = null;
+        RebuildBreadcrumb();
         ProjectChanged();
         if (_mode == PreviewMode.Source && _sourceMedia != null)
             ShowSource(_sourceMedia, _sourceSegment, keepFrame: Preview.CurrentFrame);
+        else if (_mode == PreviewMode.Timeline)
+            ShowTimeline(frame);
         MeasureUnmeasured(preserveRanges: true);
     }
 
@@ -484,10 +519,11 @@ public partial class MainWindow
             item.FrameCountFps = fps;
 
             // Segments added from the duration estimate may run past the real end.
-            foreach (var seg in _project.Timeline.Main.Where(s => s.MediaId == item.Id && !preserveRanges))
-            {
-                if (seg.Out >= info.FrameCount) seg.Out = Math.Max(seg.In, info.FrameCount - 1);
-            }
+            foreach (var tl in _project.AllTimelines().ToList())
+                foreach (var seg in tl.Main.Where(s => s.MediaId == item.Id && !preserveRanges))
+                {
+                    if (seg.Out >= info.FrameCount) seg.Out = Math.Max(seg.In, info.FrameCount - 1);
+                }
             RefreshAll();
             ScheduleRegenerate();
         }
@@ -561,10 +597,14 @@ public partial class MainWindow
     }
 
     /// <summary>Segments, audio clips and audio replacements using a media item.</summary>
-    private int Uses(MediaItem m) =>
-        _project.Timeline.Main.Count(s => s.MediaId == m.Id) + _project.Timeline.Audio.Count(a => a.MediaId == m.Id)
-        + _project.Timeline.Overlays.Count(o => o.MediaId == m.Id || o.MaskMediaId == m.Id)
-        + _project.Media.Count(o => o.AudioReplacementId == m.Id);
+    private int Uses(MediaItem m)
+    {
+        int uses = _project.Media.Count(o => o.AudioReplacementId == m.Id);
+        foreach (var tl in _project.AllTimelines())
+            uses += tl.Main.Count(s => s.MediaId == m.Id) + tl.Audio.Count(a => a.MediaId == m.Id)
+                    + tl.Overlays.Count(o => o.MediaId == m.Id || o.MaskMediaId == m.Id);
+        return uses;
+    }
 
     private void SelectMedia(string id)
     {
@@ -677,9 +717,9 @@ public partial class MainWindow
         if (!EnsureFormatDecided("Adding an overlay")) return;
         if (m.Kind == MediaKind.Audio) { SetStatus($"{m.FileName} is audio-only: it cannot be an overlay."); return; }
         Checkpoint("Add overlay");
-        var o = Edits.AddOverlay(_project, m, frame, lane: lane);
+        var o = Edits.AddOverlay(_project, m, frame, lane: lane, timeline: CurrentTimeline);
         CentreOverlay(o);
-        Timeline.Selection = new TimelineSel(TimelineItemKind.Overlay, _project.Timeline.Overlays.IndexOf(o));
+        Timeline.Selection = new TimelineSel(TimelineItemKind.Overlay, CurrentTimeline.Overlays.IndexOf(o));
         ProjectChanged();
         SetStatus($"Added {m.FileName} as an overlay on overlay lane {o.Lane + 1} at {Timecode.Format(_project.Settings.Fps.SecondsFor(o.Start))}.");
     }
@@ -711,11 +751,11 @@ public partial class MainWindow
         int width = Math.Max(16, s.Width / 2), height = Math.Max(16, s.Height / 6);
         int start = Timeline.Playhead;
         Checkpoint("Add box");
-        var o = Edits.AddBox(_project, start, Math.Max(1, s.Fps.FramesFor(3)), width, height);
+        var o = Edits.AddBox(_project, start, Math.Max(1, s.Fps.FramesFor(3)), width, height, timeline: CurrentTimeline);
         o.X = (s.Width - width) / 2;
         o.Y = (int)(s.Height * 0.72);
         o.Opacity = 0.7;
-        Timeline.Selection = new TimelineSel(TimelineItemKind.Overlay, _project.Timeline.Overlays.IndexOf(o));
+        Timeline.Selection = new TimelineSel(TimelineItemKind.Overlay, CurrentTimeline.Overlays.IndexOf(o));
         ProjectChanged();
         SetStatus($"Added a {width}×{height} box on overlay lane {o.Lane + 1} at {Timecode.Format(s.Fps.SecondsFor(start))}.");
     }
@@ -736,8 +776,8 @@ public partial class MainWindow
         var s = _project.Settings;
         int start = Timeline.Playhead;
         Checkpoint("Add blur box");
-        var o = Edits.AddBlur(_project, start, Math.Max(1, s.Fps.FramesFor(3)));
-        Timeline.Selection = new TimelineSel(TimelineItemKind.Overlay, _project.Timeline.Overlays.IndexOf(o));
+        var o = Edits.AddBlur(_project, start, Math.Max(1, s.Fps.FramesFor(3)), timeline: CurrentTimeline);
+        Timeline.Selection = new TimelineSel(TimelineItemKind.Overlay, CurrentTimeline.Overlays.IndexOf(o));
         ProjectChanged();
         SetStatus($"Added a {o.Width}×{o.Height} blur box on overlay lane {o.Lane + 1} at {Timecode.Format(s.Fps.SecondsFor(start))}.");
     }
@@ -774,8 +814,8 @@ public partial class MainWindow
         if (!EnsureFormatDecided("Adding an audio clip")) return;
         if (!m.CanProvideAudio) { SetStatus($"{m.FileName} has no audio."); return; }
         Checkpoint("Add audio clip");
-        var clip = Edits.AddAudio(_project, m, frame, lane: lane);
-        Timeline.Selection = new TimelineSel(TimelineItemKind.Audio, _project.Timeline.Audio.IndexOf(clip));
+        var clip = Edits.AddAudio(_project, m, frame, lane: lane, timeline: CurrentTimeline);
+        Timeline.Selection = new TimelineSel(TimelineItemKind.Audio, CurrentTimeline.Audio.IndexOf(clip));
         ProjectChanged();
         SetStatus($"Added the audio of {m.FileName} on audio lane {clip.Lane + 1} at {Timecode.Format(_project.Settings.Fps.SecondsFor(clip.Start))}.");
     }
@@ -785,9 +825,9 @@ public partial class MainWindow
         if (!EnsureFormatDecided("Adding an empty clip")) return;
         int index = Timeline.SelectedIndex >= 0 ? Timeline.SelectedIndex + 1 : -1;
         Checkpoint("Add empty clip");
-        var seg = Edits.AddEmptyClip(_project, index: index);
-        Timeline.SelectedIndex = _project.Timeline.Main.IndexOf(seg);
-        int start = _project.Timeline.LayoutMain().Starts[Timeline.SelectedIndex];
+        var seg = Edits.AddEmptyClip(_project, index: index, timeline: CurrentTimeline);
+        Timeline.SelectedIndex = CurrentTimeline.Main.IndexOf(seg);
+        int start = CurrentTimeline.LayoutMain().Starts[Timeline.SelectedIndex];
         _modeFrames[PreviewMode.Timeline] = start;
         ShowTimeline();
         ProjectChanged();
@@ -807,11 +847,11 @@ public partial class MainWindow
         }
         if (index < 0 && Timeline.SelectedIndex >= 0) index = Timeline.SelectedIndex + 1;
         Checkpoint("Add to timeline");
-        var seg = Edits.AddSegment(_project, m, @in, @out, index);
-        int idx = _project.Timeline.Main.IndexOf(seg);
+        var seg = Edits.AddSegment(_project, m, @in, @out, index, CurrentTimeline);
+        int idx = CurrentTimeline.Main.IndexOf(seg);
         Timeline.SelectedIndex = idx;
         ProjectChanged();
-        var (starts, _) = _project.Timeline.LayoutMain();
+        var (starts, _) = CurrentTimeline.LayoutMain();
         SetStatus($"Added {m.FileName} [{seg.In}..{seg.Out}] at {Timecode.Format(_project.Settings.Fps.SecondsFor(starts[idx]))}.");
         if (_mode == PreviewMode.Timeline) _modeFrames[PreviewMode.Timeline] = starts[idx];
     }
@@ -859,14 +899,15 @@ public partial class MainWindow
     private void ShowSelectedSource()
     {
         if (SelectedMedia is { } media)
-            ShowSource(media, media == _sourceMedia && _sourceSegment != null && _project.Timeline.Main.Contains(_sourceSegment) ? _sourceSegment : null);
+            ShowSource(media, media == _sourceMedia && _sourceSegment != null && CurrentTimeline.Main.Contains(_sourceSegment) ? _sourceSegment : null);
         else SetStatus("Select a file in the media bin to preview it on its own.");
     }
 
     private void EditSegmentInSource(int idx)
     {
-        if (idx < 0 || idx >= _project.Timeline.Main.Count) return;
-        var seg = _project.Timeline.Main[idx];
+        if (idx < 0 || idx >= CurrentTimeline.Main.Count) return;
+        var seg = CurrentTimeline.Main[idx];
+        if (seg.IsGroup) { OpenGroup(seg, idx); return; }
         if (_project.FindMedia(seg.MediaId) is { } m) ShowSource(m, seg, editSegment: true);
     }
 
@@ -931,7 +972,7 @@ public partial class MainWindow
                         (len is int l && l > 0 ? $"  ({Timecode.Format(_project.Settings.Fps.SecondsFor(l))})" : "");
         MarkInButton.IsEnabled = MarkOutButton.IsEnabled = UpdateSegmentButton.IsEnabled = Preview.Info is { FrameCount: > 0 };
         SourceAddButton.IsEnabled = !_matchFirstClip && Preview.Info is { FrameCount: > 0 };
-        UpdateSegmentButton.Visibility = _sourceSegment != null && _project.Timeline.Main.Contains(_sourceSegment)
+        UpdateSegmentButton.Visibility = _sourceSegment != null && CurrentTimeline.Main.Contains(_sourceSegment)
             ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -970,11 +1011,12 @@ public partial class MainWindow
 
     private void OnSourceUpdate(object sender, RoutedEventArgs e)
     {
-        if (_sourceSegment == null || SourceRange() is not { } r || !_project.Timeline.Main.Contains(_sourceSegment)) return;
+        if (_sourceSegment == null || _sourceSegment.IsGroup || SourceRange() is not { } r ||
+            !CurrentTimeline.Main.Contains(_sourceSegment)) return;
         Checkpoint("Change segment range");
         _sourceSegment.In = r.In;
         _sourceSegment.Out = r.Out;
-        Timeline.SelectedIndex = _project.Timeline.Main.IndexOf(_sourceSegment);
+        Timeline.SelectedIndex = CurrentTimeline.Main.IndexOf(_sourceSegment);
         ProjectChanged();
         SetStatus($"Segment set to [{r.In}..{r.Out}].");
     }
@@ -986,18 +1028,20 @@ public partial class MainWindow
     private void Split()
     {
         int frame = Timeline.Playhead;
-        if (!Edits.CanSplitAt(_project, frame))
+        if (!Edits.CanSplitAt(_project, frame, CurrentTimeline))
         {
-            int at = Edits.HitTest(_project, frame);
-            SetStatus(at >= 0 && _project.Timeline.Main[at].Loops > 1
+            int at = Edits.HitTest(_project, frame, CurrentTimeline);
+            SetStatus(at >= 0 && CurrentTimeline.Main[at].IsGroup
+                ? "A group clip can't be split. Open it and split a clip inside, or trim the group's In/Out."
+                : at >= 0 && CurrentTimeline.Main[at].Loops > 1
                 ? (SimpleMode ? "A looped segment can't be split. Switch to Advanced mode to change its Loop setting."
                     : "A looped segment can't be split: set its Loop back to 1 first.")
                 : "Nothing to split here (the playhead is on a segment boundary or outside the timeline).");
             return;
         }
         Checkpoint("Split");
-        var b = Edits.SplitAt(_project, frame)!;
-        Timeline.SelectedIndex = _project.Timeline.Main.IndexOf(b);
+        var b = Edits.SplitAt(_project, frame, CurrentTimeline)!;
+        Timeline.SelectedIndex = CurrentTimeline.Main.IndexOf(b);
         ProjectChanged();
     }
 
@@ -1007,14 +1051,26 @@ public partial class MainWindow
     private void DeleteSelectedSegment()
     {
         var (kind, idx) = Timeline.Selection;
-        var tl = _project.Timeline;
+        var tl = CurrentTimeline;
         switch (kind)
         {
             case TimelineItemKind.Segment:
-                Checkpoint("Delete segment");
-                tl.Main.RemoveAt(idx);
-                Timeline.SelectedIndex = Math.Min(idx, tl.Main.Count - 1);
+            {
+                if (idx < 0 || idx >= tl.Main.Count) return;
+                var seg = tl.Main[idx];
+                if (seg.IsGroup)
+                {
+                    string name = _project.FindGroup(seg.GroupId)?.Name ?? "(missing group)";
+                    if (MessageBox.Show(this, $"Delete the group clip \"{name}\" and everything inside it?", "Delete group",
+                            MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+                }
+                Checkpoint(seg.IsGroup ? "Delete group" : "Delete segment");
+                Edits.DeleteSegment(_project, tl, idx);
+                Timeline.Selection = tl.Main.Count > 0
+                    ? new TimelineSel(TimelineItemKind.Segment, Math.Min(idx, tl.Main.Count - 1))
+                    : TimelineSel.None;
                 break;
+            }
             case TimelineItemKind.Overlay:
                 if (SimpleMode) return;
                 Checkpoint("Delete overlay");
@@ -1043,8 +1099,8 @@ public partial class MainWindow
         var fps = _project.Settings.Fps;
         int start = Timeline.Playhead;
         Checkpoint("Add text");
-        var t = Edits.AddText(_project, start, Math.Max(1, fps.FramesFor(3)), "Text");
-        Timeline.Selection = new TimelineSel(TimelineItemKind.Text, _project.Timeline.Texts.IndexOf(t));
+        var t = Edits.AddText(_project, start, Math.Max(1, fps.FramesFor(3)), "Text", CurrentTimeline);
+        Timeline.Selection = new TimelineSel(TimelineItemKind.Text, CurrentTimeline.Texts.IndexOf(t));
         ProjectChanged();
         SetStatus($"Added text at {Timecode.Format(fps.SecondsFor(start))} on text lane {t.Lane + 1}.");
         // Ready to type.

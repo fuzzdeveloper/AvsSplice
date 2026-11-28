@@ -15,20 +15,22 @@ public partial class MainWindow
     private readonly Dictionary<TextBox, int> _displayedTiming = [];
 
     private Segment? SelectedSegment =>
-        Timeline.SelectedIndex >= 0 && Timeline.SelectedIndex < _project.Timeline.Main.Count
-            ? _project.Timeline.Main[Timeline.SelectedIndex] : null;
+        Timeline.SelectedIndex >= 0 && Timeline.SelectedIndex < CurrentTimeline.Main.Count
+            ? CurrentTimeline.Main[Timeline.SelectedIndex] : null;
+
+    private Group? SelectedGroup => SelectedSegment is { IsGroup: true } seg ? _project.FindGroup(seg.GroupId) : null;
 
     private OverlayItem? SelectedOverlay =>
-        !SimpleMode && Timeline.Selection is { Kind: TimelineItemKind.Overlay, Index: var i } && i < _project.Timeline.Overlays.Count
-            ? _project.Timeline.Overlays[i] : null;
+        !SimpleMode && Timeline.Selection is { Kind: TimelineItemKind.Overlay, Index: var i } && i < CurrentTimeline.Overlays.Count
+            ? CurrentTimeline.Overlays[i] : null;
 
     private TextItem? SelectedText =>
-        Timeline.Selection is { Kind: TimelineItemKind.Text, Index: var i } && i < _project.Timeline.Texts.Count
-            ? _project.Timeline.Texts[i] : null;
+        Timeline.Selection is { Kind: TimelineItemKind.Text, Index: var i } && i < CurrentTimeline.Texts.Count
+            ? CurrentTimeline.Texts[i] : null;
 
     private AudioClip? SelectedAudio =>
-        Timeline.Selection is { Kind: TimelineItemKind.Audio, Index: var i } && i < _project.Timeline.Audio.Count
-            ? _project.Timeline.Audio[i] : null;
+        Timeline.Selection is { Kind: TimelineItemKind.Audio, Index: var i } && i < CurrentTimeline.Audio.Count
+            ? CurrentTimeline.Audio[i] : null;
 
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -42,6 +44,7 @@ public partial class MainWindow
             OverlayColor, OverlayStrength, OverlayLabel, OverlayKeyColor, OverlayKeyTolerance, OverlayFadeIn, OverlayFadeOut,
             TextBody, TextStart, TextLength, TextFont, TextSize, TextColor, TextHalo, TextX, TextY, TextFadeIn, TextFadeOut,
             AudioStart, AudioLength, AudioIn, AudioVolume, AudioMainVolume, AudioFadeIn, AudioFadeOut, AudioLabel,
+            GroupNameBox,
         ];
         foreach (var box in boxes)
         {
@@ -66,26 +69,43 @@ public partial class MainWindow
         _refreshingInspector = true;
         try
         {
+            bool multi = Timeline.MultiSelectMode && Timeline.MultiSelection.Count > 0;
+            MultiGroup.Visibility = multi ? Visibility.Visible : Visibility.Collapsed;
+            if (multi)
+            {
+                var sel = Timeline.MultiSelection;
+                int clips = sel.Count(x => x.Kind == TimelineItemKind.Segment);
+                int ov = sel.Count(x => x.Kind == TimelineItemKind.Overlay);
+                int tx = sel.Count(x => x.Kind == TimelineItemKind.Text);
+                int au = sel.Count(x => x.Kind == TimelineItemKind.Audio);
+                MultiInfoText.Text = $"{sel.Count} item(s) selected: {clips} video, {ov} overlay, {tx} text, {au} audio. " +
+                                     "Group them into one clip, or click items to toggle them. Press Group with nothing selected (or Escape) to turn this off.";
+            }
+
             var seg = SelectedSegment;
-            SegmentGroup.Visibility = seg != null ? Visibility.Visible : Visibility.Collapsed;
+            bool groupClip = seg?.IsGroup == true;
+            GroupGroup.Visibility = groupClip && !multi ? Visibility.Visible : Visibility.Collapsed;
+            if (groupClip) RefreshGroupPanel(seg!, SelectedGroup);
+            SegmentGroup.Visibility = seg != null && !multi ? Visibility.Visible : Visibility.Collapsed;
             if (seg != null) RefreshSegmentPanel(seg);
             var overlay = SelectedOverlay;
-            OverlayGroup.Visibility = overlay != null ? Visibility.Visible : Visibility.Collapsed;
+            OverlayGroup.Visibility = overlay != null && !multi ? Visibility.Visible : Visibility.Collapsed;
             if (overlay != null) RefreshOverlayPanel(overlay);
             var text = SelectedText;
-            TextGroup.Visibility = text != null ? Visibility.Visible : Visibility.Collapsed;
+            TextGroup.Visibility = text != null && !multi ? Visibility.Visible : Visibility.Collapsed;
             if (text != null) RefreshTextPanel(text);
             var audio = SelectedAudio;
-            AudioGroup.Visibility = audio != null ? Visibility.Visible : Visibility.Collapsed;
+            AudioGroup.Visibility = audio != null && !multi ? Visibility.Visible : Visibility.Collapsed;
             if (audio != null) RefreshAudioPanel(audio);
 
             var s = _project.Settings;
             ProjectFormatText.Text = $"{s.Width}×{s.Height}, {Dialogs.ProjectSettingsDialog.FormatFps(s.Fps)} fps, {s.PixelType}\n" +
                                      $"{s.AudioRate} Hz {(s.AudioChannels == 1 ? "mono" : s.AudioChannels == 2 ? "stereo" : s.AudioChannels + " channels")}, " +
                                      $"scaling: {s.Fit.ToString().ToLowerInvariant()}";
-            SetTimingBox(FadeInBox, _project.Timeline.FadeInFrames);
-            SetTimingBox(FadeOutBox, _project.Timeline.FadeOutFrames);
-            SetBox(FadeColorBox, Hex(_project.Timeline.FadeColor));
+            ProjectPanel.Header = CurrentGroup is { } openGroup ? $"Group \"{openGroup.Name}\" (fades)" : "Project";
+            SetTimingBox(FadeInBox, CurrentTimeline.FadeInFrames);
+            SetTimingBox(FadeOutBox, CurrentTimeline.FadeOutFrames);
+            SetBox(FadeColorBox, Hex(CurrentTimeline.FadeColor));
         }
         finally
         {
@@ -95,29 +115,57 @@ public partial class MainWindow
         RefreshMediaInfo();
     }
 
+    private void RefreshGroupPanel(Segment seg, Group? group)
+    {
+        GroupGroup.Header = group == null ? "Group (missing)" : $"Group \"{group.Name}\"";
+        SetBox(GroupNameBox, group?.Name ?? "");
+        if (group == null)
+        {
+            GroupStats.Text = "The group definition is missing.";
+            return;
+        }
+        var content = group.Content;
+        int len = content.LayoutMain().Length;
+        GroupStats.Text = $"{content.Main.Count} video clip(s), {content.Overlays.Count} overlay(s), " +
+                          $"{content.Texts.Count} text(s), {content.Audio.Count} audio clip(s).\n" +
+                          $"Content length: {len} frames; clip shows {seg.In}–{seg.Out} ({seg.Length} frames)";
+    }
+
     private void RefreshSegmentPanel(Segment seg)
     {
-        var media = _project.FindMedia(seg.MediaId);
+        var media = seg.IsGroup ? null : _project.FindMedia(seg.MediaId);
+        var group = seg.IsGroup ? _project.FindGroup(seg.GroupId) : null;
         int idx = Timeline.SelectedIndex;
-        SegmentGroup.Header = $"Segment {idx + 1} of {_project.Timeline.Main.Count}";
-        SegMedia.Text = seg.IsEmpty ? "(empty)" : media?.FileName ?? "(missing)";
-        // Empty clips have no external source, scaling, crop or audio controls.
+        SegmentGroup.Header = seg.IsGroup
+            ? $"Group clip: {group?.Name ?? "(missing)"}"
+            : $"Segment {idx + 1} of {CurrentTimeline.Main.Count}";
+        SegMedia.Text = seg.IsGroup ? (group?.Name ?? "(missing group)") : seg.IsEmpty ? "(empty)" : media?.FileName ?? "(missing)";
+        // A group clip has no media, crop or scaling; only its output trim, speed/loops,
+        // volume, label and transition apply.
         foreach (UIElement field in SegmentFields.Children)
         {
             int row = Grid.GetRow(field);
+            if (seg.IsGroup && row is 8 or 9)
+            {
+                field.Visibility = Visibility.Collapsed;
+                continue;
+            }
             if (row is 4 or 5 or 7 or 8 or 9 || (row == 10 && Grid.GetColumn(field) >= 2))
                 field.Visibility = seg.IsEmpty || (SimpleMode && row is 7 or 8) ? Visibility.Collapsed : Visibility.Visible;
         }
-        SegEmptyColorLabel.Visibility = SegEmptyColor.Visibility = seg.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
+        SegEmptyColorLabel.Visibility = SegEmptyColor.Visibility = seg.IsEmpty && !seg.IsGroup ? Visibility.Visible : Visibility.Collapsed;
         SetBox(SegEmptyColor, Hex(seg.EmptyColor ?? 0));
         SegLength.IsReadOnly = !seg.IsEmpty;
-        SegMedia.ToolTip = media?.Path;
+        SegMedia.ToolTip = seg.IsGroup ? "Double-click the clip to edit its contents" : media?.Path;
+        SegIn.ToolTip = seg.IsGroup ? "First frame of the group's output (trim)" : "Where to begin playback of source (increase to trim start)";
+        SegOut.ToolTip = seg.IsGroup ? "Last frame of the group's output (trim)" : "Where to end playback of source (decrease to trim end)";
         SetTimingBox(SegIn, seg.In);
         SetTimingBox(SegOut, seg.Out);
-        int start = _project.Timeline.LayoutMain().Starts[idx];
+        int start = CurrentTimeline.LayoutMain().Starts[idx];
         SetTimingBox(SegStart, start);
         SetTimingBox(SegLength, seg.Length);
-        SegLength.ToolTip = seg.IsEmpty ? "Duration of the empty clip" : "Calculated from the source range, speed and loop count";
+        SegLength.ToolTip = seg.IsGroup ? "Calculated from the trim, speed and loop count"
+            : seg.IsEmpty ? "Duration of the empty clip" : "Calculated from the source range, speed and loop count";
         SegProjectRange.Text = ProjectRange(start, seg.Length);
         SetBox(SegSpeed, Num(seg.Speed));
         SetBox(SegLoops, Int(seg.Loops));
@@ -130,7 +178,7 @@ public partial class MainWindow
         SetBox(SegLabel, seg.Label ?? "");
         SetBox(SegVolume, Num(seg.Volume));
 
-        bool last = idx == _project.Timeline.Main.Count - 1;
+        bool last = idx == CurrentTimeline.Main.Count - 1;
         var t = seg.TransitionOut;
         TransKind.IsEnabled = !last;
         SelectTag(TransKind, (t?.Kind ?? TransitionKind.Cut).ToString());
@@ -315,7 +363,7 @@ public partial class MainWindow
         var ovl = SelectedOverlay;
         var txt = SelectedText;
         var clip = SelectedAudio;
-        var tl = _project.Timeline;
+        var tl = CurrentTimeline;
 
         bool Int(out int v) => IsTimingBox(box)
             ? TimingInput.TryParse(text, _project.Settings.Fps, SimpleMode, _displayedTiming.GetValueOrDefault(box), out v)
@@ -357,6 +405,7 @@ public partial class MainWindow
         }
 
         int MaxFrame(string? mediaId) => mediaId != null && _project.FindMedia(mediaId)?.FramesAt(_project.Settings.Fps) is int total ? total - 1 : int.MaxValue;
+        int MaxOut(Segment s) => s.IsGroup ? Math.Max(s.In, Edits.GroupContentLength(_project, s) - 1) : MaxFrame(s.MediaId);
 
         switch (box.Name)
         {
@@ -368,10 +417,15 @@ public partial class MainWindow
                 Apply("Change empty clip colour", () => seg.EmptyColor = c);
                 break;
             case nameof(SegIn) when seg != null && Int(out int v) && v != seg.In:
-                Apply("Change in point", () => seg.In = Math.Min(v, seg.Out));
+                Apply(seg.IsGroup ? "Trim group output" : "Change in point",
+                    () => seg.In = Math.Min(v, seg.IsGroup ? Math.Min(seg.Out, Edits.GroupContentLength(_project, seg) - 1) : seg.Out));
+                break;
+            case nameof(GroupNameBox) when SelectedGroup is { } group && text != group.Name:
+                Apply("Rename group", () => group.Name = text.Length == 0 ? "Group" : text);
                 break;
             case nameof(SegOut) when seg != null && Int(out int v) && v != seg.Out:
-                Apply("Change out point", () => seg.Out = Math.Clamp(v, seg.In, MaxFrame(seg.MediaId)));
+                Apply(seg.IsGroup ? "Trim group output" : "Change out point",
+                    () => seg.Out = Math.Clamp(v, seg.In, MaxOut(seg)));
                 break;
             case nameof(SegLabel) when seg != null && text != (seg.Label ?? ""):
                 Apply("Change label", () => seg.Label = text.Length == 0 ? null : text);

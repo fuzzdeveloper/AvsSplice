@@ -45,17 +45,34 @@ public sealed class Timeline
     }
 }
 
+/// <summary>
+/// A group (compound clip): its contents are a whole timeline of their own, played as one
+/// clip on the parent's video lane. Groups are one occurrence each (not reusable assets).
+/// </summary>
+public sealed class Group
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public Timeline Content { get; set; } = new();
+}
+
 /// <summary>A range of media, or a generated solid-colour clip, placed on the main track.</summary>
 public sealed class Segment
 {
     public string Id { get; set; } = "";
     public string MediaId { get; set; } = "";
 
+    /// <summary>Group this clip stands for (a compound clip), or null for an ordinary segment.</summary>
+    public string? GroupId { get; set; }
+
+    [JsonIgnore]
+    public bool IsGroup => GroupId != null;
+
     /// <summary>Solid RGB colour (0xRRGGBB) for an empty clip; null means external media.</summary>
     public int? EmptyColor { get; set; }
 
     [JsonIgnore]
-    public bool IsEmpty => EmptyColor.HasValue;
+    public bool IsEmpty => EmptyColor.HasValue && !IsGroup;
 
     /// <summary>First frame used, counted in project frames of the normalized source.</summary>
     public int In { get; set; }

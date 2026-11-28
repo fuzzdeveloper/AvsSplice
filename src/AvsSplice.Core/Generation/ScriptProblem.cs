@@ -25,14 +25,19 @@ public sealed class ScriptProblem
 
     public ScriptProblemKind Kind { get; init; } = ScriptProblemKind.Project;
 
+    /// <summary>Name of the group whose contents the problem is in, or "" for the project timeline.</summary>
+    public string Group { get; init; } = "";
+
     /// <summary>Variable in the generated script ("s2", "o3", "a1", "m1"), or "" when there is none.</summary>
     public string Variable { get; init; } = "";
 
     /// <summary>What is wrong, worded so that it makes sense without the variable name.</summary>
     public string Text { get; init; } = "";
 
-    /// <summary>Text for the Script tab: "o3: Overlay is cut off…", or just the text.</summary>
-    public string Describe() => Variable.Length > 0 ? Variable + ": " + Text : Text;
+    /// <summary>Text for the Script tab: "group \"Intro\" › o3: Overlay is cut off…", or just the text.</summary>
+    public string Describe() =>
+        (Group.Length > 0 ? $"group \"{Group}\" › " : "") +
+        (Variable.Length > 0 ? Variable + ": " : "") + Text;
 
     public override string ToString() => (IsError ? "Error: " : "Warning: ") + Describe();
 }

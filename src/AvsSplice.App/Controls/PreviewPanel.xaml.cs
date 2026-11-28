@@ -265,7 +265,7 @@ public partial class PreviewPanel : UserControl
             case Key.Right: Step(ctrl ? FramesForSeconds(10) : shift ? FramesForSeconds(1) : 1); return true;
             case Key.Home: Seek(0); return true;
             case Key.End: Seek(int.MaxValue); return true;
-            case Key.G when ctrl:
+            case Key.J when ctrl:
                 FrameBox.Focus();
                 FrameBox.SelectAll();
                 return true;

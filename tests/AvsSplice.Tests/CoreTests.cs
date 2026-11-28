@@ -545,5 +545,30 @@ public class EditsTests
         Assert.Single(r.Timeline.Main);
         Assert.Equal(300, r.Media[0].FrameCount);
     }
+
+    [Fact]
+    public void UndoRedo_RememberTheTimelineContextAndView()
+    {
+        var (p, m) = Setup();
+        var h = new UndoHistory();
+        h.Checkpoint(p, "add", context: "g1", playhead: 42, pixelsPerFrame: 3.5, scroll: 10);
+        Edits.AddSegment(p, m);
+        h.Checkpoint(p, "label", context: "", playhead: 7, pixelsPerFrame: 1.25, scroll: 2);
+        p.Timeline.Main[0].Label = "x";
+
+        var u1 = h.UndoWithContext(p)!;
+        Assert.Equal("", u1.Context);
+        Assert.Equal(new UndoView(7, 1.25, 2), u1.View);
+
+        var u2 = h.UndoWithContext(u1.Project)!;
+        Assert.Equal("g1", u2.Context);
+        Assert.Equal(new UndoView(42, 3.5, 10), u2.View);
+        Assert.Empty(u2.Project.Timeline.Main);
+
+        var r = h.RedoWithContext(u2.Project)!;
+        Assert.Equal("g1", r.Context);
+        Assert.Equal(new UndoView(42, 3.5, 10), r.View);
+        Assert.Single(r.Project.Timeline.Main);
+    }
 }
 

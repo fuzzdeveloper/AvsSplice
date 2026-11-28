@@ -59,17 +59,249 @@ public sealed class ScriptGenerator
 
     // ---- Timeline --------------------------------------------------------------------
 
+    private readonly List<(string Var, MediaItem Media, FitMode Fit, CropRect? Crop, int Frames)> _sources = [];
+    private readonly List<MediaItem> _audioMedia = [];
+    private readonly List<(string Var, MediaItem Media, bool AsMask, int Frames)> _overlaySources = [];
+    /// <summary>Media variables each group function takes as parameters (its whole subtree).</summary>
+    private readonly Dictionary<string, List<string>> _groupArgs = new(StringComparer.Ordinal);
+    private string _indent = "";
+    private string _problemGroup = "";
+
+    /// <summary>Validation result and emission plan for one timeline (the project's or a group's).</summary>
+    private sealed class TimelineData
+    {
+        public Timeline Tl = null!;
+        public Group? Group;
+        public List<Segment> Valid = [];
+        public List<string> Vars = [];
+        /// <summary>Source frames used (a group clip's window, clamped to its content).</summary>
+        public Dictionary<Segment, int> Sizes = [];
+        /// <summary>Timeline frames the segment takes (after speed/loops).</summary>
+        public Dictionary<Segment, int> Lengths = [];
+        public List<(AudioClip Clip, MediaItem Media)> Audio = [];
+        public List<TextItem> Texts = [];
+        public List<(OverlayItem Item, MediaItem? Media, MediaItem? MaskMedia)> Overlays = [];
+    }
+
     private GeneratedScript GenerateTimeline()
     {
-        var main = _project.Timeline.Main;
-        Header();
+        var groups = CollectGroups(_project.Timeline);
+        var data = new List<TimelineData> { BuildTimeline(_project.Timeline, null) };
+        foreach (var g in groups) data.Add(BuildTimeline(g.Content, g));
+        return EmitScript(groups, data, data[0]);
+    }
 
-        // Each (media, fit) pair is loaded once and shared by all segments that use it.
-        var sources = new List<(string Var, MediaItem Media, FitMode Fit, CropRect? Crop, int Frames)>();
-        var segVars = new List<string>();
-        var validSegments = new List<Segment>();
-        foreach (var seg in main)
+    /// <summary>Generates only what is needed to preview one group (its nested groups and media).</summary>
+    public static GeneratedScript GenerateGroup(Project project, Group group, GeneratorOptions? options = null) =>
+        new ScriptGenerator(project, options ?? new()).GenerateSingleGroup(group);
+
+    private GeneratedScript GenerateSingleGroup(Group group)
+    {
+        var groups = CollectGroups(group.Content);
+        groups.Add(group);
+        var data = groups.Select(g => BuildTimeline(g.Content, g)).ToList();
+        int frames = group.Content.LayoutMain().Length;
+        if (group.Content.Main.Count == 0 || frames <= 0)
         {
+            _problemGroup = "";
+            Error(ScriptProblemKind.Video, "", $"Group \"{group.Name}\" has no video clips — add one to fix it.");
+        }
+        return EmitScript(groups, data, null, group, frames);
+    }
+
+    /// <summary>Groups reachable from a timeline, innermost first (so functions are defined before use).</summary>
+    private List<Group> CollectGroups(Timeline root)
+    {
+        var result = new List<Group>();
+        var seen = new HashSet<string>();
+        void Visit(Timeline tl)
+        {
+            foreach (var seg in tl.Main)
+            {
+                if (seg.GroupId is not { } id || !seen.Add(id)) continue;
+                if (_project.FindGroup(id) is not { } g) continue;
+                Visit(g.Content);
+                result.Add(g);
+            }
+        }
+        Visit(root);
+        return result;
+    }
+
+    private static string GroupFunc(Group g)
+    {
+        string s = SafeId(g.Id);
+        if (s.Length > 1 && s[1..].All(char.IsAsciiDigit)) s = s[1..];
+        return "group" + s;
+    }
+
+    private GeneratedScript EmitScript(List<Group> groups, List<TimelineData> data, TimelineData? top,
+        Group? previewGroup = null, int previewFrames = 0)
+    {
+        _problemGroup = "";
+        ComputeGroupArgs(groups, data);
+        Header();
+        EmitSourcePreamble(_sources.Select(x => x.Media).Concat(_audioMedia)
+            .Concat(_overlaySources.Select(x => x.Media))
+            .Concat(_sources.Select(x => AudioReplacement(x.Media)).OfType<MediaItem>()));
+        EmitMediaLoads();
+        foreach (var g in groups)
+            EmitGroupFunction(data.First(d => d.Group == g));
+        int frames = previewFrames;
+        _indent = "";
+        if (previewGroup != null) Line($"return {GroupCall(previewGroup)}");
+        else if (top != null) frames = EmitTimelineBody(top);
+        return Result(frames);
+    }
+
+    private void EmitGroupFunction(TimelineData d)
+    {
+        _indent = "";
+        Line($"function {GroupFunc(d.Group!)}({GroupParams(d.Group!)}) {{");
+        _indent = "    ";
+        EmitTimelineBody(d);
+        _indent = "";
+        Line("}");
+        Line();
+    }
+
+    /// <summary>
+    /// AviSynth variables at the top of a script are not visible inside a function, and relying
+    /// on globals would leak them into scripts that Import() our output. So every group function
+    /// takes the media clips used anywhere in its subtree as parameters (untyped `clip`).
+    /// </summary>
+    private void ComputeGroupArgs(List<Group> groups, List<TimelineData> data)
+    {
+        _groupArgs.Clear();
+        foreach (var g in groups)
+        {
+            var d = data.First(x => x.Group == g);
+            var args = new List<string>();
+            void Add(string v) { if (!args.Contains(v)) args.Add(v); }
+
+            foreach (var seg in d.Valid)
+            {
+                if (seg.IsGroup)
+                {
+                    if (seg.GroupId is { } id && _groupArgs.TryGetValue(id, out var nested))
+                        foreach (var v in nested) Add(v);
+                    continue;
+                }
+                if (seg.IsEmpty || _project.FindMedia(seg.MediaId) is not { } media) continue;
+                var src = _sources.FirstOrDefault(x => x.Media == media && x.Fit == (seg.Fit ?? _s.Fit) && x.Crop == NormCrop(seg.Crop));
+                if (!string.IsNullOrEmpty(src.Var)) Add(src.Var);
+            }
+            foreach (var (_, media) in d.Audio) Add(AudioVar(media));
+            foreach (var (_, media, mask) in d.Overlays)
+            {
+                if (media != null) Add(OverlayVar(media, false));
+                if (mask != null) Add(OverlayVar(mask, true));
+            }
+            _groupArgs[g.Id] = args;
+        }
+    }
+
+    private string GroupParams(Group g) =>
+        _groupArgs.TryGetValue(g.Id, out var args) ? string.Join(", ", args.Select(v => "clip " + v)) : "";
+
+    private string GroupCall(Group g) =>
+        $"{GroupFunc(g)}({(_groupArgs.TryGetValue(g.Id, out var args) ? string.Join(", ", args) : "")})";
+
+    private void EmitMediaLoads()
+    {
+        if (_sources.Count > 0)
+        {
+            Line("# ---- media (normalized to project format) ----");
+            foreach (var src in _sources)
+            {
+                EmitMedia(src.Var, src.Media, src.Fit, src.Frames, src.Crop);
+                Line();
+            }
+        }
+        if (_audioMedia.Count > 0)
+        {
+            Line("# ---- audio-track media ----");
+            foreach (var m in _audioMedia)
+            {
+                Line($"# {AudioVar(m)}: {Comment(m.FileName)}{(m.Info != null ? $" ({Comment(m.Info.ToString())})" : "")}");
+                EmitAudioLoad(AudioVar(m), m);
+            }
+            Line();
+        }
+        if (_overlaySources.Count > 0)
+        {
+            Line("# ---- overlay media (native size, not fitted to the project) ----");
+            foreach (var src in _overlaySources)
+            {
+                EmitOverlaySource(src.Var, src.Media, src.AsMask, src.Frames);
+                Line();
+            }
+        }
+    }
+
+    private void NeedMainSource(MediaItem media, FitMode fit, CropRect? crop, int frames)
+    {
+        int idx = _sources.FindIndex(x => x.Media == media && x.Fit == fit && x.Crop == crop);
+        if (idx < 0)
+        {
+            string v = SafeId(media.Id);
+            if (_sources.Any(x => x.Media == media && x.Fit != fit)) v += "_" + fit.ToString().ToLowerInvariant();
+            if (crop != null) v += "_crop";
+            string unique = v;
+            for (int k = 2; _sources.Any(x => x.Var == unique); k++) unique = v + k;
+            _sources.Add((unique, media, fit, crop, frames));
+        }
+        else if (_sources[idx].Frames < frames)
+        {
+            _sources[idx] = _sources[idx] with { Frames = frames };
+        }
+    }
+
+    private void NeedOverlaySource(MediaItem m, bool asMask, int frames)
+    {
+        int idx = _overlaySources.FindIndex(x => x.Media == m && x.AsMask == asMask);
+        if (idx < 0) _overlaySources.Add((OverlayVar(m, asMask), m, asMask, frames));
+        else if (_overlaySources[idx].Frames < frames) _overlaySources[idx] = _overlaySources[idx] with { Frames = frames };
+    }
+
+    private TimelineData BuildTimeline(Timeline tl, Group? group)
+    {
+        _problemGroup = group?.Name ?? "";
+        var d = new TimelineData { Tl = tl, Group = group };
+
+        foreach (var seg in tl.Main)
+        {
+            if (seg.IsGroup)
+            {
+                var g = _project.FindGroup(seg.GroupId);
+                if (g == null) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} refers to missing group '{seg.GroupId}'."); continue; }
+                var content = g.Content.LayoutMain();
+                if (g.Content.Main.Count == 0 || content.Length <= 0)
+                { Error(ScriptProblemKind.Video, "", $"Group \"{g.Name}\" has no video clips."); continue; }
+                if (seg.In < 0 || seg.Out < seg.In)
+                { Error(ScriptProblemKind.Video, "", $"Group clip {seg.Id} (\"{g.Name}\") has an invalid trim {seg.In}..{seg.Out}."); continue; }
+                if (!(seg.Speed > 0) || double.IsInfinity(seg.Speed))
+                { Error(ScriptProblemKind.Video, "", $"Group clip {seg.Id} (\"{g.Name}\") has an invalid speed {seg.Speed}."); continue; }
+                if (seg.Loops < 1)
+                { Error(ScriptProblemKind.Video, "", $"Group clip {seg.Id} (\"{g.Name}\") has an invalid loop count {seg.Loops}."); continue; }
+                int outFrame = seg.Out;
+                if (outFrame >= content.Length)
+                {
+                    Warn(ScriptProblemKind.Video, "", $"Group clip \"{g.Name}\" is trimmed past the end of the group ({content.Length} frames); limited.");
+                    outFrame = content.Length - 1;
+                }
+                int inFrame = seg.In;
+                if (inFrame > outFrame)
+                { Error(ScriptProblemKind.Video, "", $"Group clip \"{g.Name}\" starts past the end of the group."); continue; }
+                int srcLen = outFrame - inFrame + 1;
+                int len = seg.SpeedLength(srcLen) * seg.Loops;
+                if (len <= 0) { Error(ScriptProblemKind.Video, "", $"Group clip \"{g.Name}\" is too short for speed {Float(seg.Speed)}."); continue; }
+                d.Valid.Add(seg);
+                d.Sizes[seg] = srcLen;
+                d.Lengths[seg] = len;
+                continue;
+            }
+
             var media = _project.FindMedia(seg.MediaId);
             if (!seg.IsEmpty && media == null) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} refers to missing media '{seg.MediaId}'."); continue; }
             if (!seg.IsEmpty && media!.Kind == MediaKind.Audio) { Error(ScriptProblemKind.Video, "", $"{media.FileName} is audio-only and can't be on the main track."); continue; }
@@ -80,44 +312,26 @@ public sealed class ScriptGenerator
             if (seg.Length <= 0) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} ({name}) is too short for speed {Float(seg.Speed)} (no frames left)."); continue; }
             if (seg.Crop is { } c && (c.Left < 0 || c.Top < 0 || c.Right < 0 || c.Bottom < 0)) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} ({name}) has a negative crop."); continue; }
             if (seg.EmptyColor is < 0 or > 0xFFFFFF) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} has an invalid empty-clip colour."); continue; }
-            validSegments.Add(seg);
-            if (seg.IsEmpty || media == null) continue;
 
-            var fit = seg.Fit ?? _s.Fit;
-            var crop = NormCrop(seg.Crop);
-            int idx = sources.FindIndex(x => x.Media == media && x.Fit == fit && x.Crop == crop);
-            if (idx < 0)
-            {
-                string v = SafeId(media.Id);
-                if (sources.Any(x => x.Media == media && x.Fit != fit)) v += "_" + fit.ToString().ToLowerInvariant();
-                if (crop != null) v += "_crop";
-                string unique = v;
-                for (int k = 2; sources.Any(x => x.Var == unique); k++) unique = v + k;
-                sources.Add((unique, media, fit, crop, seg.Out + 1));
-            }
-            else if (sources[idx].Frames < seg.Out + 1)
-            {
-                sources[idx] = sources[idx] with { Frames = seg.Out + 1 };
-            }
+            d.Valid.Add(seg);
+            d.Sizes[seg] = seg.SourceLength;
+            d.Lengths[seg] = seg.Length;
+            if (seg.IsEmpty || media == null) continue;
+            NeedMainSource(media, seg.Fit ?? _s.Fit, NormCrop(seg.Crop), seg.Out + 1);
         }
 
-        // Audio-track media, loaded once each.
-        var tl = _project.Timeline;
-        var audioClips = new List<(AudioClip Clip, MediaItem Media)>();
         foreach (var a in tl.Audio)
         {
             var media = _project.FindMedia(a.MediaId);
             if (media == null) { Error(ScriptProblemKind.Audio, "", $"Audio clip {a.Id} refers to missing media '{a.MediaId}'."); continue; }
             if (!media.CanProvideAudio) { Error(ScriptProblemKind.Audio, "", $"{media.FileName} has no audio."); continue; }
             if (a.In < 0 || a.Out < a.In || a.Start < 0) { Error(ScriptProblemKind.Audio, "", $"Audio clip {a.Id} ({media.FileName}) has an invalid range."); continue; }
-            audioClips.Add((a, media));
+            d.Audio.Add((a, media));
+            if (!_audioMedia.Contains(media)) _audioMedia.Add(media);
         }
-        var audioMedia = audioClips.Select(x => x.Media).Distinct().ToList();
-        var texts = tl.Texts.Where(t => t.Length > 0 && t.Start >= 0 && t.Text.Length > 0).ToList();
 
-        // Overlay pictures and masks: loaded at their native size in their own format (never fitted
-        // to the project), because Overlay does the placing and scaling itself.
-        var overlayItems = new List<(OverlayItem Item, MediaItem? Media, MediaItem? MaskMedia)>();
+        d.Texts.AddRange(tl.Texts.Where(t => t.Length > 0 && t.Start >= 0 && t.Text.Length > 0));
+
         foreach (var o in tl.Overlays)
         {
             if (o.Length <= 0) { Error(ScriptProblemKind.Overlay, "", $"Overlay {OverlayLabel(o)} has no length."); continue; }
@@ -140,101 +354,75 @@ public sealed class ScriptGenerator
                 if (maskMedia == null) { Error(ScriptProblemKind.Overlay, "", $"Overlay {OverlayLabel(o)} has no mask media (or it is missing)."); continue; }
                 if (maskMedia.Kind == MediaKind.Audio) { Error(ScriptProblemKind.Overlay, "", $"{maskMedia.FileName} is audio-only and can't supply a mask."); continue; }
             }
-            overlayItems.Add((o, media, maskMedia));
-        }
-
-        var overlaySources = new List<(string Var, MediaItem Media, bool AsMask, int Frames)>();
-        void NeedOverlaySource(MediaItem m, bool asMask, int frames)
-        {
-            int idx = overlaySources.FindIndex(x => x.Media == m && x.AsMask == asMask);
-            if (idx < 0) overlaySources.Add(((asMask ? "ovm_" : "ov_") + SafeId(m.Id), m, asMask, frames));
-            else if (overlaySources[idx].Frames < frames) overlaySources[idx] = overlaySources[idx] with { Frames = frames };
-        }
-        foreach (var (o, media, maskMedia) in overlayItems)
-        {
+            d.Overlays.Add((o, media, maskMedia));
             if (media != null) NeedOverlaySource(media, false, OverlayIn(o, media) + o.Length);
             if (maskMedia != null) NeedOverlaySource(maskMedia, true, OverlayIn(o, maskMedia) + o.Length);
         }
+        return d;
+    }
 
-        var allMedia = sources.Select(x => x.Media).Concat(audioMedia).Concat(overlaySources.Select(x => x.Media))
-            .Concat(sources.Select(x => AudioReplacement(x.Media)).OfType<MediaItem>());
-        EmitSourcePreamble(allMedia);
-
-        if (sources.Count > 0)
-        {
-            Line("# ---- media (normalized to project format) ----");
-            foreach (var src in sources)
-            {
-                EmitMedia(src.Var, src.Media, src.Fit, src.Frames, src.Crop);
-                Line();
-            }
-        }
-        if (audioMedia.Count > 0)
-        {
-            Line("# ---- audio-track media ----");
-            foreach (var m in audioMedia)
-            {
-                Line($"# {AudioVar(m)}: {Comment(m.FileName)}{(m.Info != null ? $" ({Comment(m.Info.ToString())})" : "")}");
-                EmitAudioLoad(AudioVar(m), m);
-            }
-            Line();
-        }
-        if (overlaySources.Count > 0)
-        {
-            Line("# ---- overlay media (native size, not fitted to the project) ----");
-            foreach (var src in overlaySources)
-            {
-                EmitOverlaySource(src.Var, src.Media, src.AsMask, src.Frames);
-                Line();
-            }
-        }
-
+    /// <summary>Emits the statements that build one timeline (the project's or a group function's body).</summary>
+    private int EmitTimelineBody(TimelineData d)
+    {
+        _problemGroup = d.Group?.Name ?? "";
         int length;
-        if (validSegments.Count == 0)
+
+        if (d.Valid.Count == 0)
         {
-            // Nothing on the main track: text/audio/overlays alone go over a blank clip.
-            int end = texts.Select(t => t.End + 1).Concat(audioClips.Select(x => x.Clip.End + 1))
-                .Concat(overlayItems.Select(x => x.Item.End + 1)).DefaultIfEmpty(0).Max();
+            int end = d.Texts.Select(t => t.End + 1).Concat(d.Audio.Select(x => x.Clip.End + 1))
+                .Concat(d.Overlays.Select(x => x.Item.End + 1)).DefaultIfEmpty(0).Max();
             if (end == 0)
             {
                 EmitEmpty();
-                return Result(0);
+                return 0;
             }
             Line("# ---- main track (empty) ----");
             Line($"BlankClip(length={end}, width={_s.Width}, height={_s.Height}, fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, " +
                  $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\", color={Color(_s.BorderColor)})");
             length = end;
-            EmitOverlays(length, audioClips, texts, overlayItems);
-            return Result(length);
+            EmitOverlays(length, d.Audio, d.Texts, d.Overlays, d.Tl);
+            return length;
         }
 
         Line("# ---- main track ----");
-        for (int i = 0; i < validSegments.Count; i++)
+        for (int i = 0; i < d.Valid.Count; i++)
         {
-            var seg = validSegments[i];
-            var media = seg.IsEmpty ? null : _project.FindMedia(seg.MediaId);
-            var fit = seg.Fit ?? _s.Fit;
-            var crop = NormCrop(seg.Crop);
-            string mv = seg.IsEmpty
-                ? $"BlankClip(length={(long)seg.Out + 1}, width={_s.Width}, height={_s.Height}, fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, " +
-                  $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\", color={Color(seg.EmptyColor!.Value)})"
-                : sources.First(x => x.Media == media && x.Fit == fit && x.Crop == crop).Var;
+            var seg = d.Valid[i];
+            var media = seg.IsGroup ? null : seg.IsEmpty ? null : _project.FindMedia(seg.MediaId);
+            int srcLen = d.Sizes[seg];
             string sv = "s" + (i + 1);
-            segVars.Add(sv);
+            d.Vars.Add(sv);
 
             string label = seg.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
-            if (media?.FramesAt(_s.Fps) is int total && seg.Out >= total)
-                Warn(ScriptProblemKind.Video, sv, $"{media.FileName} ends at frame {seg.Out}, past the end of the media ({(media.IsMeasured(_s.Fps) ? "" : "~")}{total} frames).");
-            // Order: trim -> speed -> loop -> volume (crop and fit happen in the source variable).
+            var source = new List<string>();
+            string? groupName = null;
+            if (seg.IsGroup)
+            {
+                var g = _project.FindGroup(seg.GroupId)!;
+                groupName = g.Name;
+                source.Add($"{GroupCall(g)}.Trim({seg.In}, length={srcLen})");
+            }
+            else if (seg.IsEmpty)
+            {
+                source.Add($"BlankClip(length={(long)seg.Out + 1}, width={_s.Width}, height={_s.Height}, fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, " +
+                           $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\", color={Color(seg.EmptyColor!.Value)})");
+            }
+            else
+            {
+                if (media!.FramesAt(_s.Fps) is int total && seg.Out >= total)
+                    Warn(ScriptProblemKind.Video, sv, $"{media.FileName} ends at frame {seg.Out}, past the end of the media ({(media.IsMeasured(_s.Fps) ? "" : "~")}{total} frames).");
+                var fit = seg.Fit ?? _s.Fit;
+                var crop = NormCrop(seg.Crop);
+                source.Add(_sources.First(x => x.Media == media && x.Fit == fit && x.Crop == crop).Var);
+            }
+
             var fx = new List<string>();
             var notes = new List<string>();
             if (seg.HasSpeed)
             {
                 var (sn, sd) = seg.SpeedRatio;
                 var fast = new Rational(_s.Fps.Num * sn, _s.Fps.Den * sd);
-                // ChangeFPS keeps the audio as is (slightly longer/shorter than the rounded video):
-                // Trim cuts or pads it to the video, so ++ and Loop stay in sync.
-                fx.Add($".AssumeFPS({fast.Num}, {fast.Den}, sync_audio=true).ChangeFPS({_s.Fps.Num}, {_s.Fps.Den}).ResampleAudio({_s.AudioRate}).Trim(0, length={seg.SpeedLength(seg.SourceLength)})");
+                fx.Add($".AssumeFPS({fast.Num}, {fast.Den}, sync_audio=true).ChangeFPS({_s.Fps.Num}, {_s.Fps.Den}).ResampleAudio({_s.AudioRate}).Trim(0, length={seg.SpeedLength(srcLen)})");
                 notes.Add($"speed {Float((double)sn / sd)}x");
             }
             if (seg.Loops > 1)
@@ -243,73 +431,77 @@ public sealed class ScriptGenerator
                 notes.Add($"plays {seg.Loops} times");
             }
             if (Math.Abs(seg.Volume - 1) > 1e-9) fx.Add($".Amplify({Float(Math.Max(0, seg.Volume))})");
-            string extra = notes.Count > 0 ? $" ({string.Join(", ", notes)}: {seg.Length} frames)" : "";
-            Line($"{sv} = {mv}.Trim({seg.In}, length={seg.SourceLength}){string.Concat(fx)}  # seg {i + 1}{label}: {Comment(seg.IsEmpty ? "Empty clip" : media!.FileName)} [{seg.In}..{seg.Out}]{extra}");
+            int segLen = d.Lengths[seg];
+            string extra = notes.Count > 0 ? $" ({string.Join(", ", notes)}: {segLen} frames)" : "";
+            string what = seg.IsGroup ? $"group \"{Comment(groupName!)}\"" : seg.IsEmpty ? "Empty clip" : media!.FileName;
+            string expr = seg.IsGroup
+                ? $"{source[0]}{string.Concat(fx)}"
+                : $"{source[0]}.Trim({seg.In}, length={srcLen}){string.Concat(fx)}";
+            Line($"{sv} = {expr}  # seg {i + 1}{label}: {what} [{seg.In}..{seg.In + srcLen - 1}]{extra}");
         }
         Line();
 
-        // Join with transitions.
-        length = validSegments[0].Length;
+        length = d.Lengths[d.Valid[0]];
         Line("last = s1");
-        for (int i = 1; i < validSegments.Count; i++)
+        for (int i = 1; i < d.Valid.Count; i++)
         {
-            var prev = validSegments[i - 1];
-            var cur = validSegments[i];
+            var prev = d.Valid[i - 1];
+            var cur = d.Valid[i];
             var t = prev.TransitionOut;
-            string sv = segVars[i];
+            string sv = d.Vars[i];
+            int prevLen = d.Lengths[prev], curLen = d.Lengths[cur];
             switch (t?.Kind ?? TransitionKind.Cut)
             {
                 case TransitionKind.Dissolve when t!.Frames > 0:
                 {
                     int n = t.Frames;
-                    int max = Math.Min(prev.Length, cur.Length);
+                    int max = Math.Min(prevLen, curLen);
                     if (n > max)
                     {
                         Warn(ScriptProblemKind.Video, "", $"Dissolve between segments {i} and {i + 1} shortened from {n} to {max} frames (segments too short).");
                         n = max;
                     }
                     Line($"last = Dissolve(last, {sv}, {n})");
-                    length += cur.Length - n;
+                    length += curLen - n;
                     break;
                 }
                 case TransitionKind.FadeThroughColor when t!.Frames > 0:
                 {
-                    int nOut = Math.Min(t.Frames, prev.Length);
-                    int nIn = Math.Min(t.Frames, cur.Length);
+                    int nOut = Math.Min(t.Frames, prevLen);
+                    int nIn = Math.Min(t.Frames, curLen);
                     if (nOut < t.Frames || nIn < t.Frames)
                         Warn(ScriptProblemKind.Video, "", $"Fade between segments {i} and {i + 1} shortened (segments too short).");
                     Line($"last = last.FadeOut0({nOut}, color={Color(t.Color)}) ++ {sv}.FadeIn0({nIn}, color={Color(t.Color)})");
-                    length += cur.Length;
+                    length += curLen;
                     break;
                 }
                 default:
                     Line($"last = last ++ {sv}");
-                    length += cur.Length;
+                    length += curLen;
                     break;
             }
         }
 
-        EmitOverlays(length, audioClips, texts, overlayItems);
-        return Result(length);
+        EmitOverlays(length, d.Audio, d.Texts, d.Overlays, d.Tl);
+        return length;
     }
 
     /// <summary>
-    /// Audio levels, audio clips, overlays, text, then global fades (which therefore apply to everything).
-    /// Overlays are drawn above the picture but below the text.
+    /// Audio levels, audio clips, overlays, text, then this timeline's fades (which therefore
+    /// apply to everything on screen). Overlays are drawn above the picture but below the text.
     /// </summary>
     private void EmitOverlays(int length, List<(AudioClip Clip, MediaItem Media)> audioClips, List<TextItem> texts,
-        List<(OverlayItem Item, MediaItem? Media, MediaItem? MaskMedia)> overlays)
+        List<(OverlayItem Item, MediaItem? Media, MediaItem? MaskMedia)> overlays, Timeline tl)
     {
         EmitMainAudioLevels(length, audioClips.Select(x => x.Clip));
         EmitAudioClips(length, audioClips);
         EmitOverlayItems(length, overlays);
         EmitTexts(length, texts);
 
-        var tl = _project.Timeline;
         if (tl.FadeInFrames > 0 || tl.FadeOutFrames > 0)
         {
             Line();
-            Line("# ---- global fades ----");
+            Line("# ---- fades ----");
             if (tl.FadeInFrames > 0) Line($"FadeIn0({Math.Min(tl.FadeInFrames, length)}, color={Color(tl.FadeColor)})");
             if (tl.FadeOutFrames > 0) Line($"FadeOut0({Math.Min(tl.FadeOutFrames, length)}, color={Color(tl.FadeColor)})");
         }
@@ -703,6 +895,7 @@ public sealed class ScriptGenerator
     private static string Shorten(string s) => s.Length <= 30 ? Comment(s) : Comment(s[..27]) + "...";
 
     private static string AudioVar(MediaItem m) => SafeId(m.Id) + "_a";
+    private static string OverlayVar(MediaItem m, bool asMask) => (asMask ? "ovm_" : "ov_") + SafeId(m.Id);
 
     private GeneratedScript GenerateSingleMedia(MediaItem media, FitMode? fit)
     {
@@ -1042,15 +1235,16 @@ public sealed class ScriptGenerator
         return sb.ToString();
     }
 
-    private void Line(string s = "") => _sb.Append(s).Append("\r\n");
+    private void Line(string s = "") => _sb.Append(_indent).Append(s).Append("\r\n");
 
-    // Problems carry the thing they are about, the script variable (if any) and a plain
-    // sentence, so the timeline bar can show the sentence and the Script tab the variable too.
+    // Problems carry the thing they are about, the group that contains it (if any), the script
+    // variable (if any) and a plain sentence, so the timeline bar can show the sentence and the
+    // Script tab the variable too.
     private void Error(ScriptProblemKind kind, string variable, string text) =>
-        _errors.Add(new ScriptProblem { IsError = true, Kind = kind, Variable = variable, Text = text });
+        _errors.Add(new ScriptProblem { IsError = true, Kind = kind, Group = _problemGroup, Variable = variable, Text = text });
 
     private void Warn(ScriptProblemKind kind, string variable, string text) =>
-        _warnings.Add(new ScriptProblem { Kind = kind, Variable = variable, Text = text });
+        _warnings.Add(new ScriptProblem { Kind = kind, Group = _problemGroup, Variable = variable, Text = text });
 
     private GeneratedScript Result(int frames) => new()
     {

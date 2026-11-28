@@ -141,6 +141,9 @@
                 <Separator />
                 <MenuItem Header="_Delete selected" InputGestureText="Del" Click="OnDeleteSegment" />
                 <MenuItem Header="_Split at playhead" InputGestureText="S" Click="OnSplit" />
+                <Separator />
+                <MenuItem x:Name="EditGroup" Header="_Group selection" InputGestureText="Ctrl+G" Click="OnGroupSelection" />
+                <MenuItem x:Name="EditUngroup" Header="_Ungroup" InputGestureText="Ctrl+Shift+G" Click="OnUngroup" />
             </MenuItem>
             <MenuItem Header="_View">
                 <MenuItem x:Name="SimpleModeItem" Header="_Simple mode" IsCheckable="True" Click="OnSimpleMode" />
@@ -274,6 +277,28 @@
                 <!-- Inspector -->
                 <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto" Margin="4">
                     <StackPanel>
+                        <GroupBox x:Name="MultiGroup" Header="Selection" Padding="6" Margin="0,0,0,8" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="MultiInfoText" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                <Button Style="{StaticResource BarButton}" HorizontalAlignment="Left" Content="Group selection [Ctrl+G]" Click="OnGroupSelection" />
+                            </StackPanel>
+                        </GroupBox>
+
+                        <GroupBox x:Name="GroupGroup" Header="Group" Padding="6" Margin="0,0,0,8" Visibility="Collapsed">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Style="{StaticResource InspectorLabel}" Text="Name" />
+                                    <TextBox Grid.Column="1" x:Name="GroupNameBox" Style="{StaticResource InspectorBox}" ToolTip="Name of this group clip" />
+                                </Grid>
+                                <TextBlock x:Name="GroupStats" TextWrapping="Wrap" Margin="0,5,0,6" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource BarButton}" x:Name="OpenGroupButton" Content="Open" Click="OnOpenGroup" ToolTip="Edit this group's contents (also double-click the clip)" />
+                                    <Button Style="{StaticResource BarButton}" x:Name="UngroupGroupButton" Content="Ungroup" Click="OnUngroup" ToolTip="Replace the clip with its contents (full length, speed 1, no loop)" />
+                                </StackPanel>
+                            </StackPanel>
+                        </GroupBox>
+
                         <GroupBox x:Name="SegmentGroup" Header="Segment" Padding="6" Margin="0,0,0,8">
                             <Grid x:Name="SegmentFields">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
@@ -495,7 +520,7 @@
                             </Grid>
                         </GroupBox>
 
-                        <GroupBox Header="Project" Padding="6" Margin="0,0,0,8">
+                        <GroupBox x:Name="ProjectPanel" Header="Project" Padding="6" Margin="0,0,0,8">
                             <Grid>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
@@ -521,6 +546,12 @@
 
             <!-- Timeline -->
             <DockPanel Grid.Row="2" Background="#FF252526">
+                <Border x:Name="BreadcrumbBar" DockPanel.Dock="Top" Background="#FF2D2D30" Padding="8,3" Visibility="Collapsed">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource BarButton}" x:Name="CloseGroupButton" Content="Close group [Esc]" Click="OnCloseGroup" ToolTip="Go back to the parent timeline (Esc)" />
+                        <StackPanel x:Name="BreadcrumbPanel" Orientation="Horizontal" VerticalAlignment="Center" />
+                    </DockPanel>
+                </Border>
                 <Grid DockPanel.Dock="Top" Margin="4">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -543,6 +574,9 @@
                         </Button>
                         <Button Style="{StaticResource BarButton}" x:Name="DeleteButton" Content="Delete [Del]" Click="OnDeleteSegment" ToolTip="Delete the selected segment, overlay, text or audio clip" />
                         <Button Style="{StaticResource BarButton}" x:Name="SplitButton" Content="Split [S]" Click="OnSplit" ToolTip="Split the segment under the playhead" />
+                        <ToggleButton x:Name="GroupButton" Content="Group [Ctrl+G]" Margin="0,0,4,0" Padding="8,2" Focusable="False"
+                                      Click="OnGroupSelection" IsEnabled="False"
+                                      ToolTip="Press once to start selecting items for a group (this clears the current selection), then press again to group them. Drag a lasso, or click / Ctrl+click items; press again with nothing selected to cancel." />
                     </StackPanel>
                     <!-- Length and the first problem share one centred line (two runs). A longer
                          line is clipped at the column edge: the trimming ellipsis took the

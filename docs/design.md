@@ -1,11 +1,29 @@
-# AvsSplice – design draft
+﻿# AvsSplice – design draft
 
 Status: **agreed draft**. Decisions log at the bottom. How the code is
 structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md).
 
 ## Progress (keep updated)
 
-Last updated: overlays, text and audio clips can no longer be dragged past the end of the
+Last updated: **groups / compound clips implemented** (core model, undo-safe edits,
+group generator functions `groupN()`, nested groups, group-only preview, group clips on
+the video lane with an output trim, one Group button/Ctrl+G that both starts
+multi-select and then groups (Escape cancels), Group/Ungroup, breadcrumb and Escape
+navigation, group inspector). Group functions take every media clip they use as
+parameters (AviSynth does not expose top-level variables inside functions), and the
+generated script for the real `vids/testproject.avsproj` was evaluated in AviSynth+ to
+check that a grouped scene has the same frame count as its flat equivalent. Selected
+overlays/text/audio are trimmed at both ends of the selected video run when grouping.
+Undo/redo records the timeline an edit belongs to (project or group path) and the view
+(playhead, zoom, scroll) at the time, then switches back there before applying the
+snapshot, so undoing an edit made in another timeline shows it instead of rescaling the
+current one. Deleting media (or a video clip inside a group) no longer drops empty
+groups: their parent clip and In/Out are kept, the group can still be opened, and the
+generator reports it as an error (no preview) until a replacement video is added.
+254 tests pass (21 group tests). Manual UI testing is the next step; `group-tests.md` lists
+the checks, `groups-plan.md` has the full design and progress note, and
+`docs/IMPLEMENTATION.md` documents the implementation. Fix any bugs the manual pass finds.
+Before that: overlays, text and audio clips can no longer be dragged past the end of the
 video (moves and right-edge trims clamp to the main track's last frame; the inspector is
 not clamped, and the video lane itself never is, so trimming/deleting video that leaves
 items overhanging still just warns). The timeline bar shows the first script problem as a

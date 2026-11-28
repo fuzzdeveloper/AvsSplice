@@ -10,14 +10,28 @@ public sealed class Project
     public List<MediaItem> Media { get; set; } = [];
     public Timeline Timeline { get; set; } = new();
 
+    /// <summary>Group definitions referenced by group clips on the timelines.</summary>
+    public List<Group> Groups { get; set; } = [];
+
     public MediaItem? FindMedia(string id) => Media.Find(m => m.Id == id);
+    public Group? FindGroup(string? id) => id == null ? null : Groups.Find(g => g.Id == id);
+
+    /// <summary>Every timeline in the project: the main one plus each group's contents.</summary>
+    public IEnumerable<Timeline> AllTimelines() => new[] { Timeline }.Concat(Groups.Select(g => g.Content));
 
     /// <summary>Creates a short id unique within this project ("m1", "s3", …).</summary>
     public string NewId(string prefix)
     {
-        var used = new HashSet<string>(Media.Select(m => m.Id).Concat(Timeline.Main.Select(s => s.Id))
-            .Concat(Timeline.Texts.Select(t => t.Id)).Concat(Timeline.Audio.Select(a => a.Id))
-            .Concat(Timeline.Overlays.Select(o => o.Id)));
+        var used = new HashSet<string>(Media.Select(m => m.Id));
+        used.Add(string.Empty);
+        foreach (var tl in AllTimelines())
+        {
+            foreach (var s in tl.Main) used.Add(s.Id);
+            foreach (var t in tl.Texts) used.Add(t.Id);
+            foreach (var a in tl.Audio) used.Add(a.Id);
+            foreach (var o in tl.Overlays) used.Add(o.Id);
+        }
+        foreach (var g in Groups) used.Add(g.Id);
         for (int i = 1; ; i++)
         {
             string id = prefix + i;
