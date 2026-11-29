@@ -124,7 +124,6 @@
                 <MenuItem Header="_Export video…" InputGestureText="Ctrl+E" Command="{StaticResource ExportCommand}" />
                 <Separator />
                 <MenuItem Header="Project _settings…" Click="OnProjectSettings" />
-                <Separator />
                 <MenuItem Header="_Options…" Click="OnOptions" />
                 <Separator />
                 <MenuItem Header="E_xit" Click="OnExit" />
@@ -141,7 +140,6 @@
                 <Separator />
                 <MenuItem Header="_Delete selected" InputGestureText="Del" Click="OnDeleteSegment" />
                 <MenuItem Header="_Split at playhead" InputGestureText="S" Click="OnSplit" />
-                <Separator />
                 <MenuItem x:Name="EditGroup" Header="_Group selection" InputGestureText="Ctrl+G" Click="OnGroupSelection" />
                 <MenuItem x:Name="EditUngroup" Header="_Ungroup" InputGestureText="Ctrl+Shift+G" Click="OnUngroup" />
             </MenuItem>

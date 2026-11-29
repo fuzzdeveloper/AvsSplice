@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -421,28 +421,29 @@ public partial class MainWindow : Window
         "Space\t\tPlay / pause\n" +
         "Left / Right\tPrevious / next frame (Shift: 1 s, Ctrl: 10 s)\n" +
         "Home / End\tFirst / last frame\n" +
-        "Ctrl+J\t\tGo to frame\n\n" +
+        "Ctrl+J\t\tGo to frame\n" +
+        "Ctrl+N / O / S\tNew / open / save project\n" +
+        "Ctrl+I\t\tImport media\n\n" +
         "F2\t\tTimeline preview\n" +
         (SimpleMode ? "" : "F3\t\tScript\n") +
         "F4\t\tSource preview\n" +
         "F5\t\tReload preview\n" +
-        "E\t\tAdd an empty clip after the selected video segment (or at the end)\n" +
-        "T\t\tAdd text at the playhead\n" +
-        (SimpleMode ? "" : "B\t\tAdd a colour box at the playhead\nU\t\tAdd a blur box at the playhead\n") +
-        (SimpleMode ? "Del\t\tDelete the selected segment / text / audio\n" : "Del\t\tDelete the selected segment / overlay / text / audio\n") +
+        "E\t\tAdd an empty clip\n" +
+        "T\t\tAdd text\n" +
+        (SimpleMode ? "" : "B\t\tAdd a box\nU\t\tAdd a blur / censor box\n") +
+        "Del\t\tDelete the selected timeline item\n" +
         "S\t\tSplit segment at playhead\n" +
-        (SimpleMode ? "" : "Ctrl+G\t\tGroup the selected clips / items\nCtrl+Shift+G\tUngroup the selected group clip\nEsc\t\tClear the selection / leave an open group\n") +
+        (SimpleMode ? "" : "Ctrl+G\t\tGroup the selected timeline items\nCtrl+Shift+G\tUngroup the selected group\nEsc\t\tClear selection / leave group\n") +
         "Up / Down\tSelect the previous / next timeline item\n" +
         "Ctrl+wheel\tZoom timeline in/out\n" +
         "Ctrl+Z / Ctrl+Y\tUndo / redo\n\n" +
-        "Ctrl+N / O / S\tNew / open / save project\n" +
-        "Ctrl+I\t\tImport media\n\n" +
         "Timeline: drag a video-lane item's right edge to trim; edit its In point in the inspector. " +
         "Drag segments to reorder. Drag either edge of text/audio items to trim, or their bodies to move them (also to another lane). " +
         "Drop media on an audio lane to add its audio. Double-click a segment to edit it in the source viewer. Ctrl+wheel to zoom. " +
-        "A group clip holds a whole scene (video, overlays, text and audio): double-click it to open the group \u2014 there is no source viewer behind it \u2014 and Esc (or the breadcrumb) to leave. " +
+        (SimpleMode ? "" : "A looped segment's right edge drag changes its loop count (not length)." +
+        "\n\nOverlay items also move/trim. Drop media on an overlay lane to place a picture over the video (higher lanes draw on top; text stays above overlays). " +
         "With an overlay or text selected at the playhead, drag its box in the preview to set X/Y (Shift locks an axis; Esc cancels)." +
-        (SimpleMode ? "" : "\n\nOverlay items also move/trim. Drop media on an overlay lane to place a picture over the video (higher lanes draw on top; text stays above overlays). A looped segment's right edge changes its loop count."),
+        "\n\nA group clip holds a whole scene (video, overlays, text and audio): double-click it to open the group, use Esc (or the breadcrumb) to leave."),
         "AvsSplice Help");
 
     private void OnDragOver(object sender, DragEventArgs e)
