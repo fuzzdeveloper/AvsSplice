@@ -8,7 +8,7 @@ selected run. Baseline B: Group 3 ▸ Group 2 ▸ Group 1, each wrapping a norma
 
 ## Coverage key
 
-Checked against the automated suite in `tests/AvsSplice.Tests` (24/24 `GroupTests` and 7/7
+Checked against the automated suite in `tests/AvsSplice.Tests` (24/24 `GroupTests` and 8/8
 `GroupEquivalenceTests` green). Paths below are repo-relative; this file lives in `docs/`.
 
 - `✅ auto` – ticked: the logic this case checks is asserted by the named test(s);
@@ -69,11 +69,13 @@ Tests referenced as `Foo` live in `GroupCoreTests`/`GroupGeneratorTests`
       (media, box, blur), timed text and audio together. Ungrouped, the same transition only fades
       the main track, so that effect needs a hand-matched fade in every lane; that is the main
       reason groups exist.
-      ✅ auto: `GroupEquivalenceTests.TransitionOnAGroupClip_FadesTheGroupsOwnText` — the fade is
-      emitted on the group *call* (`groupN(...)`), not inside the function, and the caption's
-      brightest pixel drops 255 → 69 inside the fade window. The dissolve-into direction is
-      covered by the user's fixtures (2026-11, equivalence pass). Bug log 12 explains why it is a
-      feature and why a flat-vs-grouped comparison must leave group edges as hard cuts.
+      ✅ auto, both directions: `GroupEquivalenceTests.TransitionOnAGroupClip_FadesTheGroupsOwnText`
+      (fading out — the caption's brightest pixel 255 → 69 inside the fade window) and
+      `…TransitionIntoAGroupClip_FadesTheGroupsOwnText` (fading in — 255 → 96 on the fade-in
+      side). In both cases the fade lands on the group *call* (`groupN(...)`), never inside the
+      function. The user's fixtures also dissolve into a group by hand (2026-11, equivalence
+      pass). Bug log 12 explains why it is a feature and why a flat-vs-grouped comparison must
+      leave group edges as hard cuts.
 
 ## Trimming at group edges
 
@@ -419,7 +421,8 @@ grouped,badmatch}` as `.avsproj` and as `.mp4`, skipping when they are absent �
 byte-identically, with `badmatch` correctly reported as different so the comparison cannot pass
 by accident) plus a built-in flat/grouped/nested/fully-grouped build from the small committed
 clips in `tests/testmedia` (423 frames, every frame compared), and the group-fade behaviour in
-bug 12 (above), which is deliberately *not* an equivalence case. It cannot check the *UI* paths
+bug 12 (above), which is deliberately *not* an equivalence case — that one is asserted in both
+directions by the two `TransitionOnAGroupClip_…` / `TransitionIntoAGroupClip_…` tests. It cannot check the *UI* paths
 (preview actually playing, the app writing the `.avs`), which is what stays manual above.
 
 ## Automation gaps worth closing

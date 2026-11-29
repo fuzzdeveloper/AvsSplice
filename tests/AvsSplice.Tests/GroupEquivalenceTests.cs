@@ -264,6 +264,100 @@ public class GroupEquivalenceTests(ITestOutputHelper output)
         return best;
     }
 
+    /// <summary>
+    /// The other direction: a transition <em>into</em> a group clip fades the group's content in.
+    /// The emission path is the same one line (<c>out.FadeOut0(…, colour) ++ in.FadeIn0(…,
+    /// colour)</c>, where either side may be a group call), but a fade-in that swallowed the
+    /// caption would be easy to miss, so it is asserted too.
+    /// </summary>
+    [Fact]
+    public async Task TransitionIntoAGroupClip_FadesTheGroupsOwnText()
+    {
+        if (!ToolsAvailable || TestMediaDir is not { } media)
+        {
+            output.WriteLine("SKIPPED: tests/testmedia or ffprobe/ffms2 not available");
+            return;
+        }
+        // A 90-frame intro, then a 185-frame clip in a group. The caption is global frames
+        // 95..174, which rebases to group frames 5..84 — so the group's first 15 frames (global
+        // 90..104), the fade-in window, cross the caption.
+        using var sharp = await BuildIntoProject(media, fadeIn: false);
+        using var faded = await BuildIntoProject(media, fadeIn: true);
+
+        // The fade-in lands on the group clip, not on something inside the function.
+        Assert.Matches(@"(?m)^s2 = group1\(", faded.Script.Text);
+        Assert.Matches(@"(?m)^last = last\.FadeOut0\(15, color=\$000000\) \+\+ s2\.FadeIn0\(15, color=\$000000\)",
+            faded.Script.Text);
+        int start = faded.Script.Text.IndexOf("function group1(", StringComparison.Ordinal);
+        Assert.True(start >= 0, "the grouped build has no group function");
+        int end = faded.Script.Text.IndexOf("# ---- main track ----", start, StringComparison.Ordinal);
+        Assert.True(end > start, "cannot find the end of the group function");
+        Assert.DoesNotContain("FadeIn0", faded.Script.Text[start..end]);
+
+        // The caption is at full opacity at global frame 95 (group frame 5, a third of the way
+        // into the fade-in), so the brightest pixel only drops like that if the group's content
+        // faded as a whole.
+        Assert.Equal(sharp.Clip.Info.NumFrames, faded.Clip.Info.NumFrames);
+        double before = Brightest(sharp, 95), after = Brightest(faded, 95);
+        output.WriteLine($"frame 95, brightest pixel: {before:0.0} with a hard cut into the group, {after:0.0} fading into it");
+        Assert.True(after < before * 0.5,
+            $"frame 95 brightest was {after:0.0} fading into the group and {before:0.0} on a hard cut " +
+            "— the fade-in does not look like it reaches the group's text");
+    }
+
+    /// <summary>An intro clip, then one clip in a group carrying a caption, with or without a fade into it.</summary>
+    private async Task<Evaluated> BuildIntoProject(string media, bool fadeIn)
+    {
+        var p = new Project();
+        p.Settings.Width = 480;
+        p.Settings.Height = 270;
+        p.Settings.Resizer = "BilinearResize";
+
+        var prober = new MediaProber(FfprobePath);
+        async Task<MediaItem> Import(string file)
+        {
+            string path = Path.Combine(media, file);
+            var info = await prober.ProbeAsync(path);
+            var m = new MediaItem
+            {
+                Id = p.NewId("m"), Path = path, Info = info,
+                Kind = MediaProber.GuessKind(path, info),
+            };
+            p.Media.Add(m);
+            return m;
+        }
+
+        var intro = await Import("3seconds-no-audio.mp4");       // 90 frames
+        var clip = await Import("6seconds-with-audio.mp4");      // 185 frames
+
+        var tl = p.Timeline;
+        tl.Main.Add(new Segment
+        {
+            Id = p.NewId("s"), MediaId = intro.Id, In = 0, Out = 89,
+            TransitionOut = fadeIn
+                ? new Transition { Kind = TransitionKind.FadeThroughColor, Frames = 15, Color = 0x000000 }
+                : null,
+        });
+        tl.Main.Add(new Segment { Id = p.NewId("s"), MediaId = clip.Id, In = 0, Out = 184 });
+        tl.Texts.Add(new TextItem
+        {
+            Id = p.NewId("t"), Text = "Into", Start = 95, Length = 80, Lane = 0, Size = 32, Align = 5,
+        });
+
+        var plan = Edits.PlanGroup(p, tl, [1], [], [0], []);
+        Assert.Null(plan.Error);
+        Assert.Empty(plan.Warnings);
+        Assert.NotNull(Edits.ApplyGroup(p, tl, plan));
+        Assert.Equal(2, tl.Main.Count);
+
+        var g = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = Ffms2Path, LsmashPath = LsmashPath });
+        Assert.Empty(g.Errors);
+        string name = fadeIn ? "fade-in" : "hard cut";
+        output.WriteLine($"--- built (into, {name}): {g.FrameCount} frames, {p.Groups.Count} group(s)");
+        output.WriteLine(g.Text);
+        return Evaluate(g, $"into({name})");
+    }
+
     private async Task<Evaluated> BuildProject(string media, bool group, bool nested, bool full,
         bool textFades = true, int groupFadeOut = 0)
     {

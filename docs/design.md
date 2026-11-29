@@ -21,7 +21,7 @@ snapshot, so undoing an edit made in another timeline shows it instead of rescal
 current one. Deleting media (or a video clip inside a group) no longer drops empty
 groups: their parent clip and In/Out are kept, the group can still be opened, and the
 generator reports it as an error (no preview) until a replacement video is added.
-264 tests pass (24 group tests, 7 equivalence tests). Manual UI testing is the next step; `docs/group-tests.md` lists
+265 tests pass (24 group tests, 8 equivalence tests). Manual UI testing is the next step; `docs/group-tests.md` lists
 the checks and now marks which cases the automated suite already covers (`✅ auto`,
 still-manual remainder filled in after the check box, `◐ partial` for cases only half
 covered, plus a short list of automation gaps worth closing). An MCP server
@@ -104,8 +104,9 @@ compares decoded frames and audio samples (no overlays, no audio editor), using 
 projects and `.mp4` exports when present and a built-in flat/grouped/nested build otherwise,
 plus a `badmatch` control that must be reported as different, 264 tests in all. The built-in
 case keeps the group's out boundary a hard cut on purpose: a transition on a group clip fades the
-group's whole composite, which is the feature the user wanted, and
-`TransitionOnAGroupClip_FadesTheGroupsOwnText` asserts it (see the decisions log).
+group's whole composite, which is the feature the user wanted, and the two
+`TransitionOnAGroupClip_…` / `TransitionIntoAGroupClip_…` tests assert it (see the decisions
+log).
 `docs/IMPLEMENTATION.md` documents the implementation (model, generator, UI context, gotchas)
 and `docs/app-ui.md` the main-window details; the grouping decisions are in the log below.
 Fix any bugs the manual pass finds.
@@ -906,9 +907,10 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
   consequence for testing is that a flat build is only expected to be identical when no
   transition sits on a group edge (or the flat build replicates the composite fade by hand), so
   the equivalence tests keep group edges as hard cuts and assert this behaviour on its own.
-  **Implemented 2026-11**, asserted by
-  `GroupEquivalenceTests.TransitionOnAGroupClip_FadesTheGroupsOwnText` (caption brightness
-  255 → 69 inside the fade window); see bug 12 in `docs/group-tests.md`.
+  **Implemented 2026-11**, asserted in both directions by
+  `GroupEquivalenceTests.TransitionOnAGroupClip_…` (caption brightness 255 → 69 inside the fade
+  window) and `…TransitionIntoAGroupClip_…` (255 → 96 on the fade-in side); see bug 12 in
+  `docs/group-tests.md`.
 
 - **A group clip's label is the group's name.** There is no separate definition name: a group
   is never shared (copy/paste will duplicate it), so `Group.Name` is redundant next to the

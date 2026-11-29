@@ -268,7 +268,7 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   peers, status lines, dialogs and the inspector all use them.
 - Simple mode hides overlay/group UI and Script without mutating the project.
 
-## Tests (`tests/AvsSplice.Tests`, 264 tests, 21 s)
+## Tests (`tests/AvsSplice.Tests`, 265 tests, 23 s)
 
 - `SourceLoaderTests` (38): loader defaults/persistence/fallback, measurement invalidation,
   unchanged edits, chooser position/label/hidden value, availability enable/fix, new-project
@@ -294,8 +294,10 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   `tests/testmedia` (480x270, 423 frames, every frame compared). It deliberately leaves the
   group's out boundary as a hard cut: a transition on a group clip fades the group's *whole
   composite* (text, overlays, audio), which is the feature, not a difference to iron out —
-  `TransitionOnAGroupClip_FadesTheGroupsOwnText` asserts that separately (fade wraps the group
-  call; the caption's brightness drops 255 -> 69 inside the fade window).
+  `TransitionOnAGroupClip_FadesTheGroupsOwnText` and
+  `TransitionIntoAGroupClip_FadesTheGroupsOwnText` assert that separately, in both directions:
+  the fade lands on the group call rather than inside the function, and the caption's brightness
+  drops 255 → 69 (fading out) and 255 → 96 (fading in) inside the fade window.
 - `ResizerTests`: default resizer, settings application, JSON round-trip, generator use for all
   11 choices; installed-runtime checks with RGB32/YV12, default parameters and named rectangles.
 - `AvsRuntimeTests`, `FrameServerTests`: C API wrapper and host protocol on synthetic scripts.
