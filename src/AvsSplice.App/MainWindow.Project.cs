@@ -96,6 +96,7 @@ public partial class MainWindow
         UpdateTitle();
         UpdateFormatPendingUi();
         RefreshBin();
+        _waveforms.SyncTimeline(_project, CurrentTimeline);
         Timeline.Refresh();
         RefreshInspector();
         UpdateGroupButtons();

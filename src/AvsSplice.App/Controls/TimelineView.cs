@@ -6,6 +6,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Input;
 using System.Windows.Media;
 using AvsSplice.Core;
+using AvsSplice.Core.Media;
 using AvsSplice.Core.Model;
 
 namespace AvsSplice.App.Controls;
@@ -42,6 +43,8 @@ public sealed class TimelineView : FrameworkElement
 
     private Project? _project;
     private Timeline? _context;   // open group's timeline, or null for the project timeline
+    private Func<Project, MediaItem, WaveformData?>? _mediaWaveform;
+    private Func<Project, Group, WaveformData?>? _groupWaveform;
     private int _playhead;
     private TimelineSel _sel = TimelineSel.None;
     private bool _multiSelect;
@@ -103,6 +106,16 @@ public sealed class TimelineView : FrameworkElement
     {
         get => _project;
         set { _project = value; _context = value?.Timeline; _multi.Clear(); _sel = TimelineSel.None; Refresh(); }
+    }
+
+    /// <summary>Lookup callbacks supplying cached waveforms for media items and collapsed groups.</summary>
+    public void SetWaveformProviders(
+        Func<Project, MediaItem, WaveformData?>? mediaWaveform,
+        Func<Project, Group, WaveformData?>? groupWaveform)
+    {
+        _mediaWaveform = mediaWaveform;
+        _groupWaveform = groupWaveform;
+        InvalidateVisual();
     }
 
     /// <summary>The timeline being edited: the project's, or an open group's content.</summary>
@@ -591,6 +604,8 @@ public sealed class TimelineView : FrameworkElement
     private static readonly Pen DropPen = Frozen(new Pen(Brushes.Gold, 2));
     private static readonly Brush DissolveBrush = Frozen(new LinearGradientBrush(
         Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF), 0));
+    /// <summary>Dark bottom-anchored audio waveform silhouette drawn behind fades and labels.</summary>
+    private static readonly Brush WaveformBrush = Frozen(new SolidColorBrush(Color.FromArgb(0x98, 0x0A, 0x10, 0x14)));
 
     private static T Frozen<T>(T f) where T : Freezable { f.Freeze(); return f; }
 
@@ -682,10 +697,9 @@ public sealed class TimelineView : FrameworkElement
         var main = Context!.Main;
         var (starts, length) = Context!.LayoutMain();
 
-        // Pass 1: clip fills. Pass 2: transitions and global fades. Pass 3: labels. The fades
-        // are translucent overlays drawn after the fills, so the labels have to come last or a
-        // fade would cover them (the video lane's own labels only; overlay/text/audio labels are
-        // already drawn after their item's fades).
+        // Pass 1: clip fills + audio waveforms. Pass 2: transitions and global fades. Pass 3: labels.
+        // Waveforms sit directly on top of the clip background so fade wedges, dissolve markers and
+        // text labels all render cleanly over them.
         for (int i = 0; i < main.Count; i++)
         {
             var seg = main[i];
@@ -694,6 +708,12 @@ public sealed class TimelineView : FrameworkElement
             var media = seg.IsGroup ? null : _project!.FindMedia(seg.MediaId);
             dc.DrawRectangle(seg.IsGroup ? GroupBrushFor(seg)
                 : seg.IsEmpty ? EmptyClipBrush : SegmentBrush(seg.MediaId, media?.Kind), SegPen, rect);
+
+            WaveformData? wave = seg.IsGroup
+                ? (_project!.FindGroup(seg.GroupId) is { } g ? _groupWaveform?.Invoke(_project, g) : null)
+                : (!seg.IsEmpty && media != null ? _mediaWaveform?.Invoke(_project!, media) : null);
+            if (wave != null)
+                DrawSegmentWaveform(dc, rect, starts[i], seg, wave, w);
         }
 
         // Transitions on top of the segments.
@@ -824,6 +844,8 @@ public sealed class TimelineView : FrameworkElement
             var r = SpanRect(a.Start, a.Length, AudioTop(a.Lane), AudioLaneHeight);
             if (r.Right < 0 || r.X > w) continue;
             dc.DrawRectangle(AudioItemBrush, SegPen, r);
+            if (_project!.FindMedia(a.MediaId) is { } media && _mediaWaveform?.Invoke(_project, media) is { } wave)
+                DrawAudioClipWaveform(dc, r, a, wave, w);
             DrawItemFades(dc, r, a.FadeIn, a.FadeOut);
             if (r.Width > 16)
             {
@@ -837,6 +859,98 @@ public sealed class TimelineView : FrameworkElement
                 dc.Pop();
             }
         }
+    }
+
+    private void DrawSegmentWaveform(DrawingContext dc, Rect rect, int segStartFrame, Segment seg, WaveformData wave, double viewWidth)
+    {
+        if (!wave.HasSignal || seg.Length <= 0 || seg.SourceLength <= 0) return;
+        double fps = Fps.Value;
+        int loopFrames = Math.Max(1, seg.SpeedLength(seg.SourceLength));
+        var (sn, sd) = seg.SpeedRatio;
+        double speed = (double)sn / sd;
+
+        DrawWaveformPolygon(dc, rect, viewWidth, (frame0, frame1) =>
+        {
+            // Timeline-local frames within this segment.
+            double local0 = Math.Clamp(frame0 - segStartFrame, 0, seg.Length);
+            double local1 = Math.Clamp(frame1 - segStartFrame, local0, seg.Length);
+            if (local1 <= local0) return 0;
+
+            int firstLoop = Math.Clamp((int)Math.Floor(local0 / loopFrames), 0, Math.Max(0, seg.Loops - 1));
+            int lastLoop = Math.Clamp((int)Math.Floor(Math.Max(local0, local1 - 1e-6) / loopFrames), firstLoop, Math.Max(0, seg.Loops - 1));
+            double peak = 0;
+            for (int loop = firstLoop; loop <= lastLoop; loop++)
+            {
+                double loopStart = loop * (double)loopFrames;
+                double a = Math.Max(local0, loopStart) - loopStart;
+                double b = Math.Min(local1, loopStart + loopFrames) - loopStart;
+                if (b <= a) continue;
+                double t0 = (seg.In + a * speed) / fps;
+                double t1 = (seg.In + b * speed) / fps;
+                double p = wave.PeakInRange(t0, t1);
+                if (p > peak) peak = p;
+            }
+            return peak;
+        });
+    }
+
+    private void DrawAudioClipWaveform(DrawingContext dc, Rect rect, AudioClip clip, WaveformData wave, double viewWidth)
+    {
+        if (!wave.HasSignal || clip.Length <= 0) return;
+        double fps = Fps.Value;
+
+        DrawWaveformPolygon(dc, rect, viewWidth, (frame0, frame1) =>
+        {
+            double local0 = Math.Clamp(frame0 - clip.Start, 0, clip.Length);
+            double local1 = Math.Clamp(frame1 - clip.Start, local0, clip.Length);
+            if (local1 <= local0) return 0;
+            double t0 = (clip.In + local0) / fps;
+            double t1 = (clip.In + local1) / fps;
+            return wave.PeakInRange(t0, t1);
+        });
+    }
+
+    /// <summary>
+    /// Draws a bottom-anchored silhouette across the visible portion of <paramref name="rect"/>,
+    /// sampling the maximum peak covered by each screen pixel.
+    /// </summary>
+    private void DrawWaveformPolygon(DrawingContext dc, Rect rect, double viewWidth,
+        Func<double, double, double> samplePeak)
+    {
+        double innerLeft = Math.Max(rect.Left + 0.5, LeftPad);
+        double innerRight = Math.Min(rect.Right - 0.5, viewWidth);
+        if (innerRight - innerLeft < 1) return;
+
+        int xStart = (int)Math.Floor(innerLeft);
+        int xEnd = (int)Math.Ceiling(innerRight);
+        if (xEnd <= xStart) return;
+
+        double bottom = rect.Bottom - 0.5;
+        double maxH = Math.Max(1, rect.Height - 1);
+
+        var geo = new StreamGeometry();
+        using (var g = geo.Open())
+        {
+            double firstX = Math.Max(innerLeft, xStart);
+            g.BeginFigure(new Point(firstX, bottom), isFilled: true, isClosed: true);
+            for (int x = xStart; x < xEnd; x++)
+            {
+                double px0 = Math.Max(innerLeft, x);
+                double px1 = Math.Min(innerRight, x + 1);
+                double f0 = FrameAt(px0);
+                double f1 = FrameAt(px1);
+                double peak = samplePeak(f0, f1);
+                double y = bottom - peak * maxH;
+                g.LineTo(new Point(px0, y), isStroked: false, isSmoothJoin: false);
+                g.LineTo(new Point(px1, y), isStroked: false, isSmoothJoin: false);
+            }
+            g.LineTo(new Point(innerRight, bottom), isStroked: false, isSmoothJoin: false);
+        }
+        geo.Freeze();
+
+        dc.PushClip(new RectangleGeometry(new Rect(rect.X + 0.5, rect.Y + 0.5, Math.Max(0, rect.Width - 1), Math.Max(0, rect.Height - 1))));
+        dc.DrawGeometry(WaveformBrush, null, geo);
+        dc.Pop();
     }
 
     private void DrawItemFades(DrawingContext dc, Rect r, int fadeIn, int fadeOut)

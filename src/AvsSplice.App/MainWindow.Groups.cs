@@ -71,6 +71,7 @@ public partial class MainWindow
 
         SetMultiSelect(false);
         Timeline.Context = g.Content;
+        _waveforms.SyncTimeline(_project, CurrentTimeline);
         int local = Math.Clamp(parentFrame - offset, 0, Math.Max(0, g.Content.LayoutMain().Length - 1));
         Timeline.Playhead = local;
         Timeline.FitAll();
@@ -108,6 +109,7 @@ public partial class MainWindow
         }
         SetMultiSelect(false);
         _openTimelineScript = null;
+        _waveforms.SyncTimeline(_project, CurrentTimeline);
         RebuildBreadcrumb();
         ShowTimeline(Math.Clamp(Timeline.Playhead, 0, Math.Max(0, Timeline.Length - 1)));
         SetStatus(CurrentGroup is { } g ? $"Editing group \"{_project.GroupLabel(g)}\". Escape (or Close group) returns to the parent timeline." : "Editing the project timeline.");

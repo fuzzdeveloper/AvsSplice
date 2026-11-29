@@ -17,6 +17,7 @@ public partial class MainWindow : Window
 {
     private readonly AppSettings _settings = AppSettings.Load();
     private readonly MediaMeasurer _measurer = new();
+    private readonly WaveformCache _waveforms;
     private readonly DispatcherTimer _regenTimer;
     private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "AvsSplice", Environment.ProcessId.ToString());
 
@@ -37,6 +38,13 @@ public partial class MainWindow : Window
 
         _regenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _regenTimer.Tick += (_, _) => { _regenTimer.Stop(); RegenerateTimeline(); };
+
+        _waveforms = new WaveformCache(
+            _tempDir,
+            () => Tools.Ffmpeg,
+            GeneratorOptions,
+            () => Dispatcher.BeginInvoke(Timeline.InvalidateVisual));
+        Timeline.SetWaveformProviders(_waveforms.GetMediaWaveform, _waveforms.GetGroupWaveform);
 
         if (Enum.TryParse<PreviewMatrix>(_settings.PreviewMatrix, out var m)) Preview.Matrix = m;
         SyncMatrixMenu();
@@ -383,6 +391,8 @@ public partial class MainWindow : Window
         if (new Dialogs.OptionsDialog(_settings) { Owner = this }.ShowDialog() == true)
         {
             _openTimelineScript = null;
+            _waveforms.Clear();
+            _waveforms.SyncTimeline(_project, CurrentTimeline);
             RegenerateTimeline();
         }
     }
@@ -459,6 +469,7 @@ public partial class MainWindow : Window
         Preview.Shutdown();
         _textBounds.Dispose();
         _measurer.Dispose();
+        _waveforms.Dispose();
         try { Directory.Delete(_tempDir, true); } catch { /* ignore */ }
     }
 }

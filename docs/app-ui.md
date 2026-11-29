@@ -107,9 +107,22 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
 Custom-drawn `FrameworkElement`: header gutter, ruler, main track (segments, dissolve/fade
 wedges, global fades), overlay/text/audio lanes, playhead. Row order top to bottom: video,
 overlays, text, audio. Wedges are clipped to the item rect with no outline (no white line past
-a clip edge) and the video lane draws in three passes — fills, wedges, labels — so a fade never
-covers a label. Each lane group is the used lanes (min 1); dragging below the last lane adds one
-only if the item's lane keeps other items, and the height follows.
+a clip edge) and the video lane draws in three passes — fills + audio waveforms, wedges, labels —
+so waveforms sit directly on the clip fill and fades, dissolve markers and labels all draw on top.
+Audio lane items draw their waveform between the bar fill and their fade wedges / labels too.
+Each lane group is the used lanes (min 1); dragging below the last lane adds one only if the
+item's lane keeps other items, and the height follows.
+
+- **Audio waveforms** (`Preview/WaveformCache.cs`, `Core/Media/Waveform.cs`): bottom-anchored dark
+  silhouette drawn on video-lane segments (ordinary clips and collapsed groups) and audio-lane
+  clips whenever audio is present (images, empty clips, silent videos without an audio
+  replacement, and silent groups show no waveform). Ordinary media are decoded once in the
+  background via `ffmpeg -vn -ac 1 -ar 8000 -f s16le -` (with `-f avisynth` forced for `.avs`
+  sources) and cached by path + length + mtime; collapsed group clips extract from their
+  `ScriptGenerator.GenerateGroup` subscript (keyed by SHA-256 of the script text, also forced
+  with `-f avisynth`), so internal group volume/fades are reflected while external volume and
+  fade settings on the clip itself are ignored. Trims (`In`/`Out`), speed and loops map directly
+  into the cached peak array.
 
 - `SegmentBrush`: stable colour per media id, hue = `id-number × 137.508°` (golden angle) plus
   hash-derived saturation/value (a polynomial hash of `m1`/`m2`/… gave adjacent hues, so every

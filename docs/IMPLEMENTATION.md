@@ -128,6 +128,9 @@ AvsSplice.slnx
   is empty, then ignored.
 - `Media/MediaProber`: `ffprobe -print_format json`; `Parse` (public for tests), `GuessKind`;
   detects VFR, full range (`pc`/`yuvj*`), alpha, bit depth; skips attached pictures.
+- `Media/Waveform`: `WaveformData` (100 peaks/sec mono s16le downsampled envelope with a mild
+  sqrt display curve, `PeakInRange`) and `WaveformExtractor` (streams `ffmpeg -vn -ac 1 -ar 8000
+  -f s16le -`, always forcing `-f avisynth` for `.avs` inputs).
 
 ### Edits and undo
 
@@ -268,7 +271,7 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   peers, status lines, dialogs and the inspector all use them.
 - Simple mode hides overlay/group UI and Script without mutating the project.
 
-## Tests (`tests/AvsSplice.Tests`, 265 tests, 23 s)
+## Tests (`tests/AvsSplice.Tests`, 269 tests, 24 s)
 
 - `SourceLoaderTests` (38): loader defaults/persistence/fallback, measurement invalidation,
   unchanged edits, chooser position/label/hidden value, availability enable/fix, new-project
@@ -320,6 +323,9 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   format and Simple export visibility; unshown panels cover consistent units and tooltips.
 - `ExportTests`: plan arguments, progress parsing, real qaac/native-AAC/FDK exports verified with
   ffprobe, failing-script error log.
+- `WaveformTests`: PCM peak bucketing and silence detection, `-f avisynth` arg formatting for
+  scripts vs ordinary media, audio resolution (has-audio, replacements, recursive group checks),
+  and real extraction on media + collapsed group subscripts with bundled ffmpeg.
 - Runtime tests return early (pass) when media/tools are missing. Never use `examples/*.avs`
   (their media is unavailable). Test media (gitignored, `vids/`):
   `essendon-simulated-kiosk.mp4` (1080p 29.94, AAC), `noaudio-low-res-clip.mp4` (640x424, no
