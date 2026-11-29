@@ -1,10 +1,39 @@
 using System.Globalization;
+using System.Text;
 
 namespace AvsSplice.Core.Generation;
 
-/// <summary>Helpers for emitting AviSynth literals safely.</summary>
+/// <summary>Helpers for emitting AviSynth literals and identifiers safely.</summary>
 public static class AvsSyntax
 {
+    public const string Prefix = "avssplice_";
+
+    /// <summary>
+    /// Converts free-form text (a file stem or group label) into a lowercase ASCII AviSynth
+    /// identifier part: runs of non-alphanumeric characters become a single <c>_</c>, trimmed from
+    /// both ends. Returns empty when no ASCII letters or digits remain.
+    /// </summary>
+    public static string SanitizeIdentifierPart(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return "";
+        var sb = new StringBuilder(text.Length);
+        bool pendingSep = false;
+        foreach (char c in text)
+        {
+            if (char.IsAsciiLetterOrDigit(c))
+            {
+                if (pendingSep && sb.Length > 0) sb.Append('_');
+                sb.Append(char.ToLowerInvariant(c));
+                pendingSep = false;
+            }
+            else if (sb.Length > 0)
+            {
+                pendingSep = true;
+            }
+        }
+        return sb.ToString();
+    }
+
     /// <summary>
     /// Quotes a string literal. AviSynth has no escape sequences in "…" strings, so text
     /// containing a double quote is emitted with triple quotes.

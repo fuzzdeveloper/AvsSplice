@@ -6,7 +6,21 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
-Last updated: **groups / compound clips implemented** (core model, undo-safe edits,
+Last updated: **prefixed, readable script variable and group function names** (prep for M4 custom
+code): every generated AviSynth variable and helper/group function now uses the `avssplice_`
+prefix (`avssplice_video_<stem>`, `avssplice_audio_<stem>`, `avssplice_overlay_<stem>`,
+`avssplice_mask_<stem>`, `avssplice_script_<stem>`, `avssplice_group_<label>`,
+`avssplice_seg_<n>`, `avssplice_ov_<n>`/`_pic_`/`_mask_`, `avssplice_aud_<n>`,
+`avssplice_txt_<n>`, `avssplice_duck`, `avssplice_import_source`, `avssplice_downmix51`). Media
+stems come from the source filename (lowercase ASCII, runs of spaces/punctuation collapsed to a
+single `_`, trimmed; deduplicated in bin order with `_2`, `_3`, …); audio sources are shared
+between main-track `AudioDub`, replacements and audio lanes so a video's audio is decoded once.
+Group functions are named from the group's sanitized label (`"Group 1"` →
+`avssplice_group_group_1`), group labels must be non-empty and unique by sanitized function name
+across all timelines (inspector reverts and shows an error dialog; `ProjectFile.Deserialize`
+forcibly renames hand-edited duplicate/blank labels). 277 tests pass.
+
+Earlier: **groups / compound clips implemented** (core model, undo-safe edits,
 group generator functions `groupN()`, nested groups, group-only preview, group clips on
 the video lane with an output trim, one Group button/Ctrl+G that both starts
 multi-select and then groups (Escape cancels), Group/Ungroup, breadcrumb and Escape
@@ -897,6 +911,18 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
   global block.
 
 ## Decisions log
+
+- **Readable, `avssplice_`-prefixed script identifiers and unique group labels.** In preparation
+  for M4 custom code, every generated variable and function uses the `avssplice_` prefix to avoid
+  collisions with AviSynth built-ins and user code (only AviSynth's implicit `last` stays `last`).
+  Media variables keep role prefixes (`video_`, `audio_`, `overlay_`, `mask_`, `script_`) followed
+  by a sanitized lowercase ASCII file stem (runs of spaces/punctuation collapsed to a single `_`,
+  trimmed; bin-order `_2`/`_3` suffix on collision), and `avssplice_audio_<stem>` is shared
+  between main-track `AudioDub`, audio replacements and audio-lane clips. Group functions use the
+  sanitized group label (`avssplice_group_<label>`), so group labels must be non-empty and have a
+  unique sanitized identifier across all timelines: the inspector rejects/reverts invalid or
+  conflicting edits with an error dialog, and `ProjectFile.Deserialize` forcibly renames
+  duplicate/blank labels in hand-edited files to generated `Group N` names.
 
 - **A transition on a group clip fades the group's whole composite.** Because transitions are
   emitted on the clip variable, a transition on a group clip wraps `groupN(...)` and fades the

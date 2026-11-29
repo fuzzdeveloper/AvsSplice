@@ -14,7 +14,7 @@ public sealed class ScriptMediaTests : IDisposable
     {
         Write("picture.avsi", "BlankClip(length=12, width=80, height=48, pixel_type=\"YV12\", fps=24, audio_rate=44100, channels=1, color=$FF0000)");
         var first = Source("café.AVS", "Import(\"picture.avsi\")\nAudioDub(last, Tone(length=0.5, channels=1, samplerate=44100))", true);
-        var second = Source("silent.avs", "avs_src_m1 = 123\nBlankClip(length=12, width=80, height=48, pixel_type=\"RGB32\", fps=24, audio_rate=0, color=$0000FF)");
+        var second = Source("silent.avs", "avssplice_script_caf = 123\nBlankClip(length=12, width=80, height=48, pixel_type=\"RGB32\", fps=24, audio_rate=0, color=$0000FF)");
         second.Id = "m2";
         var project = new Project { Settings = new() { Width = 96, Height = 64, PixelType = PixelType.RGB32 }, Media = [first, second] };
         project.Timeline.Main.Add(new Segment { MediaId = first.Id, In = 2, Out = 9, Crop = new() { Left = 1, Top = 1 } });
@@ -58,7 +58,7 @@ public sealed class ScriptMediaTests : IDisposable
         outer.Timeline.Overlays.Add(new OverlayItem { Id = "o1", Kind = OverlayKind.Media, MediaId = child.Id, Length = 15 });
         var g = ScriptGenerator.Generate(outer);
         Assert.Empty(g.Errors);
-        Assert.Single(g.Text.Split('\n'), line => line.StartsWith("avs_src_m1 = AvsSpliceImportSource("));
+        Assert.Single(g.Text.Split('\n'), line => line.StartsWith("avssplice_script_child = avssplice_import_source("));
 
         using var env = new ScriptEnvironment();
         using var clip = env.Eval(g.Text);

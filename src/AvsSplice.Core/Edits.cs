@@ -602,17 +602,93 @@ public static class Edits
 
     /// <summary>
     /// A fresh name for a new group clip ("Group 3"). Groups have no name of their own now, so
-    /// the name is the clip's label; it skips numbers already used by another group clip so a
-    /// new group never starts out with a duplicate name.
+    /// the name is the clip's label; it skips numbers whose sanitized AviSynth function name is
+    /// already taken by another group clip so a new group never starts out with a duplicate name.
     /// </summary>
-    public static string NextGroupLabel(Project p)
+    public static string NextGroupLabel(Project p, Segment? exclude = null)
     {
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var tl in p.AllTimelines())
             foreach (var seg in tl.Main)
-                if (seg.IsGroup && seg.Label is { Length: > 0 } label) used.Add(label);
+                if (seg.IsGroup && seg != exclude &&
+                    Generation.AvsSyntax.SanitizeIdentifierPart(seg.Label) is { Length: > 0 } key)
+                    used.Add(key);
         for (int n = 1; ; n++)
-            if (!used.Contains($"Group {n}")) return $"Group {n}";
+        {
+            string candidate = $"Group {n}";
+            if (!used.Contains(Generation.AvsSyntax.SanitizeIdentifierPart(candidate))) return candidate;
+        }
+    }
+
+    /// <summary>
+    /// Checks whether <paramref name="label"/> is a valid, unique name for a group clip.
+    /// Uniqueness is tested on the sanitized AviSynth function name (case-insensitive) across all
+    /// timelines so two groups can never emit the same <c>avssplice_group_*</c> function.
+    /// </summary>
+    public static bool ValidateGroupLabel(Project p, Segment groupClip, string? label, out string? error)
+    {
+        error = null;
+        string trimmed = (label ?? "").Trim();
+        if (trimmed.Length == 0)
+        {
+            error = "A group label cannot be empty.";
+            return false;
+        }
+        string key = Generation.AvsSyntax.SanitizeIdentifierPart(trimmed);
+        if (key.Length == 0)
+        {
+            error = "A group label must contain at least one letter or digit (A-Z, 0-9).";
+            return false;
+        }
+        foreach (var tl in p.AllTimelines())
+            foreach (var seg in tl.Main)
+            {
+                if (!seg.IsGroup || ReferenceEquals(seg, groupClip)) continue;
+                if (seg.GroupId == groupClip.GroupId) continue;
+                if (string.Equals(Generation.AvsSyntax.SanitizeIdentifierPart(seg.Label), key, StringComparison.OrdinalIgnoreCase))
+                {
+                    string existing = seg.Label ?? "";
+                    error = string.Equals(existing, trimmed, StringComparison.OrdinalIgnoreCase)
+                        ? $"Another group is already named \"{existing}\"."
+                        : $"\"{trimmed}\" conflicts with group \"{existing}\" (both produce script function \"{Generation.AvsSyntax.Prefix}group_{key}\").";
+                    return false;
+                }
+            }
+        return true;
+    }
+
+    /// <summary>
+    /// Ensures every group clip in <paramref name="p"/> has a non-empty label with a unique
+    /// sanitized function name. Used on project load to repair hand-edited or legacy files.
+    /// Existing valid unique labels are preserved first so a repaired earlier clip doesn't steal
+    /// a name already used by a later clip.
+    /// </summary>
+    public static void EnsureUniqueGroupLabels(Project p)
+    {
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var toRename = new List<Segment>();
+        foreach (var tl in p.AllTimelines())
+        {
+            foreach (var seg in tl.Main)
+            {
+                if (!seg.IsGroup) continue;
+                string key = Generation.AvsSyntax.SanitizeIdentifierPart(seg.Label);
+                if (key.Length > 0 && used.Add(key)) continue;
+                toRename.Add(seg);
+            }
+        }
+        foreach (var seg in toRename)
+        {
+            for (int n = 1; ; n++)
+            {
+                string candidate = $"Group {n}";
+                if (used.Add(Generation.AvsSyntax.SanitizeIdentifierPart(candidate)))
+                {
+                    seg.Label = candidate;
+                    break;
+                }
+            }
+        }
     }
 
     private static void RebaseOverlay(Project p, OverlayItem o, int start, int length)

@@ -40,7 +40,7 @@ public class ResizerTests
         Assert.Equal(resizer, restored.Settings.Resizer);
         var generated = ScriptGenerator.Generate(restored);
         Assert.Empty(generated.Errors);
-        Assert.Contains($"img = img.{resizer}(1920, 1080)", generated.Text);
+        Assert.Contains($"avssplice_video_image = avssplice_video_image.{resizer}(1920, 1080)", generated.Text);
 
         // Check every offered filter against the installed runtime, including the
         // named source-rectangle arguments used by Fill (no media dependency).

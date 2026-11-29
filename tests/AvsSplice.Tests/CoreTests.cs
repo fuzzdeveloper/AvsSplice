@@ -316,17 +316,17 @@ public class ScriptGeneratorTests
         Assert.Empty(g.Errors);
         Assert.Contains("LoadPlugin(\"C:\\ffms\\ffms2.dll\")", s);
         // Media loaded once even though used twice.
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(s, @"^m1 = FFVideoSource", System.Text.RegularExpressions.RegexOptions.Multiline));
-        Assert.Contains("m1 = FFVideoSource(\"D:\\v\\kiosk.mp4\", fpsnum=30, fpsden=1)", s);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(s, @"^avssplice_video_kiosk = FFVideoSource", System.Text.RegularExpressions.RegexOptions.Multiline));
+        Assert.Contains("avssplice_video_kiosk = FFVideoSource(\"D:\\v\\kiosk.mp4\", fpsnum=30, fpsden=1)", s);
         Assert.Contains("29.94 fps -> 30 fps", s);
         // 640x424 letterboxed into 1920x1080: scale 2.547 -> 1630x1080, pillarbox 144/146.
-        Assert.Contains("m2 = m2.BilinearResize(1630, 1080).AddBorders(144, 0, 146, 0, color=$000000)", s);
-        Assert.Contains("BlankClip(m2, audio_rate=48000, channels=2, sample_type=\"float\")", s);
-        Assert.DoesNotContain("m1_audio = FFAudioSource(\"D:\\v\\kiosk.mp4\").ConvertAudioToFloat().ResampleAudio", s);
-        Assert.Contains("s1 = m1.Trim(100, length=100)", s);
-        Assert.Contains("s3 = m1.Trim(300, length=30)", s);
-        Assert.Contains("last = Dissolve(last, s2, 10)", s);
-        Assert.Contains("last = last.FadeOut0(8, color=$000000) ++ s3.FadeIn0(8, color=$000000)", s);
+        Assert.Contains("avssplice_video_small = avssplice_video_small.BilinearResize(1630, 1080).AddBorders(144, 0, 146, 0, color=$000000)", s);
+        Assert.Contains("BlankClip(avssplice_video_small, audio_rate=48000, channels=2, sample_type=\"float\")", s);
+        Assert.DoesNotContain("avssplice_audio_kiosk = FFAudioSource(\"D:\\v\\kiosk.mp4\").ConvertAudioToFloat().ResampleAudio", s);
+        Assert.Contains("avssplice_seg_1 = avssplice_video_kiosk.Trim(100, length=100)", s);
+        Assert.Contains("avssplice_seg_3 = avssplice_video_kiosk.Trim(300, length=30)", s);
+        Assert.Contains("last = Dissolve(last, avssplice_seg_2, 10)", s);
+        Assert.Contains("last = last.FadeOut0(8, color=$000000) ++ avssplice_seg_3.FadeIn0(8, color=$000000)", s);
         Assert.Contains("FadeIn0(5, color=$000000)", s);
         Assert.Contains("FadeOut0(15, color=$000000)", s);
         Assert.EndsWith("return last\r\n", s);
@@ -347,11 +347,11 @@ public class ScriptGeneratorTests
         p.Timeline.Main.Add(new Segment { Id = "s1", MediaId = "m1", In = 0, Out = 29 });
         string s = ScriptGenerator.Generate(p).Text;
         Assert.Contains("ColorYUV(levels=\"PC->TV\")", s);
-        Assert.Contains("m1 = m1.BilinearResize(1920, 1080)  # fit", s);
+        Assert.Contains("avssplice_video_fraps = avssplice_video_fraps.BilinearResize(1920, 1080)  # fit", s);
         Assert.DoesNotContain("AddBorders", s);
         Assert.DoesNotContain("ConvertToYV12", s);
-        Assert.Contains("m1_audio = FFAudioSource(\"D:\\v\\fraps.avi\").ConvertAudioToFloat().ResampleAudio(48000)", s);
-        Assert.Contains("m1_audio = MergeChannels(m1_audio, m1_audio)", s);
+        Assert.Contains("avssplice_audio_fraps = FFAudioSource(\"D:\\v\\fraps.avi\").ConvertAudioToFloat().ResampleAudio(48000)", s);
+        Assert.Contains("avssplice_audio_fraps = MergeChannels(avssplice_audio_fraps, avssplice_audio_fraps)", s);
         Assert.DoesNotContain("# variable frame rate", s);
     }
 
@@ -366,9 +366,9 @@ public class ScriptGeneratorTests
         });
         p.Timeline.Main.Add(new Segment { Id = "s1", MediaId = "img", In = 0, Out = 89, Fit = FitMode.Stretch });
         string s = ScriptGenerator.Generate(p).Text;
-        Assert.Contains("img = ImageSource(\"D:\\v\\heart.png\", end=89, pixel_type=\"RGB32\").AssumeFPS(30, 1)", s);
-        Assert.Contains("img = img.BilinearResize(1920, 1080)", s);
-        Assert.Contains("img = img.ConvertToYV12(matrix=\"Rec709\")", s);
+        Assert.Contains("avssplice_video_heart = ImageSource(\"D:\\v\\heart.png\", end=89, pixel_type=\"RGB32\").AssumeFPS(30, 1)", s);
+        Assert.Contains("avssplice_video_heart = avssplice_video_heart.BilinearResize(1920, 1080)", s);
+        Assert.Contains("avssplice_video_heart = avssplice_video_heart.ConvertToYV12(matrix=\"Rec709\")", s);
     }
 
     [Fact]
@@ -395,7 +395,7 @@ public class ScriptGeneratorTests
         var p = TwoClipProject();
         p.Timeline.Main[0].TransitionOut!.Frames = 500;
         var g = ScriptGenerator.Generate(p);
-        Assert.Contains("last = Dissolve(last, s2, 60)", g.Text);
+        Assert.Contains("last = Dissolve(last, avssplice_seg_2, 60)", g.Text);
         Assert.Contains(g.Warnings, w => w.Text.Contains("shortened"));
     }
 
@@ -408,10 +408,10 @@ public class ScriptGeneratorTests
         Assert.Empty(g.Errors);
         var w = Assert.Single(g.Warnings);
         Assert.Equal(ScriptProblemKind.Overlay, w.Kind);
-        Assert.Equal("o1", w.Variable);
+        Assert.Equal("avssplice_ov_1", w.Variable);
         Assert.Equal("Overlay is cut off at the end of the video (70 frames).", w.Text);
-        Assert.StartsWith("o1: Overlay is cut off", w.Describe());
-        Assert.StartsWith("Warning: o1: ", w.ToString());
+        Assert.StartsWith("avssplice_ov_1: Overlay is cut off", w.Describe());
+        Assert.StartsWith("Warning: avssplice_ov_1: ", w.ToString());
     }
 
     [Fact]
@@ -422,8 +422,54 @@ public class ScriptGeneratorTests
         var g = ScriptGenerator.Generate(p);
         var w = Assert.Single(g.Warnings);
         Assert.Equal(ScriptProblemKind.Text, w.Kind);
-        Assert.Equal("t1", w.Variable);
+        Assert.Equal("avssplice_txt_1", w.Variable);
         Assert.Contains("is cut off at the end of the video (70 frames)", w.Text);
+    }
+
+    [Theory]
+    [InlineData("My Movie (2025)!.mp4", "my_movie_2025_mp4")]
+    [InlineData("Group 1", "group_1")]
+    [InlineData("  ---Intro___Scene---  ", "intro_scene")]
+    [InlineData("café", "caf")]
+    [InlineData("日本語!!!", "")]
+    public void SanitizeIdentifierPart_NormalizesAndCollapsesUnderscores(string input, string expected) =>
+        Assert.Equal(expected, AvsSyntax.SanitizeIdentifierPart(input));
+
+    [Fact]
+    public void MediaNames_UseSanitizedFileStemsWithNumericAffixOnCollision_AndShareAudio()
+    {
+        var p = new Project();
+        var a = new MediaItem
+        {
+            Id = "m1", Path = @"D:\dir1\My Clip!.mp4", Kind = MediaKind.Video,
+            Info = new MediaInfo { HasVideo = true, Width = 1920, Height = 1080, Fps = Rational.Fps30, PixelFormat = "yuv420p", HasAudio = true, AudioRate = 48000, AudioChannels = 2, DurationSeconds = 5 },
+        };
+        var b = new MediaItem
+        {
+            Id = "m2", Path = @"D:\dir2\my-clip.mkv", Kind = MediaKind.Video,
+            Info = new MediaInfo { HasVideo = true, Width = 1920, Height = 1080, Fps = Rational.Fps30, PixelFormat = "yuv420p", HasAudio = false, DurationSeconds = 5 },
+        };
+        var c = new MediaItem
+        {
+            Id = "m3", Path = @"D:\dir3\日本語.mp4", Kind = MediaKind.Video,
+            Info = new MediaInfo { HasVideo = true, Width = 1920, Height = 1080, Fps = Rational.Fps30, PixelFormat = "yuv420p", HasAudio = false, DurationSeconds = 5 },
+        };
+        p.Media.AddRange([a, b, c]);
+        // Timeline order differs from bin order: b is first, but a still owns the unsuffixed stem.
+        Edits.AddSegment(p, b, 0, 29);
+        Edits.AddSegment(p, a, 0, 29);
+        Edits.AddSegment(p, c, 0, 29);
+        Edits.AddAudio(p, a, 0, length: 30);
+
+        var g = ScriptGenerator.Generate(p);
+        Assert.Empty(g.Errors);
+        Assert.Contains("avssplice_video_my_clip = FFVideoSource(\"D:\\dir1\\My Clip!.mp4\"", g.Text);
+        Assert.Contains("avssplice_video_my_clip_2 = FFVideoSource(\"D:\\dir2\\my-clip.mkv\"", g.Text);
+        Assert.Contains("avssplice_video_m3 = FFVideoSource(\"D:\\dir3\\日本語.mp4\"", g.Text);
+        // Video a's audio is decoded once and shared between main-track AudioDub and the audio lane.
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(g.Text, @"^avssplice_audio_my_clip = FFAudioSource", System.Text.RegularExpressions.RegexOptions.Multiline));
+        Assert.Contains("AudioDub(avssplice_video_my_clip, avssplice_audio_my_clip)", g.Text);
+        Assert.Contains("AudioDub(BlankClip(last, length=30), avssplice_audio_my_clip)", g.Text);
     }
 }
 

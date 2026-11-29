@@ -108,7 +108,7 @@ public class M3cTests
         s.Volume = 0;
         var g = ScriptGenerator.Generate(p);
         Assert.Empty(g.Errors);
-        Assert.Contains("s1 = m1.Trim(30, length=60).AssumeFPS(45, 1, sync_audio=true).ChangeFPS(30, 1).ResampleAudio(48000).Trim(0, length=40).Loop(2).Amplify(0.0)", g.Text);
+        Assert.Contains("avssplice_seg_1 = avssplice_video_kiosk.Trim(30, length=60).AssumeFPS(45, 1, sync_audio=true).ChangeFPS(30, 1).ResampleAudio(48000).Trim(0, length=40).Loop(2).Amplify(0.0)", g.Text);
         Assert.Contains("speed 1.5x, plays 2 times: 80 frames", g.Text);
         Assert.Equal(80, g.FrameCount);
         Assert.Equal(p.Timeline.LayoutMain().Length, g.FrameCount);
@@ -152,15 +152,15 @@ public class M3cTests
         var g = ScriptGenerator.Generate(p);
         Assert.Empty(g.Errors);
         string s = g.Text;
-        Assert.Contains("m1_crop = m1_crop.Crop(0, 80, 0, -200)  # crop left/top/right/bottom -> 1920x800", s);
+        Assert.Contains("avssplice_video_kiosk_crop = avssplice_video_kiosk_crop.Crop(0, 80, 0, -200)  # crop left/top/right/bottom -> 1920x800", s);
         // 1920x800 fitted into 1920x1080: letterboxed.
-        Assert.Contains("m1_crop = m1_crop.AddBorders(0, 140, 0, 140, color=$000000)", s);
-        Assert.Contains("s2 = m1_crop.Trim(10", s);
-        Assert.Contains("s3 = m1_crop.Trim(20", s);
-        Assert.Contains("m1_crop2 = m1_crop2.Crop(2, 0, -4, 0)", s);
+        Assert.Contains("avssplice_video_kiosk_crop = avssplice_video_kiosk_crop.AddBorders(0, 140, 0, 140, color=$000000)", s);
+        Assert.Contains("avssplice_seg_2 = avssplice_video_kiosk_crop.Trim(10", s);
+        Assert.Contains("avssplice_seg_3 = avssplice_video_kiosk_crop.Trim(20", s);
+        Assert.Contains("avssplice_video_kiosk_crop_2 = avssplice_video_kiosk_crop_2.Crop(2, 0, -4, 0)", s);
         Assert.Contains(g.Warnings, w => w.Text.Contains("rounded"));
-        Assert.Contains("s1 = m1.Trim(0", s);
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(s, @"^m1_crop = FFVideoSource", System.Text.RegularExpressions.RegexOptions.Multiline));
+        Assert.Contains("avssplice_seg_1 = avssplice_video_kiosk.Trim(0", s);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(s, @"^avssplice_video_kiosk_crop = FFVideoSource", System.Text.RegularExpressions.RegexOptions.Multiline));
     }
 
     [Fact]
@@ -176,9 +176,9 @@ public class M3cTests
         var g = ScriptGenerator.Generate(p);
         Assert.Empty(g.Errors);
         // x 290..320 (30 wide), y 0..36 (36 high); strength 8 -> quarter size, at least 4 px.
-        Assert.Contains("p1 = o1.BilinearResize(8, 8, 290, 0, 30, 36).Blur(1.0).BilinearResize(30, 36)", g.Text);
-        Assert.Contains("o1 = Overlay(o1, p1, x=290, y=0, mask=m1)", g.Text);
-        Assert.Contains("m1 = m1.FadeIn0(4)", g.Text);
+        Assert.Contains("avssplice_ov_pic_1 = avssplice_ov_1.BilinearResize(8, 8, 290, 0, 30, 36).Blur(1.0).BilinearResize(30, 36)", g.Text);
+        Assert.Contains("avssplice_ov_1 = Overlay(avssplice_ov_1, avssplice_ov_pic_1, x=290, y=0, mask=avssplice_ov_mask_1)", g.Text);
+        Assert.Contains("avssplice_ov_mask_1 = avssplice_ov_mask_1.FadeIn0(4)", g.Text);
 
         b.X = 400;
         Assert.Contains(ScriptGenerator.Generate(p).Warnings, w => w.Text.Contains("outside the frame"));

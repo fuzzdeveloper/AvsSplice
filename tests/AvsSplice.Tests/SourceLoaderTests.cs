@@ -82,9 +82,9 @@ public class SourceLoaderTests(ITestOutputHelper output)
         var g = ScriptGenerator.Generate(p, Options);
         Assert.Empty(g.Errors);
         Assert.Contains($"LoadPlugin({AvsSyntax.Quote(Plugin)})", g.Text);
-        Assert.Contains("m1 = LWLibavVideoSource", g.Text);
-        Assert.Contains("ov_m1 = LWLibavVideoSource", g.Text);
-        Assert.Contains("ovm_m1 = LWLibavVideoSource", g.Text);
+        Assert.Contains("avssplice_video_test = LWLibavVideoSource", g.Text);
+        Assert.Contains("avssplice_overlay_test = LWLibavVideoSource", g.Text);
+        Assert.Contains("avssplice_mask_test = LWLibavVideoSource", g.Text);
         Assert.Contains("LWLibavAudioSource(\"D:\\media\\test.mkv\", av_sync=true)", g.Text);
         Assert.Contains("LWLibavAudioSource(\"D:\\media\\audio.wav\")", g.Text);
         Assert.DoesNotContain("FFVideoSource", g.Text);

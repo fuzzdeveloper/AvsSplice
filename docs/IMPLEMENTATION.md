@@ -123,9 +123,10 @@ AvsSplice.slnx
 
 - `ProjectFile`: `.avsproj` = camelCase JSON with string enums, `groups` holding each group's
   nested timeline; media paths relative when on the same drive (≤ 2 levels up); atomic save
-  (`.tmp` + move); newer `Version` rejected. `Deserialize` also migrates older files: a legacy
-  `groups[].name` is copied into the `Label` of the clip referencing that group when that label
-  is empty, then ignored.
+  (`.tmp` + move); newer `Version` rejected. `Deserialize` migrates older files (copying a legacy
+  `groups[].name` into the referencing clip's `Label` when empty) and calls
+  `Edits.EnsureUniqueGroupLabels` so hand-edited duplicate/blank group labels are repaired to
+  generated unique names (`Group N`).
 - `Media/MediaProber`: `ffprobe -print_format json`; `Parse` (public for tests), `GuessKind`;
   detects VFR, full range (`pc`/`yuvj*`), alpha, bit depth; skips attached pictures.
 - `Media/Waveform`: `WaveformData` (100 peaks/sec mono s16le downsampled envelope with a mild
@@ -153,8 +154,11 @@ AvsSplice.slnx
   returns warnings for head/tail trims; `ApplyGroup` moves the selection into a new `Group`
   (rebases overlays/text/audio, trims tails to the run, moves the last transition onto the group
   clip, output window `In=0`/`Out=length-1`) and seeds `Label = NextGroupLabel(p)` (first free
-  `Group N` from 1; a rename frees the number again). Also `GroupContentLength`,
-  `CanUngroup`/`Ungroup`.
+  `Group N` from 1 whose sanitized function name is unused; a rename frees the number again).
+  `ValidateGroupLabel` enforces non-empty, ASCII-identifier-bearing, sanitized-unique group
+  labels across all timelines (the inspector reverts and shows an error dialog on violation).
+  `EnsureUniqueGroupLabels` repairs duplicate/blank labels on project load. Also
+  `GroupContentLength`, `CanUngroup`/`Ungroup`.
 - `UndoHistory`: whole-project JSON snapshots, 200 deep, coalescing same-key edits within 1.5 s.
   Each entry records the timeline context (`""` = project, else a group-id path), an `UndoView`
   (playhead, pixels/frame, scroll) and a `Label` for the status line;
@@ -163,73 +167,90 @@ AvsSplice.slnx
 
 ### Script generation
 
-- `Generation/AvsSyntax`: `Quote` (triple quotes if the text has `"`), `QuoteAny` (`Chr(34)`
-  concatenation, any text), `Color` (`$RRGGBB`), `Float`, `Comment`.
+- `Generation/AvsSyntax`: `Prefix` (`avssplice_`), `SanitizeIdentifierPart` (lowercase ASCII
+  letters/digits with non-alphanumerics collapsed to single `_`, trimmed), `Quote` (triple quotes
+  if the text has `"`), `QuoteAny` (`Chr(34)` concatenation, any text), `Color` (`$RRGGBB`),
+  `Float`, `Comment`.
 - `Generation/ScriptGenerator`: `Generate(project)` → `GeneratedScript { Text, Errors, Warnings,
   FrameCount }`; `GenerateMediaPreview(project, media, fit)` for the source viewer;
   `GenerateGroup(project, group)` for one group only (its nested groups and media, no parent
   timeline).
 - `ScriptProblem { IsError, Kind (Video/Overlay/Text/Audio/Project), Group, Variable, Text }`:
   `Text` is a plain sentence for the timeline bar, `Group` names the containing group (shown as
-  `In group "X": …`), `Describe()` prefixes `group "X" ›` and the variable (`"o3: …"`) for the
-  Script tab.
-- Variables: media `m<id>` (+ `_fill`/`_crop` per fit/crop), overlay pictures `o<position+1>`
-  (also `p`/`m`), audio clips `a<position+1>`, text `t<…>`, overlay sources `ov_<id>`/masks
-  `ovm_<id>`, audio-track media `<id>_a`, imported scripts `avs_src_<id>` — so a message can
-  name the same variable the script uses, even for an item that is not drawn.
-- `CollectGroups` walks groups innermost first; `EmitScript` emits one `function groupN(...)`
-  ahead of the top-level body. Functions are named from the group id (`g3` → `group3`) and take
-  every media clip used anywhere in their subtree as untyped `clip` parameters — top-level
-  AviSynth variables are not visible inside functions, and globals would leak into scripts that
-  `Import()` the output. Calls look like `group3(m4, ov_m1)`; nested groups pass their parent's
-  parameters through. A group clip emits `groupN(...).Trim(In, length=…)` then the usual
-  speed/loop/volume suffixes. Empty/missing groups are errors (no preview) but their clip and
-  In/Out stay editable so the group can be repaired.
+  `In group "X": …`), `Describe()` prefixes `group "X" ›` and the variable (`"avssplice_ov_3: …"`)
+  for the Script tab.
+- Variables & functions (all prefixed with `avssplice_` to avoid collisions with custom code):
+  - Media stems are derived from the source filename without extension via
+    `SanitizeIdentifierPart` (falling back to the media id or `media`), deduplicated in media-bin
+    order (`_2`, `_3`, …).
+  - Media roles: `avssplice_video_<stem>` (+ `_<fit>` / `_crop` / `_2` per fit/crop),
+    `avssplice_audio_<stem>` (shared across main-track `AudioDub`, replacement audio, and
+    audio-lane clips), `avssplice_overlay_<stem>`, `avssplice_mask_<stem>`,
+    `avssplice_script_<stem>`.
+  - Per-item working variables: segments `avssplice_seg_<n>`, overlays `avssplice_ov_<n>` (with
+    `avssplice_ov_pic_<n>` and `avssplice_ov_mask_<n>`), audio clips `avssplice_aud_<n>`, text
+    `avssplice_txt_<n>`, main-audio ducking `avssplice_duck`, helpers `avssplice_import_source`
+    and `avssplice_downmix51`. AviSynth's implicit `last` stays `last`.
+- `CollectGroups` walks groups innermost first; `EmitScript` emits one
+  `function avssplice_group_<label>(...)` ahead of the top-level body. Functions are named from
+  the sanitized group label (`"Group 1"` → `avssplice_group_group_1`) and take every media clip
+  used anywhere in their subtree as untyped `clip` parameters — top-level AviSynth variables are
+  not visible inside functions, and globals would leak into scripts that `Import()` the output.
+  Calls look like `avssplice_group_intro(avssplice_video_clip1, avssplice_overlay_logo)`; nested
+  groups pass their parent's parameters through. A group clip emits
+  `avssplice_group_<label>(...).Trim(In, length=…)` then the usual speed/loop/volume suffixes.
+  Empty/missing groups are errors (no preview) but their clip and In/Out stay editable so the
+  group can be repaired.
 - Emitted order:
   1. header comment, `LoadPlugin` for the selected decoder (FFMS2 or L-SMASH; paths from app
-     tool discovery via `GeneratorOptions`), one scoped `Import(path, utf8=true)` per used `.avs`
-     source (keeps child locals out of the parent scope; functions, globals and plugins are
-     shared, and relative paths resolve in the child's directory).
-  2. one variable per (media, fit, crop) of the main track: `FFVideoSource(path, fpsnum,
-     fpsden)` / `LWLibavVideoSource(...)` (fps/VFR by timestamp), `ImageSource(..., pixel_type=
-     "RGB32").AssumeFPS`, or the imported clip with `ChangeFPS` (also used for script overlays);
-     `ConvertBits(8)` for >8-bit; `ColorYUV(levels="PC->TV")` for known full range; `Crop(l, t,
-     -r, -b)` rounded to the chroma subsampling; the fit (AddBorders / resize-with-crop /
-     stretch); `ConvertTo{PixelType}` (Rec709 at height ≥ 720, else Rec601, when RGB is
-     involved); audio from `FFAudioSource`/`LWLibavAudioSource` → `ConvertAudioToFloat` →
-     `ResampleAudio` → channel fix (`ConvertToMono`/`MergeChannels`/stereo downmix/`GetChannel`/
-     silent padding) → `AudioDub`; replacement audio replaces the source's, `BlankClip` silence
-     when there is none.
-  3. audio-track media `mN_a` from `FFAudioSource`/`LWLibavAudioSource` (L-SMASH adds
-     `av_sync=true`) or the imported clip's audio, normalised the same way (also used for
-     main-track script audio and replacements). Six channels into stereo use
-     `AvsSpliceDownmix51`, which checks the decoded speaker mask (`0x3F` back, `0x60F` side):
-     centre and respective surround each at −3 dB relative to their front, fixed headroom, no
-     LFE; unknown masks keep the first two channels. For `.avs` inputs the mask is queried on
-     the original clip (`KillVideo` clears it in AviSynth+ 3.7.4).
-  4. overlay media `ov_<id>`/masks `ovm_<id>` at **native** size in their own format (images
-     `ImageSource(pixel_type="RGB32")`, masks `"Y8"`; videos selected `FFVideoSource`/
-     `LWLibavVideoSource` plus `ConvertToY()` and `ColorYUV(levels="TV->PC")` for masks).
+     tool discovery via `GeneratorOptions`), one scoped `Import(path, utf8=true)` via
+     `avssplice_import_source` per used `.avs` source (keeps child locals out of the parent scope;
+     functions, globals and plugins are shared, and relative paths resolve in the child's
+     directory).
+  2. audio media `avssplice_audio_<stem>` (emitted first so main-track video and audio tracks
+     share a single decoder) from `FFAudioSource`/`LWLibavAudioSource` (L-SMASH adds
+     `av_sync=true`) or the imported clip's audio → `ConvertAudioToFloat` → `ResampleAudio` →
+     channel fix (`ConvertToMono`/`MergeChannels`/stereo downmix/`GetChannel`/silent padding).
+     Six channels into stereo use `avssplice_downmix51`, which checks the decoded speaker mask
+     (`0x3F` back, `0x60F` side): centre and respective surround each at −3 dB relative to their
+     front, fixed headroom, no LFE; unknown masks keep the first two channels. For `.avs` inputs
+     the mask is queried on the original clip (`KillVideo` clears it in AviSynth+ 3.7.4).
+  3. video media `avssplice_video_<stem>` — one variable per (media, fit, crop) of the main track:
+     `FFVideoSource(path, fpsnum, fpsden)` / `LWLibavVideoSource(...)` (fps/VFR by timestamp),
+     `ImageSource(..., pixel_type="RGB32").AssumeFPS`, or the imported clip with `ChangeFPS`
+     (also used for script overlays); `ConvertBits(8)` for >8-bit; `ColorYUV(levels="PC->TV")`
+     for known full range; `Crop(l, t, -r, -b)` rounded to the chroma subsampling; the fit
+     (AddBorders / resize-with-crop / stretch); `ConvertTo{PixelType}` (Rec709 at height ≥ 720,
+     else Rec601, when RGB is involved); `AudioDub` with the shared `avssplice_audio_<stem>`
+     (or replacement audio, or `BlankClip` silence).
+  4. overlay media `avssplice_overlay_<stem>` / masks `avssplice_mask_<stem>` at **native** size
+     in their own format (images `ImageSource(pixel_type="RGB32")`, masks `"Y8"`; videos selected
+     `FFVideoSource`/`LWLibavVideoSource` plus `ConvertToY()` and `ColorYUV(levels="TV->PC")` for
+     masks).
   5. segments: empty clips are `BlankClip` with explicit size, pixel type, rational fps, silent
-     float audio and `EmptyColor` (no source loading); regular ones `sN = mX.Trim(in, length=n)`
-     then speed `.AssumeFPS(fps×speed, sync_audio=true).ChangeFPS(fps).ResampleAudio(rate)
-     .Trim(0, length=m)`, `.Loop(n)`, `.Amplify(vol)`, joined with `Dissolve`,
-     `FadeOut0/FadeIn0(color)` or `++` (empty main track → `BlankClip` base sized to
-     text/audio/overlays). The fade `FadeOut0/FadeIn0` is emitted on the clip variable, so a
-     transition on a group clip becomes `<groupN(...)>.FadeOut0(n, …)` and fades that function's
-     whole output (overlays, text and mixed audio included), while a transition between ordinary
-     clips only fades the main track — items 7–9 composite on top of it. That is intended; see the
-     decisions log in `docs/design.md` and bug 12 in `docs/group-tests.md`.
-  6. main-audio levels: `d = last`, then spliced `d.Trim(..).Amplify(level)` pieces.
-  7. audio clips: `AudioDub(BlankClip(last, length=in+n), mN_a).Trim(in, length=n)`, amplify,
-     fades, padded to full length with `BlankClip(last)`, `MixAudio(last, a, 1, 1)`.
-  8. overlays in lane order: `pN` = the picture (trimmed, optionally stretched, `Loop`-held when
-     the media runs out), `mN` = the mask (`ShowAlpha`/`ColorKeyMask`/mask clip/white
-     `BlankClip`, faded with `FadeIn0`/`FadeOut0`), then
-     `oN = Overlay(last.Trim(s, length=n), pN, x=, y=, mask=, opacity=, mode=, use444=true)` and
-     `last = last.Trim(0, length=s) ++ oN ++ last.Trim(e+1, …)`. Blur boxes use
-     `pN = oN.BilinearResize(w×2/strength, …, x, y, w, h).Blur(1.0).BilinearResize(w, h)`.
-  9. text: `last.Subtitle(...)`; with fades `Animate(..., "Merge", t, 0.0, t, 1.0)`.
+     float audio and `EmptyColor` (no source loading); regular ones
+     `avssplice_seg_N = avssplice_video_X.Trim(in, length=n)` then speed
+     `.AssumeFPS(fps×speed, sync_audio=true).ChangeFPS(fps).ResampleAudio(rate).Trim(0, length=m)`,
+     `.Loop(n)`, `.Amplify(vol)`, joined with `Dissolve`, `FadeOut0/FadeIn0(color)` or `++`
+     (empty main track → `BlankClip` base sized to text/audio/overlays). The fade
+     `FadeOut0/FadeIn0` is emitted on the clip variable, so a transition on a group clip becomes
+     `<avssplice_group_...(...)>.FadeOut0(n, …)` and fades that function's whole output
+     (overlays, text and mixed audio included), while a transition between ordinary clips only
+     fades the main track — items 7–9 composite on top of it. That is intended; see the decisions
+     log in `docs/design.md` and bug 12 in `docs/group-tests.md`.
+  6. main-audio levels: `avssplice_duck = last`, then spliced
+     `avssplice_duck.Trim(..).Amplify(level)` pieces.
+  7. audio clips:
+     `avssplice_aud_N = AudioDub(BlankClip(last, length=in+n), avssplice_audio_X).Trim(in, length=n)`,
+     amplify, fades, padded to full length with `BlankClip(last)`,
+     `MixAudio(last, avssplice_aud_N, 1, 1)`.
+  8. overlays in lane order: `avssplice_ov_pic_N` = the picture (trimmed, optionally stretched,
+     `Loop`-held when the media runs out), `avssplice_ov_mask_N` = the mask
+     (`ShowAlpha`/`ColorKeyMask`/mask clip/white `BlankClip`, faded with `FadeIn0`/`FadeOut0`),
+     then `avssplice_ov_N = Overlay(last.Trim(s, length=n), avssplice_ov_pic_N, x=, y=, mask=, opacity=, mode=, use444=true)`
+     and `last = last.Trim(0, length=s) ++ avssplice_ov_N ++ last.Trim(e+1, …)`. Blur boxes use
+     `avssplice_ov_pic_N = avssplice_ov_N.BilinearResize(w×2/strength, …, x, y, w, h).Blur(1.0).BilinearResize(w, h)`.
+  9. text: `last.Subtitle(...)`; with fades `Animate(..., "Merge", avssplice_txt_N, 0.0, avssplice_txt_N, 1.0)`.
   10. global `FadeIn0`/`FadeOut0`; `return last`.
 
 ### Export

@@ -62,6 +62,10 @@ public sealed class ScriptGenerator
     private readonly List<(string Var, MediaItem Media, FitMode Fit, CropRect? Crop, int Frames)> _sources = [];
     private readonly List<MediaItem> _audioMedia = [];
     private readonly List<(string Var, MediaItem Media, bool AsMask, int Frames)> _overlaySources = [];
+    /// <summary>Sanitized unique base stem for each media item (assigned in media-bin order).</summary>
+    private readonly Dictionary<MediaItem, string> _mediaStems = [];
+    /// <summary>Unique AviSynth function name for each group.</summary>
+    private readonly Dictionary<string, string> _groupFuncs = new(StringComparer.Ordinal);
     /// <summary>Media variables each group function takes as parameters (its whole subtree).</summary>
     private readonly Dictionary<string, List<string>> _groupArgs = new(StringComparer.Ordinal);
     private string _indent = "";
@@ -85,7 +89,9 @@ public sealed class ScriptGenerator
 
     private GeneratedScript GenerateTimeline()
     {
+        AssignMediaStems();
         var groups = CollectGroups(_project.Timeline);
+        AssignGroupFuncs(groups);
         var data = new List<TimelineData> { BuildTimeline(_project.Timeline, null) };
         foreach (var g in groups) data.Add(BuildTimeline(g.Content, g));
         return EmitScript(groups, data, data[0]);
@@ -97,8 +103,10 @@ public sealed class ScriptGenerator
 
     private GeneratedScript GenerateSingleGroup(Group group)
     {
+        AssignMediaStems();
         var groups = CollectGroups(group.Content);
         groups.Add(group);
+        AssignGroupFuncs(groups);
         var data = groups.Select(g => BuildTimeline(g.Content, g)).ToList();
         int frames = group.Content.LayoutMain().Length;
         if (group.Content.Main.Count == 0 || frames <= 0)
@@ -108,6 +116,57 @@ public sealed class ScriptGenerator
         }
         return EmitScript(groups, data, null, group, frames);
     }
+
+    /// <summary>
+    /// Assigns a stable, unique sanitized stem to every media item in bin order so variable names
+    /// stay readable and don't shift when clips are reordered on the timeline.
+    /// </summary>
+    private void AssignMediaStems(MediaItem? extra = null)
+    {
+        _mediaStems.Clear();
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Assign(MediaItem m)
+        {
+            if (_mediaStems.ContainsKey(m)) return;
+            string stem = SanitizeIdentifierPart(Path.GetFileNameWithoutExtension(m.Path));
+            if (stem.Length == 0) stem = SanitizeIdentifierPart(m.Id);
+            if (stem.Length == 0) stem = "media";
+            string unique = stem;
+            for (int k = 2; !used.Add(unique); k++) unique = $"{stem}_{k}";
+            _mediaStems[m] = unique;
+        }
+        foreach (var m in _project.Media) Assign(m);
+        if (extra != null) Assign(extra);
+    }
+
+    private string MediaStem(MediaItem m)
+    {
+        if (_mediaStems.TryGetValue(m, out var stem)) return stem;
+        AssignMediaStems(m);
+        return _mediaStems[m];
+    }
+
+    /// <summary>
+    /// Assigns a unique <c>avssplice_group_*</c> function name for each group based on its label,
+    /// deduplicating in case a hand-edited project file still has a duplicate or blank label.
+    /// </summary>
+    private void AssignGroupFuncs(List<Group> groups)
+    {
+        _groupFuncs.Clear();
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var g in groups)
+        {
+            string stem = SanitizeIdentifierPart(_project.GroupLabel(g));
+            if (stem.Length == 0) stem = "group";
+            string name = Prefix + "group_" + stem;
+            string unique = name;
+            for (int k = 2; !used.Add(unique); k++) unique = $"{name}_{k}";
+            _groupFuncs[g.Id] = unique;
+        }
+    }
+
+    private string GroupFunc(Group g) =>
+        _groupFuncs.TryGetValue(g.Id, out var name) ? name : Prefix + "group_" + (SanitizeIdentifierPart(_project.GroupLabel(g)) is { Length: > 0 } s ? s : "group");
 
     /// <summary>Groups reachable from a timeline, innermost first (so functions are defined before use).</summary>
     private List<Group> CollectGroups(Timeline root)
@@ -126,13 +185,6 @@ public sealed class ScriptGenerator
         }
         Visit(root);
         return result;
-    }
-
-    private static string GroupFunc(Group g)
-    {
-        string s = SafeId(g.Id);
-        if (s.Length > 1 && s[1..].All(char.IsAsciiDigit)) s = s[1..];
-        return "group" + s;
     }
 
     private GeneratedScript EmitScript(List<Group> groups, List<TimelineData> data, TimelineData? top,
@@ -209,24 +261,27 @@ public sealed class ScriptGenerator
 
     private void EmitMediaLoads()
     {
-        if (_sources.Count > 0)
-        {
-            Line("# ---- media (normalized to project format) ----");
-            foreach (var src in _sources)
-            {
-                EmitMedia(src.Var, src.Media, src.Fit, src.Frames, src.Crop);
-                Line();
-            }
-        }
+        // Emit audio-track media ahead of main-track media so videos that are also used on an
+        // audio track (or whose audio is replaced by an audio-track item) can reuse the same
+        // decoded audio variable without opening the file twice.
         if (_audioMedia.Count > 0)
         {
-            Line("# ---- audio-track media ----");
+            Line("# ---- audio media ----");
             foreach (var m in _audioMedia)
             {
                 Line($"# {AudioVar(m)}: {Comment(m.FileName)}{(m.Info != null ? $" ({Comment(m.Info.ToString())})" : "")}");
                 EmitAudioLoad(AudioVar(m), m);
             }
             Line();
+        }
+        if (_sources.Count > 0)
+        {
+            Line("# ---- video media (normalized to project format) ----");
+            foreach (var src in _sources)
+            {
+                EmitMedia(src.Var, src.Media, src.Fit, src.Frames, src.Crop);
+                Line();
+            }
         }
         if (_overlaySources.Count > 0)
         {
@@ -244,16 +299,31 @@ public sealed class ScriptGenerator
         int idx = _sources.FindIndex(x => x.Media == media && x.Fit == fit && x.Crop == crop);
         if (idx < 0)
         {
-            string v = SafeId(media.Id);
+            string v = VideoVar(media);
             if (_sources.Any(x => x.Media == media && x.Fit != fit)) v += "_" + fit.ToString().ToLowerInvariant();
             if (crop != null) v += "_crop";
             string unique = v;
-            for (int k = 2; _sources.Any(x => x.Var == unique); k++) unique = v + k;
+            for (int k = 2; _sources.Any(x => x.Var == unique); k++) unique = $"{v}_{k}";
             _sources.Add((unique, media, fit, crop, frames));
+            NeedMainSourceAudio(media);
         }
         else if (_sources[idx].Frames < frames)
         {
             _sources[idx] = _sources[idx] with { Frames = frames };
+        }
+    }
+
+    private void NeedMainSourceAudio(MediaItem media)
+    {
+        if (media.Kind != MediaKind.Video) return;
+        if (media.AudioReplacementId != null && AudioReplacement(media) is { } rep)
+        {
+            if (!_audioMedia.Contains(rep)) _audioMedia.Add(rep);
+            return;
+        }
+        if (media.Info == null || media.Info.HasAudio)
+        {
+            if (!_audioMedia.Contains(media)) _audioMedia.Add(media);
         }
     }
 
@@ -391,7 +461,7 @@ public sealed class ScriptGenerator
             var seg = d.Valid[i];
             var media = seg.IsGroup ? null : seg.IsEmpty ? null : _project.FindMedia(seg.MediaId);
             int srcLen = d.Sizes[seg];
-            string sv = "s" + (i + 1);
+            string sv = $"{Prefix}seg_{i + 1}";
             d.Vars.Add(sv);
 
             string label = seg.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
@@ -441,7 +511,7 @@ public sealed class ScriptGenerator
         Line();
 
         length = d.Lengths[d.Valid[0]];
-        Line("last = s1");
+        Line($"last = {d.Vars[0]}");
         for (int i = 1; i < d.Valid.Count; i++)
         {
             var prev = d.Valid[i - 1];
@@ -518,9 +588,9 @@ public sealed class ScriptGenerator
     private void EmitOverlayItems(int length, List<(OverlayItem Item, MediaItem? Media, MediaItem? MaskMedia)> overlays)
     {
         // Variables are numbered by position in the overlay list (not by drawing order), so every
-        // message about an overlay can name the same "o<n>" the script uses – even one that
+        // message about an overlay can name the same variable the script uses – even one that
         // isn't drawn at all because it starts past the end of the video.
-        string Var(int index) => "o" + (index + 1);
+        string Var(int index) => $"{Prefix}ov_{index + 1}";
         var shown = overlays.Select((Entry, Index) => (Entry, Index))
             .Where(x => x.Entry.Item.Start < length)
             .OrderBy(x => x.Entry.Item.Lane).ThenBy(x => x.Entry.Item.Start).ThenBy(x => x.Entry.Item.Id).ToList();
@@ -535,9 +605,10 @@ public sealed class ScriptGenerator
         {
             var (o, media, maskMedia) = entry;
             int k = index + 1;
+            string ov = Var(index);
             int s = o.Start, e = Math.Min(o.End, length - 1), n = e - s + 1;
             if (n < o.Length)
-                Warn(ScriptProblemKind.Overlay, Var(index), $"Overlay is cut off at the end of the video ({o.Length - n} frames).");
+                Warn(ScriptProblemKind.Overlay, ov, $"Overlay is cut off at the end of the video ({o.Length - n} frames).");
 
             if (o.Kind == OverlayKind.Blur)
             {
@@ -545,9 +616,9 @@ public sealed class ScriptGenerator
                 continue;
             }
 
-            string pic = "p" + k;
-            var (pw, ph) = EmitOverlayPicture(pic, o, media, n, Var(index));
-            string? mask = EmitOverlayMask("m" + k, o, pic, maskMedia, n, pw, ph);
+            string pic = $"{Prefix}ov_pic_{k}";
+            var (pw, ph) = EmitOverlayPicture(pic, o, media, n, ov);
+            string? mask = EmitOverlayMask($"{Prefix}ov_mask_{k}", o, pic, maskMedia, n, pw, ph);
 
             var args = new List<string> { pic };
             if (o.X != 0) args.Add($"x={o.X}");
@@ -562,11 +633,11 @@ public sealed class ScriptGenerator
             string label = o.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
             string mode = o.Mode.ToString().ToLowerInvariant();
             Line($"# overlay {k}{label}: {what} at frames {s}..{e} ({mode}{(mask != null ? ", masked" : "")})");
-            Line($"o{k} = last.Trim({s}, length={n})");
-            Line($"o{k} = Overlay(o{k}, {string.Join(", ", args)})");
+            Line($"{ov} = last.Trim({s}, length={n})");
+            Line($"{ov} = Overlay({ov}, {string.Join(", ", args)})");
             string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
             string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
-            Line($"last = {before}o{k}{after}");
+            Line($"last = {before}{ov}{after}");
         }
     }
 
@@ -585,29 +656,30 @@ public sealed class ScriptGenerator
         if ((x1 - x0) % 2 != 0) { if (x1 < W) x1++; else x0 = Math.Max(0, x0 - 1); }
         if ((y1 - y0) % 2 != 0) { if (y1 < H) y1++; else y0 = Math.Max(0, y0 - 1); }
         int w = x1 - x0, h = y1 - y0;
+        string ov = $"{Prefix}ov_{k}";
         if (w < 2 || h < 2)
         {
-            Warn(ScriptProblemKind.Overlay, "o" + k, "Blur is outside the frame and has no effect.");
+            Warn(ScriptProblemKind.Overlay, ov, "Blur is outside the frame and has no effect.");
             return;
         }
         int strength = Math.Clamp(o.BlurStrength, 2, 100);
         int sw = Math.Clamp((int)Math.Round(w * 2.0 / strength / 2) * 2, 4, Math.Max(4, w));
         int sh = Math.Clamp((int)Math.Round(h * 2.0 / strength / 2) * 2, 4, Math.Max(4, h));
 
-        string pic = "p" + k;
+        string pic = $"{Prefix}ov_pic_{k}";
         string label = o.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
         Line($"# overlay {k}{label}: blur {w}x{h} at ({x0}, {y0}), frames {s}..{e} (strength {strength})");
-        Line($"o{k} = last.Trim({s}, length={n})");
-        Line($"{pic} = o{k}.BilinearResize({sw}, {sh}, {x0}, {y0}, {w}, {h}).Blur(1.0).BilinearResize({w}, {h})");
-        string? mask = EmitOverlayMask("m" + k, o, pic, null, n, w, h, ignoreMaskSetting: true);
+        Line($"{ov} = last.Trim({s}, length={n})");
+        Line($"{pic} = {ov}.BilinearResize({sw}, {sh}, {x0}, {y0}, {w}, {h}).Blur(1.0).BilinearResize({w}, {h})");
+        string? mask = EmitOverlayMask($"{Prefix}ov_mask_{k}", o, pic, null, n, w, h, ignoreMaskSetting: true);
 
         var args = new List<string> { pic, $"x={x0}", $"y={y0}" };
         if (mask != null) args.Add($"mask={mask}");
         if (o.Opacity < 1) args.Add($"opacity={Float(Math.Clamp(o.Opacity, 0, 1))}");
-        Line($"o{k} = Overlay(o{k}, {string.Join(", ", args)})");
+        Line($"{ov} = Overlay({ov}, {string.Join(", ", args)})");
         string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
         string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
-        Line($"last = {before}o{k}{after}");
+        Line($"last = {before}{ov}{after}");
     }
 
     /// <summary>Emits the overlay picture clip and returns its size in pixels.</summary>
@@ -621,7 +693,7 @@ public sealed class ScriptGenerator
         }
 
         var m = media!;
-        string src = "ov_" + SafeId(m.Id);
+        string src = OverlayVar(m, false);
         int inFrame = OverlayIn(o, m);
         int avail = n;
         if (m.Kind != MediaKind.Image && m.FramesAt(_s.Fps) is int total)
@@ -687,7 +759,7 @@ public sealed class ScriptGenerator
             case OverlayMask.MaskClip:
             {
                 var mm = maskMedia!;
-                string src = "ovm_" + SafeId(mm.Id);
+                string src = OverlayVar(mm, true);
                 int inFrame = OverlayIn(o, mm);
                 int avail = n;
                 if (mm.Kind != MediaKind.Image && mm.FramesAt(_s.Fps) is int total)
@@ -788,12 +860,13 @@ public sealed class ScriptGenerator
 
         Line();
         Line("# ---- main-track audio levels under audio clips ----");
-        Line("d = last");
+        string duck = Prefix + "duck";
+        Line($"{duck} = last");
         for (int i = 0; i < pieces.Count; i++)
         {
             var (s, n, level) = pieces[i];
             string amp = Math.Abs(level - 1) < 1e-9 ? "" : $".Amplify({Float(level)})";
-            Line(i == 0 ? $"last = d.Trim({s}, length={n}){amp}" : $"last = last ++ d.Trim({s}, length={n}){amp}");
+            Line(i == 0 ? $"last = {duck}.Trim({s}, length={n}){amp}" : $"last = last ++ {duck}.Trim({s}, length={n}){amp}");
         }
     }
 
@@ -806,7 +879,7 @@ public sealed class ScriptGenerator
         foreach (var (a, media) in clips)
         {
             k++;
-            string v = "a" + k;
+            string v = $"{Prefix}aud_{k}";
             if (a.Start >= length)
             {
                 Warn(ScriptProblemKind.Audio, v, $"Audio clip {media.FileName} starts after the end of the video and is not heard.");
@@ -843,7 +916,7 @@ public sealed class ScriptGenerator
         foreach (var t in texts)
         {
             k++;
-            string textVar = "t" + k;
+            string textVar = $"{Prefix}txt_{k}";
             if (t.Start >= length)
             {
                 Warn(ScriptProblemKind.Text, textVar, $"Text \"{Shorten(t.Text)}\" starts after the end of the video and is not shown.");
@@ -861,7 +934,7 @@ public sealed class ScriptGenerator
                 continue;
             }
             // Fades: blend between the clip without and with the text (Merge weight animated).
-            string tv = "t" + k;
+            string tv = textVar;
             Line($"{tv} = last.{call}");
             if (fi > 0) Line($"{tv} = Animate(last, {s - 1}, {s + fi - 1}, \"Merge\", {tv}, 0.0, {tv}, 1.0)  # fade in");
             Line(fo > 0
@@ -893,27 +966,39 @@ public sealed class ScriptGenerator
 
     private static string Shorten(string s) => s.Length <= 30 ? Comment(s) : Comment(s[..27]) + "...";
 
-    private static string AudioVar(MediaItem m) => SafeId(m.Id) + "_a";
-    private static string OverlayVar(MediaItem m, bool asMask) => (asMask ? "ovm_" : "ov_") + SafeId(m.Id);
+    private string VideoVar(MediaItem m) => Prefix + "video_" + MediaStem(m);
+    private string AudioVar(MediaItem m) => Prefix + "audio_" + MediaStem(m);
+    private string OverlayVar(MediaItem m, bool asMask) => Prefix + (asMask ? "mask_" : "overlay_") + MediaStem(m);
 
     private GeneratedScript GenerateSingleMedia(MediaItem media, FitMode? fit)
     {
+        AssignMediaStems(media);
         Header();
         if (media.Kind == MediaKind.Audio)
         {
             EmitSourcePreamble([media]);
-            EmitAudioLoad("a", media);
+            string a = AudioVar(media);
+            string n = Prefix + "frames";
+            string v = Prefix + "blank";
+            EmitAudioLoad(a, media);
             // Use decoded sample count, not the container estimate. Round up to play the last partial frame.
-            Line($"n = Max(1, Ceil(AudioLengthF(a) / AudioRate(a) * {_s.Fps.Num} / {_s.Fps.Den}))");
-            Line($"v = BlankClip(length=n, width=64, height=64, pixel_type=\"RGB32\", fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, audio_rate=0, color=$000000)");
-            Line("return AudioDub(v, a)");
+            Line($"{n} = Max(1, Ceil(AudioLengthF({a}) / AudioRate({a}) * {_s.Fps.Num} / {_s.Fps.Den}))");
+            Line($"{v} = BlankClip(length={n}, width=64, height=64, pixel_type=\"RGB32\", fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, audio_rate=0, color=$000000)");
+            Line($"return AudioDub({v}, {a})");
             return Result(media.Info is { } info ? Math.Max(1, (int)Math.Ceiling(info.DurationSeconds * _s.Fps.Value)) : 0);
         }
+        NeedMainSourceAudio(media);
         EmitSourcePreamble(AudioReplacement(media) is { } rep ? [media, rep] : [media]);
+        if (_audioMedia.Count > 0)
+        {
+            foreach (var m in _audioMedia) EmitAudioLoad(AudioVar(m), m);
+            Line();
+        }
         int frames = media.Kind == MediaKind.Image ? _s.DefaultImageFrames : 0;
-        EmitMedia("m", media, fit ?? _s.Fit, frames);
+        string mv = VideoVar(media);
+        EmitMedia(mv, media, fit ?? _s.Fit, frames);
         Line();
-        Line("return m");
+        Line($"return {mv}");
         return Result(media.FramesAt(_s.Fps) ?? frames);
     }
 
@@ -930,7 +1015,7 @@ public sealed class ScriptGenerator
     private MediaItem? AudioReplacement(MediaItem media) =>
         media.AudioReplacementId is { } id && _project.FindMedia(id) is { CanProvideAudio: true } rep ? rep : null;
 
-    private static string ScriptVar(MediaItem media) => "avs_src_" + SafeId(media.Id);
+    private string ScriptVar(MediaItem media) => Prefix + "script_" + MediaStem(media);
 
     private string ScriptVideo(MediaItem media) =>
         $"{ScriptVar(media)}.ChangeFPS({_s.Fps.Num}, {_s.Fps.Den}).ConvertBits(8)";
@@ -960,11 +1045,11 @@ public sealed class ScriptGenerator
         var scripts = all.Where(m => m.IsScript).ToList();
         if (scripts.Count == 0) return;
         Line("# ---- AviSynth sources (one import per file; local variables stay in the helper scope) ----");
-        Line("function AvsSpliceImportSource(string avs_path) {");
+        Line($"function {Prefix}import_source(string avs_path) {{");
         Line("    return Import(avs_path, utf8=true)");
         Line("}");
         foreach (var m in scripts)
-            Line($"{ScriptVar(m)} = AvsSpliceImportSource({Quote(m.Path)})");
+            Line($"{ScriptVar(m)} = {Prefix}import_source({Quote(m.Path)})");
         Line();
     }
 
@@ -1122,9 +1207,8 @@ public sealed class ScriptGenerator
         {
             if (AudioReplacement(media) is { } rep)
             {
-                string a = v + "_audio";
+                string a = AudioVar(rep);
                 Line($"# audio replaced by {Comment(rep.FileName)}");
-                EmitAudioLoad(a, rep);
                 Line($"{v} = AudioDub({v}, {a})");
                 if (rep.Info != null && info != null && info.DurationSeconds > 0 &&
                     Math.Abs(rep.Info.DurationSeconds - info.DurationSeconds) > 1.0)
@@ -1136,8 +1220,7 @@ public sealed class ScriptGenerator
 
         if (media.Kind == MediaKind.Video && (info == null || info.HasAudio))
         {
-            string a = v + "_audio";
-            EmitAudioLoad(a, media);
+            string a = AudioVar(media);
             Line($"{v} = AudioDub({v}, {a})");
         }
         else
@@ -1173,7 +1256,7 @@ public sealed class ScriptGenerator
         else if (channels == 6 && want == 2)
         {
             EmitDownmix51();
-            Line($"{a} = AvsSpliceDownmix51({a}, {layoutSource}.GetChannelMask())");
+            Line($"{a} = {Prefix}downmix51({a}, {layoutSource}.GetChannelMask())");
         }
         else if (channels > want)
         {
@@ -1192,7 +1275,7 @@ public sealed class ScriptGenerator
     {
         if (_emittedDownmix51) return;
         _emittedDownmix51 = true;
-        Line("function AvsSpliceDownmix51(clip a, int mask) {");
+        Line($"function {Prefix}downmix51(clip a, int mask) {{");
         Line("    # Match the decoded 5.1 (back or side) speaker layout, not just the channel count.");
         Line("    if (a.AudioChannels() != 6 || (mask != $3F && mask != $60F)) {");
         Line("        return a.GetChannel(1, 2)  # unknown/other layout: no speaker positions assumed");
@@ -1224,14 +1307,6 @@ public sealed class ScriptGenerator
         if (pf.StartsWith("yuv422") || pf.StartsWith("yuvj422")) return "YV16";
         if (pf.StartsWith("yuv444") || pf.StartsWith("yuvj444")) return "YV24";
         return null;
-    }
-
-    private static string SafeId(string id)
-    {
-        var sb = new StringBuilder();
-        foreach (char c in id) sb.Append(char.IsAsciiLetterOrDigit(c) ? c : '_');
-        if (sb.Length == 0 || char.IsDigit(sb[0])) sb.Insert(0, 'm');
-        return sb.ToString();
     }
 
     private void Line(string s = "") => _sb.Append(_indent).Append(s).Append("\r\n");

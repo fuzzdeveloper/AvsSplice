@@ -432,9 +432,9 @@ public class GroupGeneratorTests
         var g = ScriptGenerator.Generate(p);
 
         Assert.Empty(g.Errors);
-        Assert.Contains("function group1() {", g.Text);
-        Assert.Contains("s1 = group1().Trim(0, length=190)", g.Text);
-        Assert.Contains("last = last ++ s2", g.Text);
+        Assert.Contains("function avssplice_group_group_1() {", g.Text);
+        Assert.Contains("avssplice_seg_1 = avssplice_group_group_1().Trim(0, length=190)", g.Text);
+        Assert.Contains("last = last ++ avssplice_seg_2", g.Text);
         Assert.Equal(290, g.FrameCount);
         Assert.Equal(p.Timeline.LayoutMain().Length, g.FrameCount);
         // The dissolve inside the group stays inside; it shortens the group's own output.
@@ -450,9 +450,9 @@ public class GroupGeneratorTests
         var g = ScriptGenerator.GenerateGroup(p, p.FindGroup(clip.GroupId)!);
 
         Assert.Empty(g.Errors);
-        Assert.Contains("function group1() {", g.Text);
-        Assert.EndsWith("return group1()\r\n", g.Text);
-        Assert.DoesNotContain("s3 = group1()", g.Text);
+        Assert.Contains("function avssplice_group_group_1() {", g.Text);
+        Assert.EndsWith("return avssplice_group_group_1()\r\n", g.Text);
+        Assert.DoesNotContain("avssplice_seg_3 = avssplice_group_group_1()", g.Text);
         Assert.Equal(190, g.FrameCount);
         Assert.Equal(p.FindGroup(clip.GroupId)!.Content.LayoutMain().Length, g.FrameCount);
     }
@@ -467,11 +467,11 @@ public class GroupGeneratorTests
         var g = ScriptGenerator.Generate(p);
 
         Assert.Empty(g.Errors);
-        int innerAt = g.Text.IndexOf("function group2()", StringComparison.Ordinal);
-        int outerAt = g.Text.IndexOf("function group1()", StringComparison.Ordinal);
+        int innerAt = g.Text.IndexOf("function avssplice_group_group_2()", StringComparison.Ordinal);
+        int outerAt = g.Text.IndexOf("function avssplice_group_group_1()", StringComparison.Ordinal);
         Assert.True(innerAt >= 0 && outerAt > innerAt, "inner group must be defined before the outer one calls it");
-        Assert.Contains("group2().Trim(0, length=190)", g.Text);
-        Assert.Contains("s1 = group1().Trim(0, length=190)", g.Text);
+        Assert.Contains("avssplice_group_group_2().Trim(0, length=190)", g.Text);
+        Assert.Contains("avssplice_seg_1 = avssplice_group_group_1().Trim(0, length=190)", g.Text);
         Assert.Equal(290, g.FrameCount);
         _ = inner;
     }
@@ -488,8 +488,8 @@ public class GroupGeneratorTests
         var g = ScriptGenerator.Generate(p);
         var w = Assert.Single(g.Warnings);
         Assert.Equal("Group 1", w.Group);
-        Assert.Equal("t1", w.Variable);
-        Assert.StartsWith("group \"Group 1\" › t1: ", w.Describe());
+        Assert.Equal("avssplice_txt_1", w.Variable);
+        Assert.StartsWith("group \"Group 1\" › avssplice_txt_1: ", w.Describe());
         Assert.Contains("cut off at the end of the video", w.Text);
     }
 
@@ -504,7 +504,7 @@ public class GroupGeneratorTests
 
         var g = ScriptGenerator.Generate(p);
         Assert.Empty(g.Errors);
-        Assert.Contains("s1 = group1().Trim(10, length=90)", g.Text);
+        Assert.Contains("avssplice_seg_1 = avssplice_group_group_1().Trim(10, length=90)", g.Text);
         Assert.Equal(90 + 100, g.FrameCount);
         Assert.Equal(190, p.FindGroup(clip.GroupId)!.Content.LayoutMain().Length);
     }
@@ -528,14 +528,14 @@ public class GroupGeneratorTests
         Assert.Empty(g.Errors);
         // AviSynth top-level variables are not visible inside functions, so the group takes
         // every clip it needs (video and audio) as a parameter.
-        Assert.Contains("function group1(clip m1, clip m2, clip m3_a) {", g.Text);
-        Assert.Contains("s1 = group1(m1, m2, m3_a).Trim(0, length=300)", g.Text);
-        Assert.Contains("m3_a = ", g.Text);
+        Assert.Contains("function avssplice_group_group_1(clip avssplice_video_clip1, clip avssplice_video_clip2, clip avssplice_audio_music) {", g.Text);
+        Assert.Contains("avssplice_seg_1 = avssplice_group_group_1(avssplice_video_clip1, avssplice_video_clip2, avssplice_audio_music).Trim(0, length=300)", g.Text);
+        Assert.Contains("avssplice_audio_music = ", g.Text);
         Assert.Equal(300, g.FrameCount);
 
         var preview = ScriptGenerator.GenerateGroup(p, p.FindGroup(clip.GroupId)!);
         Assert.Empty(preview.Errors);
-        Assert.EndsWith("return group1(m1, m2, m3_a)\r\n", preview.Text);
+        Assert.EndsWith("return avssplice_group_group_1(avssplice_video_clip1, avssplice_video_clip2, avssplice_audio_music)\r\n", preview.Text);
     }
 
     [Fact]
@@ -548,10 +548,10 @@ public class GroupGeneratorTests
 
         var g = ScriptGenerator.Generate(p);
         Assert.Empty(g.Errors);
-        Assert.Contains("function group2(clip m1) {", g.Text);
-        Assert.Contains("function group1(clip m1, clip m2) {", g.Text);
-        Assert.Contains("group2(m1).Trim(0, length=150)", g.Text);
-        Assert.Contains("s1 = group1(m1, m2).Trim(0, length=300)", g.Text);
+        Assert.Contains("function avssplice_group_group_2(clip avssplice_video_clip1) {", g.Text);
+        Assert.Contains("function avssplice_group_group_1(clip avssplice_video_clip1, clip avssplice_video_clip2) {", g.Text);
+        Assert.Contains("avssplice_group_group_2(avssplice_video_clip1).Trim(0, length=150)", g.Text);
+        Assert.Contains("avssplice_seg_1 = avssplice_group_group_1(avssplice_video_clip1, avssplice_video_clip2).Trim(0, length=300)", g.Text);
         Assert.Equal(300, g.FrameCount);
     }
 
@@ -562,5 +562,54 @@ public class GroupGeneratorTests
         p.Timeline.Main.Insert(1, new Segment { Id = "x", GroupId = "nope", Out = 9 });
         var g = ScriptGenerator.Generate(p);
         Assert.Contains(g.Errors, e => e.Text.Contains("missing group"));
+    }
+
+    [Fact]
+    public void GroupLabel_DrivesFunctionName_AndEnforcesUniqueness()
+    {
+        var p = TwoClips();
+        var a = Group(p, p.Timeline, 0);
+        var b = Group(p, p.Timeline, 1);
+
+        Assert.True(Edits.ValidateGroupLabel(p, a, "Title Screen!", out _));
+        a.Label = "Title Screen!";
+
+        // Same sanitized identifier (case/punctuation differences) is rejected.
+        Assert.False(Edits.ValidateGroupLabel(p, b, "title_screen", out var err));
+        Assert.Contains("avssplice_group_title_screen", err);
+        Assert.False(Edits.ValidateGroupLabel(p, b, "   ", out _));
+        Assert.False(Edits.ValidateGroupLabel(p, b, "!!!", out _));
+        // Keeping own label (even with different casing/punctuation) is allowed.
+        Assert.True(Edits.ValidateGroupLabel(p, a, "Title-Screen", out _));
+
+        // NextGroupLabel skips labels whose sanitized form collides (e.g. "Group-1" vs "Group 1").
+        b.Label = "Group-1";
+        Assert.Equal("Group 2", Edits.NextGroupLabel(p));
+
+        var g = ScriptGenerator.Generate(p);
+        Assert.Empty(g.Errors);
+        Assert.Contains("function avssplice_group_title_screen() {", g.Text);
+        Assert.Contains("function avssplice_group_group_1() {", g.Text);
+    }
+
+    [Fact]
+    public void ProjectLoad_ForciblyRenamesDuplicateOrBlankGroupLabels()
+    {
+        var p = TwoClips();
+        var a = Group(p, p.Timeline, 0);
+        var b = Group(p, p.Timeline, 1);
+        a.Label = "Intro";
+        b.Label = "intro"; // hand-edited duplicate
+        string json = ProjectFile.Serialize(p);
+
+        var loaded = ProjectFile.Deserialize(json);
+        Assert.Equal("Intro", loaded.Timeline.Main[0].Label);
+        Assert.Equal("Group 1", loaded.Timeline.Main[1].Label);
+
+        // Blank label is also repaired on load.
+        loaded.Timeline.Main[0].Label = null;
+        var loaded2 = ProjectFile.Deserialize(ProjectFile.Serialize(loaded));
+        Assert.Equal("Group 2", loaded2.Timeline.Main[0].Label);
+        Assert.Equal("Group 1", loaded2.Timeline.Main[1].Label);
     }
 }

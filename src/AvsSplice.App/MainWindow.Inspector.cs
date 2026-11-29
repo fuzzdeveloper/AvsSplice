@@ -11,6 +11,7 @@ namespace AvsSplice.App;
 public partial class MainWindow
 {
     private bool _refreshingInspector;
+    private bool _showingInspectorError;
     private TextBox? _committingInspectorBox;
     private readonly Dictionary<TextBox, int> _displayedTiming = [];
 
@@ -357,7 +358,7 @@ public partial class MainWindow
 
     private void CommitInspector(TextBox box)
     {
-        if (_refreshingInspector || box.IsReadOnly || !box.IsVisible) return;
+        if (_refreshingInspector || _showingInspectorError || box.IsReadOnly || !box.IsVisible) return;
         string text = box.Text.Trim();
         var seg = SelectedSegment;
         var ovl = SelectedOverlay;
@@ -425,6 +426,18 @@ public partial class MainWindow
                     () => seg.Out = Math.Clamp(v, seg.In, MaxOut(seg)));
                 break;
             case nameof(SegLabel) when seg != null && text != (seg.Label ?? ""):
+                if (seg.IsGroup && !Edits.ValidateGroupLabel(_project, seg, text, out string? labelError))
+                {
+                    _showingInspectorError = true;
+                    try
+                    {
+                        RefreshInspectorAfterCommit(box);
+                        MessageBox.Show(this, labelError + "\n\nThe group label has been reverted.",
+                            "Invalid group label", MessageBoxButton.OK, MessageBoxImage.Error);
+                    }
+                    finally { _showingInspectorError = false; }
+                    break;
+                }
                 Apply("Change label", () => seg.Label = text.Length == 0 ? null : text);
                 break;
             case nameof(SegVolume) when seg != null && Number(out double v) && v != seg.Volume:
