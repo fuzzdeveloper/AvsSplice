@@ -87,9 +87,21 @@ giving Out 651, Ctrl+S inside a group leaving the label and Script tab on the gr
 highlight dropping when another clip is picked, a label rename reaching the item, crumb, badge,
 status and fades panel, an emptied group still opening, and the new media-delete wording.
 Still unverified in the app: the rewritten F1 help text (bug 11) and the overlay names in
-group refusals (bug 9, covered by a unit test). `docs/IMPLEMENTATION.md` documents the
-implementation (model, generator, UI context, reminders in the gotchas list); the grouping
-decisions are in the log below. Fix any bugs the manual pass finds.
+group refusals (bug 9, covered by a unit test).
+The user then ran an **equivalence pass**: the same material built ungrouped, partially
+grouped, fully grouped, with several groups and with nested groups — including a title-screen
+group dissolving into the next video, group content trimmed, and an audio clip with its main
+track partially muted (`MainVolume`) inside a group and on the main timeline — saved as separate
+projects and compared. Video was compared by loading each pair into one AviSynth script as a
+subtraction overlay — a black frame everywhere means identical — in both directions, once with
+the projects' generated `.avs` files and again with the exported `.mp4`s; audio by subtracting
+the AAC tracks extracted from those exports in an audio editor (silence = identical).
+Everything matched in length and content. That is the first real coverage of a grouped
+preview/export matching a flat one, of a dissolve into a group, and of `MainVolume` ducking
+inside a group (`docs/group-tests.md` → *Equivalence pass*, 4 more cases ticked).
+`docs/IMPLEMENTATION.md` documents the implementation (model, generator, UI context, gotchas)
+and `docs/app-ui.md` the main-window details; the grouping decisions are in the log below.
+Fix any bugs the manual pass finds.
 Before that: overlays, text and audio clips can no longer be dragged past the end of the
 video (moves and right-edge trims clamp to the main track's last frame; the inspector is
 not clamped, and the video lane itself never is, so trimming/deleting video that leaves

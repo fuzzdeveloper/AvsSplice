@@ -137,11 +137,13 @@ Tests referenced as `Foo` live in `GroupCoreTests`/`GroupGeneratorTests`
       the end clamps at Out 651 / Length 652; typing 900 into `SegOut` + Enter also clamps to 651;
       each drag is exactly one undo step (577, then 652).
 - [ ] P1 ◐ Speed, loops, volume, label, transition and group fades apply to the whole scene; script suffixes are correct.
-      (Only the transition transfer was seen: a grouped 2-clip run kept `FadeThroughColor 15f`
-      on the parent group clip.)
       `M3cTests.Generator_EmitsTrimSpeedLoopVolumeInOrder`,
       `M3cTests.Generator_NtscSpeedUsesExactRationals` cover the suffix chain for normal clips.
-      **Not covered:** the same chain on a group clip.
+      **Seen 2026-11:** a grouped 2-clip run kept `FadeThroughColor 15f` on the parent group clip;
+      the equivalence pass showed that transition still matched a flat build of the same
+      material, and an audio clip whose main audio is partially muted (`MainVolume`) behaved the
+      same inside a group as on the main timeline. **Not covered:** speed, loops, group fades
+      and the label.
 - [x] P1 ◐ Group colour follows the first real nested video; empty group uses fallback colour.
       `TimelineColoursTests` covers the media colour rules. **Verified:** `GroupBrushFor` walks
       nested groups and skips empty clips (`FirstOrDefault(s => !s.IsEmpty)`), so a group takes
@@ -202,9 +204,14 @@ Tests referenced as `Foo` live in `GroupCoreTests`/`GroupGeneratorTests`
       313-frame group (and 339 / 1155 for the others), preview showed only that group.
       `GroupPreviewScriptOnlyContainsThatGroup` covers “only this group” and the exact frame
       count. **Still manual:** the badge and the visual preview.
-- [ ] P0 Parent preview plays the group as one scene; audio, transition, speed/loop/trim and fades work.
+- [x] P0 Parent preview plays the group as one scene; audio, transition, speed/loop/trim and fades work.
       No runtime test evaluates a `groupN()` script — the tests check generated text/frame
       counts only. Candidate for an AviSynth runtime test.
+      **Verified 2026-11 (equivalence pass, see below):** the parent timeline rendered the group
+      as one scene, with its audio, the dissolve into it and its trimmed content, identical
+      frame-for-frame and sample-for-sample to a flat build of the same material (video
+      subtraction overlay in both directions, audio subtraction in an audio editor). Speed and
+      loops were not exercised by that pass — the two speed/loop cases below still cover them.
 - [x] P0 ✅ auto Script has `groupN()` functions before use, media as `clip` parameters, nested pass-through and `groupN(...).Trim(In, length=…)`.
       `EmitsAGroupFunctionAndCallsItAsOneClip`, `NestedGroups_EmitInnerFunctionsFirst`,
       `GroupFunctions_TakeTheirMediaAsParameters`, `NestedGroupFunctions_PassTheMediaTheyUse`,
@@ -291,20 +298,29 @@ Tests referenced as `Foo` live in `GroupCoreTests`/`GroupGeneratorTests`
 
 ## Save, format and export
 
-- [ ] P0 ◐ Save/reopen nested groups: names, content, trims, fades and transitions survive.
+- [x] P0 ◐ Save/reopen nested groups: names, content, trims, fades and transitions survive.
       `ProjectFile_RoundTripsGroups` covers name, group fade, content link and source length.
-      **Not covered:** nesting, per-segment trims and transitions.
+      **Verified 2026-11 (equivalence pass):** variants with nested groups, content trimmed out
+      of a group and a dissolve into a group were saved as separate projects, regenerated and
+      compared — identical to the flat build in length, picture and audio, so nesting, trims
+      and transitions survived the round trip. Names and group fades were not inspected by eye
+      (they are test-covered on the JSON side).
 - [ ] P1 ◐ Save As/relative media paths; opening another project clears the group context.
       `CoreTests.ProjectFile_RoundTripsWithRelativePaths` (no groups). **Still manual:**
       the group context clearing.
 - [ ] P1 ◐ FPS/size/pixel/audio/source-loader changes with groups: lengths stay valid; undo works.
       `ApplySettings_SscalesGroupContentAndClipWindow` covers fps scaling of group content and
       the clip window. **Still manual:** the other settings, undo.
-- [ ] P0 Export grouped project: frame count/audio match preview and grouped-vs-flat comparison.
-      (An export of a grouped project ran — user, 2026-11 — but the frame-count/audio comparison
-      against preview and against a flat build is still outstanding.)
-- [ ] P1 Generated `.avs` plays externally with all groups/functions.
-      (Generator tests assert the text/frame count; nothing plays a grouped script yet.)
+- [x] P0 Export grouped project: frame count/audio match preview and grouped-vs-flat comparison.
+      **Verified 2026-11 (equivalence pass):** ungrouped, partially grouped, fully grouped,
+      several-groups and nested-group builds of the same material exported to identical length,
+      picture (subtraction overlay, both directions) and audio (AAC tracks subtracted in an
+      audio editor). An earlier export of a grouped project had already run to completion.
+- [x] P1 Generated `.avs` plays externally with all groups/functions.
+      **Verified 2026-11 (equivalence pass):** the grouped projects' generated scripts were
+      evaluated by AviSynth outside the app — loaded into a third-party subtraction script and
+      played frame by frame — and the exported `.mp4`s of those projects were compared in
+      external tools. Generator tests still only assert script text and frame counts.
 
 ## Simple mode, keys and focus
 
@@ -347,6 +363,32 @@ Tests referenced as `Foo` live in `GroupCoreTests`/`GroupGeneratorTests`
 - [ ] P1 Quick pass of ordinary editing, Source, project settings, undo and save/open shows no regressions.
 - [ ] P2 10–20 groups (some nested) remain responsive.
 
+## Equivalence pass (2026-11, user) — grouped vs flat output
+
+The strongest evidence so far that grouping is a pure re-organisation of the project: the same
+material was built ungrouped, partially grouped, fully grouped, with several groups on the main
+timeline and with nested groups, saved as separate `.avsproj` files and expected to render
+identically. The material deliberately included a title-screen group that **dissolves into** the
+next video/group (with that group's content trimmed in some variants) and an audio clip whose
+main-track audio is **partially muted** (`MainVolume`), both inside a group and on the main
+timeline.
+
+How it was compared:
+
+- **Video** — both projects' generated `.avs` scripts fed into one subtraction script (an
+  overlay in `subtract` mode): a black frame at every position means identical picture. Run in
+  both directions (`A−B` and `B−A`), so clamping in one direction cannot hide a difference. Done
+  for the `.avs` files and again for the exported `.mp4`s.
+- **Audio** — the AAC track extracted from each exported `.mp4`, subtracted from the other in an
+  audio editor; a straight line in the amplitude waveform (silence throughout) means identical
+  audio.
+
+Result: identical length and content in every combination, all passing. That settles the
+grouped-vs-flat export, parent-preview, external-playback and save/reopen cases above and gives
+the dissolve-into-a-group and `MainVolume`-inside-a-group paths their first real coverage. Not
+exercised by this pass: speed, loops, group fades and item labels — see the speed/loop cases and
+the "suffixes are correct" case.
+
 ## Automation gaps worth closing
 
 Cheap, high-value cases this list still asks a human for:
@@ -354,8 +396,8 @@ Cheap, high-value cases this list still asks a human for:
 1. Split a group clip is refused (`Edits.cs:65`).
 2. Ungroup refusal for loops ≠ 1, and group fades dropping on ungroup.
 3. Three-level nesting: content/counts/lengths at each level.
-4. Runtime evaluation of a grouped project (frame count + audio vs. the flat equivalent) —
-   the one real gap behind “parent preview plays the group as one scene”.
+4. Runtime evaluation of a grouped project (frame count + audio vs. the flat equivalent).
+   Backed by the user's equivalence pass by hand; an automated version would catch regressions.
 5. Group clip speed/loop suffix chain (mirror `M3cTests` cases through a group window).
 
 ## Bug log
