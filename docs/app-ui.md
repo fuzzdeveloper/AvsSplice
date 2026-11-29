@@ -89,6 +89,14 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   second groups or cancels; lasso/click/Ctrl+click feed it. Grouping plans, warns about
   trims/cuts in a confirmation dialog, applies one undo step, then selects the new group clip
   and reports its name.
+- A transition set on a group clip (the `Frames`/`Colour` fields in the group clip's inspector)
+  fades the group's **whole content** on playback and export — its overlays, timed text and
+  audio as well as the video underneath — because the fade wraps the generated group function's
+  output. On an ordinary clip the same transition only fades the main track, because overlays and
+  text are composited after it. So "fade the scene and everything in it" is one edit on the group
+  clip, which is the main reason groups exist; the flat equivalent needs a matching fade in every
+  lane. Animated transitions (`Dissolve`) work the same way in both directions: into a group and
+  out of one.
 - Simple mode forces multi-select off and hides the group commands and the group panel's
   Open/Ungroup; leaving Simple re-enables them.
 

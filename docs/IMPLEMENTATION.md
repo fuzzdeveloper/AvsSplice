@@ -212,7 +212,11 @@ AvsSplice.slnx
      then speed `.AssumeFPS(fps×speed, sync_audio=true).ChangeFPS(fps).ResampleAudio(rate)
      .Trim(0, length=m)`, `.Loop(n)`, `.Amplify(vol)`, joined with `Dissolve`,
      `FadeOut0/FadeIn0(color)` or `++` (empty main track → `BlankClip` base sized to
-     text/audio/overlays).
+     text/audio/overlays). The fade `FadeOut0/FadeIn0` is emitted on the clip variable, so a
+     transition on a group clip becomes `<groupN(...)>.FadeOut0(n, …)` and fades that function's
+     whole output (overlays, text and mixed audio included), while a transition between ordinary
+     clips only fades the main track — items 7–9 composite on top of it. That is intended; see the
+     decisions log in `docs/design.md` and bug 12 in `docs/group-tests.md`.
   6. main-audio levels: `d = last`, then spliced `d.Trim(..).Amplify(level)` pieces.
   7. audio clips: `AudioDub(BlankClip(last, length=in+n), mN_a).Trim(in, length=n)`, amplify,
      fades, padded to full length with `BlankClip(last)`, `MixAudio(last, a, 1, 1)`.
@@ -264,7 +268,7 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   peers, status lines, dialogs and the inspector all use them.
 - Simple mode hides overlay/group UI and Script without mutating the project.
 
-## Tests (`tests/AvsSplice.Tests`, 257 tests, ~7 s + build)
+## Tests (`tests/AvsSplice.Tests`, 264 tests, 21 s)
 
 - `SourceLoaderTests` (38): loader defaults/persistence/fallback, measurement invalidation,
   unchanged edits, chooser position/label/hidden value, availability enable/fix, new-project
@@ -279,6 +283,19 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   and nested groups openable, JSON round-trip, legacy `name` → `Label` migration, label seeding
   and renaming, generator functions/preview/problems/media parameters (nested pass-through), tail
   trimming, ungroup refusal for trimmed/sped clips, overlay naming.
+- `GroupEquivalenceTests`: grouping must not change the output — the same material built flat,
+  partially grouped, fully grouped and nested renders byte-identical frames and sample-identical
+  audio. Compares decoded buffers (`CopyFrameBgra` + vectorised `SequenceEqual`, `GetAudio`)
+  rather than a subtract overlay, and includes a control project that must be reported as
+  *different* so the comparison cannot pass vacuously. Fixture cases use the user's
+  `vids/testproject-{ungrouped,partialgrouped,grouped,badmatch}` projects and `.mp4` exports and
+  skip when absent (all identical, `badmatch` different, as expected). The built-in case builds
+  flat/grouped/nested/fully-grouped timelines from the small committed clips in
+  `tests/testmedia` (480x270, 423 frames, every frame compared). It deliberately leaves the
+  group's out boundary as a hard cut: a transition on a group clip fades the group's *whole
+  composite* (text, overlays, audio), which is the feature, not a difference to iron out —
+  `TransitionOnAGroupClip_FadesTheGroupsOwnText` asserts that separately (fade wraps the group
+  call; the caption's brightness drops 255 -> 69 inside the fade window).
 - `ResizerTests`: default resizer, settings application, JSON round-trip, generator use for all
   11 choices; installed-runtime checks with RGB32/YV12, default parameters and named rectangles.
 - `AvsRuntimeTests`, `FrameServerTests`: C API wrapper and host protocol on synthetic scripts.

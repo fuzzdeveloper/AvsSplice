@@ -8,8 +8,8 @@ selected run. Baseline B: Group 3 ▸ Group 2 ▸ Group 1, each wrapping a norma
 
 ## Coverage key
 
-Checked against the automated suite in `tests/AvsSplice.Tests` (24/24 `GroupTests` green).
-Paths below are repo-relative; this file lives in `docs/`.
+Checked against the automated suite in `tests/AvsSplice.Tests` (24/24 `GroupTests` and 7/7
+`GroupEquivalenceTests` green). Paths below are repo-relative; this file lives in `docs/`.
 
 - `✅ auto` – ticked: the logic this case checks is asserted by the named test(s);
   no manual pass needed. Only redo by hand if you change that area.
@@ -64,6 +64,16 @@ Tests referenced as `Foo` live in `GroupCoreTests`/`GroupGeneratorTests`
       GroupButton returns to `Group [Ctrl+G]` after a successful group, after a refusal and
       after Esc (“Group selection cancelled.”). Note: grouping a *single* selection takes
       Group → click the clip → Group (the first press only turns on multi-select).
+
+- [x] P0 A transition **into or out of** a group fades the group's whole content — video, overlays
+      (media, box, blur), timed text and audio together. Ungrouped, the same transition only fades
+      the main track, so that effect needs a hand-matched fade in every lane; that is the main
+      reason groups exist.
+      ✅ auto: `GroupEquivalenceTests.TransitionOnAGroupClip_FadesTheGroupsOwnText` — the fade is
+      emitted on the group *call* (`groupN(...)`), not inside the function, and the caption's
+      brightest pixel drops 255 → 69 inside the fade window. The dissolve-into direction is
+      covered by the user's fixtures (2026-11, equivalence pass). Bug log 12 explains why it is a
+      feature and why a flat-vs-grouped comparison must leave group edges as hard cuts.
 
 ## Trimming at group edges
 
@@ -212,6 +222,9 @@ Tests referenced as `Foo` live in `GroupCoreTests`/`GroupGeneratorTests`
       frame-for-frame and sample-for-sample to a flat build of the same material (video
       subtraction overlay in both directions, audio subtraction in an audio editor). Speed and
       loops were not exercised by that pass — the two speed/loop cases below still cover them.
+      `GroupEquivalenceTests.GroupedProject_MatchesTheUngroupedOne` / `…PartiallyGrouped…` /
+      `FlatPartiallyGroupedAndNestedBuilds_RenderIdentically` rerun the frame/audio comparison in
+      the suite, but nothing plays the generated script in the app itself.
 - [x] P0 ✅ auto Script has `groupN()` functions before use, media as `clip` parameters, nested pass-through and `groupN(...).Trim(In, length=…)`.
       `EmitsAGroupFunctionAndCallsItAsOneClip`, `NestedGroups_EmitInnerFunctionsFirst`,
       `GroupFunctions_TakeTheirMediaAsParameters`, `NestedGroupFunctions_PassTheMediaTheyUse`,
@@ -305,6 +318,7 @@ Tests referenced as `Foo` live in `GroupCoreTests`/`GroupGeneratorTests`
       compared — identical to the flat build in length, picture and audio, so nesting, trims
       and transitions survived the round trip. Names and group fades were not inspected by eye
       (they are test-covered on the JSON side).
+      `GroupEquivalenceTests` now loads those saved projects and does the same comparison.
 - [ ] P1 ◐ Save As/relative media paths; opening another project clears the group context.
       `CoreTests.ProjectFile_RoundTripsWithRelativePaths` (no groups). **Still manual:**
       the group context clearing.
@@ -316,6 +330,8 @@ Tests referenced as `Foo` live in `GroupCoreTests`/`GroupGeneratorTests`
       several-groups and nested-group builds of the same material exported to identical length,
       picture (subtraction overlay, both directions) and audio (AAC tracks subtracted in an
       audio editor). An earlier export of a grouped project had already run to completion.
+      `GroupEquivalenceTests.GroupedExport_MatchesTheUngroupedOne` / `BadMatchExport_…` compare
+      the exported `.mp4` pair in the suite (skipped when the files are absent).
 - [x] P1 Generated `.avs` plays externally with all groups/functions.
       **Verified 2026-11 (equivalence pass):** the grouped projects' generated scripts were
       evaluated by AviSynth outside the app — loaded into a third-party subtraction script and
@@ -383,11 +399,28 @@ How it was compared:
   audio editor; a straight line in the amplitude waveform (silence throughout) means identical
   audio.
 
-Result: identical length and content in every combination, all passing. That settles the
+Result: identical length and content in every combination, all passing.
+
+A caveat that only became clear later (bug log 12): a transition on a group clip fades the
+group's **whole composite**, so a flat copy of such a scene is only identical if the caption,
+overlays and audio are faded by hand to match (or if they stay clear of the transition window).
+The fixtures here satisfy that, which is why "identical in every combination" holds for them;
+`GroupEquivalenceTests` keeps group edges as hard cuts for the same reason. That settles the
 grouped-vs-flat export, parent-preview, external-playback and save/reopen cases above and gives
 the dissolve-into-a-group and `MainVolume`-inside-a-group paths their first real coverage. Not
 exercised by this pass: speed, loops, group fades and item labels — see the speed/loop cases and
 the "suffixes are correct" case.
+
+**Automated now:** `GroupEquivalenceTests` (`tests/AvsSplice.Tests`) makes the same comparison
+in the suite — no overlays or audio editor needed, it compares decoded frames
+(`CopyFrameBgra`, vectorised `SequenceEqual`) and audio samples (`GetAudio`) between two
+generated scripts. It covers the user's fixtures (`vids/testproject-{ungrouped,partialgrouped,
+grouped,badmatch}` as `.avsproj` and as `.mp4`, skipping when they are absent — all four pass
+byte-identically, with `badmatch` correctly reported as different so the comparison cannot pass
+by accident) plus a built-in flat/grouped/nested/fully-grouped build from the small committed
+clips in `tests/testmedia` (423 frames, every frame compared), and the group-fade behaviour in
+bug 12 (above), which is deliberately *not* an equivalence case. It cannot check the *UI* paths
+(preview actually playing, the app writing the `.avs`), which is what stays manual above.
 
 ## Automation gaps worth closing
 
@@ -396,8 +429,8 @@ Cheap, high-value cases this list still asks a human for:
 1. Split a group clip is refused (`Edits.cs:65`).
 2. Ungroup refusal for loops ≠ 1, and group fades dropping on ungroup.
 3. Three-level nesting: content/counts/lengths at each level.
-4. Runtime evaluation of a grouped project (frame count + audio vs. the flat equivalent).
-   Backed by the user's equivalence pass by hand; an automated version would catch regressions.
+4. ~~Runtime evaluation of a grouped project vs. the flat equivalent.~~
+   Done: `GroupEquivalenceTests` (see the bottom of this section).
 5. Group clip speed/loop suffix chain (mirror `M3cTests` cases through a group window).
 
 ## Bug log
@@ -603,6 +636,28 @@ True for media segments, but a group clip opens the group instead. The help para
 so, since that is the main way into a group. It now reads “double-click it to open the group —
 there is no source viewer behind it — and Esc (or the breadcrumb) to leave”, and the Esc line
 says “Clear the selection / leave an open group” (two presses when something is selected).
+
+### 12. A transition on a group clip fades the group's whole composite — P0 — NOT A BUG 2026-11
+
+Found by the `GroupEquivalenceTests` built-in case, which compared a flat timeline with the first
+two clips grouped and saw 12 frames (268-279 of 373) differ inside the text box, plus one 1 s
+audio chunk by 0.011. It looked like a one-frame shift; the real cause is an ordering difference,
+and it is the *point* of groups:
+
+- ungrouped, a transition is applied to the main track only, *before* the audio clips, overlays
+  and text are composited on top — so a fade-out does not touch a caption that sits over it, and
+  reproducing that effect on an overlay or a caption means hand-matching the fade in every lane;
+- grouped, the transition is emitted on the group *call*, so it fades the group's whole
+  composite — main track, overlays, text and mixed-in audio together.
+
+This is the main reason the user wanted groups (his title-screen example in both fixtures is
+exactly a group holding an empty clip plus an overlay that dissolves into the main video). So
+flat-vs-grouped equivalence only holds when no transition sits on a group clip, and the automated
+comparison is built that way (the group's out boundary is a hard cut; the fade-through-colour
+sits on a plain clip outside the group). The behaviour itself is now asserted by
+`GroupEquivalenceTests.TransitionOnAGroupClip_FadesTheGroupsOwnText`: the fade wraps the group
+call rather than living inside the function, and the frame's brightest pixel (the white caption)
+drops from 255 to 69 inside the fade window.
 
 ### Note — group names can re-use a number (moot once item 6 lands)
 

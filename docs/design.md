@@ -21,7 +21,7 @@ snapshot, so undoing an edit made in another timeline shows it instead of rescal
 current one. Deleting media (or a video clip inside a group) no longer drops empty
 groups: their parent clip and In/Out are kept, the group can still be opened, and the
 generator reports it as an error (no preview) until a replacement video is added.
-257 tests pass, 24 of them group tests. Manual UI testing is the next step; `docs/group-tests.md` lists
+264 tests pass (24 group tests, 7 equivalence tests). Manual UI testing is the next step; `docs/group-tests.md` lists
 the checks and now marks which cases the automated suite already covers (`✅ auto`,
 still-manual remainder filled in after the check box, `◐ partial` for cases only half
 covered, plus a short list of automation gaps worth closing). An MCP server
@@ -80,7 +80,7 @@ Media info following the media-bin highlight (the highlight is dropped when you 
 different timeline item; the Source tab keeps its media), and four wording bugs (ungroup
 refusal gives the Out frame, messages name overlays by file name, the media-delete confirm
 mentions overlays/text, the help says a group clip's double-click opens the group).
-257 tests pass (24 group tests). All of that was then checked in the running app: legacy
+257 tests passed at that point (24 group tests). All of that was then checked in the running app: legacy
 `name` → label migration on a nested-group project (existing labels kept), the single
 `Segment N of M` panel with its group block, split/delete/undo statuses, the ungroup refusal
 giving Out 651, Ctrl+S inside a group leaving the label and Script tab on the group, the bin
@@ -99,6 +99,13 @@ the AAC tracks extracted from those exports in an audio editor (silence = identi
 Everything matched in length and content. That is the first real coverage of a grouped
 preview/export matching a flat one, of a dissolve into a group, and of `MainVolume` ducking
 inside a group (`docs/group-tests.md` → *Equivalence pass*, 4 more cases ticked).
+The same comparison is now in the suite: `GroupEquivalenceTests` generates the scripts and
+compares decoded frames and audio samples (no overlays, no audio editor), using those saved
+projects and `.mp4` exports when present and a built-in flat/grouped/nested build otherwise,
+plus a `badmatch` control that must be reported as different, 264 tests in all. The built-in
+case keeps the group's out boundary a hard cut on purpose: a transition on a group clip fades the
+group's whole composite, which is the feature the user wanted, and
+`TransitionOnAGroupClip_FadesTheGroupsOwnText` asserts it (see the decisions log).
 `docs/IMPLEMENTATION.md` documents the implementation (model, generator, UI context, gotchas)
 and `docs/app-ui.md` the main-window details; the grouping decisions are in the log below.
 Fix any bugs the manual pass finds.
@@ -823,6 +830,11 @@ custom code meanwhile).
 
 - Deterministic, readable output with comments linking back to timeline items
   (`# seg 3: MVI_7811.mp4 [4625..6620]`).
+- **Transitions are emitted on the clip variable** (`last.FadeOut0(n, …) ++ s2.FadeIn0(n, …)`),
+  so a transition on a *group* clip wraps the `groupN(...)` call and fades everything that
+  function returns — main track, overlays, timed text and the mixed audio. On an ordinary clip
+  the same emission only sees the main track, because overlays/text/audio are composited
+  afterwards. That asymmetry is deliberate (see the decisions log).
 - **Main-track** sources are normalized to the project format (size, fps,
   pixel type, audio rate/channels; silent audio added if missing) so
   `++`/`Dissolve` are safe.
@@ -884,6 +896,19 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
   global block.
 
 ## Decisions log
+
+- **A transition on a group clip fades the group's whole composite.** Because transitions are
+  emitted on the clip variable, a transition on a group clip wraps `groupN(...)` and fades the
+  group's video, overlays, timed text *and* mixed audio together, while a transition between
+  ordinary clips only ever fades the main track (overlays/text/audio are composited after the
+  main-track joins). This is the main reason the user wanted groups: a title screen and its
+  caption fade out in one step instead of needing a hand-matched fade in every lane. The
+  consequence for testing is that a flat build is only expected to be identical when no
+  transition sits on a group edge (or the flat build replicates the composite fade by hand), so
+  the equivalence tests keep group edges as hard cuts and assert this behaviour on its own.
+  **Implemented 2026-11**, asserted by
+  `GroupEquivalenceTests.TransitionOnAGroupClip_FadesTheGroupsOwnText` (caption brightness
+  255 → 69 inside the fade window); see bug 12 in `docs/group-tests.md`.
 
 - **A group clip's label is the group's name.** There is no separate definition name: a group
   is never shared (copy/paste will duplicate it), so `Group.Name` is redundant next to the
