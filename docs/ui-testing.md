@@ -123,7 +123,7 @@ screen (1017, 1036).
 
 Measured on the real app (2026-11, `vids/testproject.avsproj`, 132 elements, 39 ids):
 
-- Menu items, `Settings…`, Import / Add to timeline, `Add ▾`, `Delete [Del]`, `Split [S]`,
+- Menu items, `Settings`, Import / Add to timeline, `Add ▾`, `Delete [Del]`, `Split [S]`,
   `Group [Ctrl+G]` (with toggle state), `Zoom to fit`, `Export video…`, transport buttons,
   `Preview`/`Script`/`Source` tabs, `StatusText`, `StatusRight`, `TimelineInfo`,
   `TimecodeText`, `FrameCountText`, `FrameBox`, `ModeBadge`, `MediaList`, `VolumeSlider`,
@@ -146,7 +146,8 @@ Measured on the real app (2026-11, `vids/testproject.avsproj`, 132 elements, 39 
   `GroupStats`, `OpenGroupButton`, `UngroupGroupButton`, `SegLabel` (a group's name),
   `CloseGroupButton`, `BreadcrumbPanel`.
 - Inspector custom-code entry points: `ProjectOpeningCodeButton` (root timeline only; hidden with
-  `ProjectSettingsButton` inside a group), `CustomCodeGroup`, `CustomCodeStatus`, `CustomCodeButton`.
+  `ProjectSettingsButton` inside a group), plus `SegmentCodeButton`, `OverlayCodeButton`,
+  `TextCodeButton`, `AudioCodeButton` at the bottom of each item panel.
   Both dialogs expose `CodeBox`, `ApplyButton`, and by-name `OK`/`Cancel`. The timeline `⌨`
   code indicator is painted as part of the item label and is not an automation element; use the
   inspector button to open the editor.

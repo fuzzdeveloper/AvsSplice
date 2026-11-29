@@ -19,11 +19,11 @@ onto an isolated RGB32 canvas before the code runs, so it never filters the unde
 Audio code runs on the trimmed contribution before volume/fades/padding/mixing. Preview and export
 resolve relative paths from the project folder (first media folder for an unsaved project),
 not the generated temp-script folder. File → Project opening code… and root-inspector
-Opening code… open the same resizable code dialog; a per-item Custom AviSynth code panel and a
-timeline `⌨` item-label indicator use the same dialog with Apply/OK/Cancel semantics and undo
-checkpoints. The project buttons are hidden inside groups; Simple mode hides the per-item editor
-and indicator (the label drawing only) but still generates the code. 294 tests pass (CustomCodeTests
-+ a FrameServer working-directory test).
+Custom AviSynth code open the same resizable code dialog; each item panel ends with a Custom AviSynth
+code button, and the timeline `⌨` item-label indicator uses the same dialog with Apply/OK/Cancel
+semantics and undo checkpoints. The project buttons are hidden inside groups; Simple mode hides
+the per-item code buttons and indicator (the label drawing only) but still generates the code.
+294 tests pass (CustomCodeTests + a FrameServer working-directory test).
 
 Earlier: **prefixed, readable script variable and group function names** (prep for M4 custom
 code): every generated AviSynth variable and helper/group function now uses the `avssplice_`
@@ -462,7 +462,7 @@ Done in M3c-b (UI): see below.
   description, makes Opacity span the three columns after its label, and adds a shared
   left margin to third-column labels across all inspectors.
 - Removed all item-inspector Delete buttons and the segment's Edit in source viewer
-  button; existing alternatives remain. Project → Settings… is the only remaining
+  button; existing alternatives remain. Project → Settings is the only remaining
   inspector push button; text's Bold/Italic checkboxes remain. Unused grid rows removed.
 - Three new audio-length tests (102 total); clean build, including the polish changes.
   The latest spacing/button changes and editing/undo behaviour await user UI checks.

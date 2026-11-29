@@ -74,16 +74,17 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   Enter/Escape force-refresh and clear focus.
 - `InspectorLabel` adds a left margin at `Grid.Column=2`; overlay Opacity spans columns 1–3. The
   overlay-kind description and item action buttons (Delete / Edit in source viewer) are gone;
-  Project → Settings… and Project → Opening code… are the project-level push buttons (both hidden
+  Project → Custom AviSynth code and Project → Settings are the project-level push buttons (both hidden
   inside a group, where the fades panel remains), the group panel has Open/Ungroup,
   and the text Bold/Italic checkboxes remain. Empty main-track clips make `SegLength` editable
   and show `SegEmptyColor`, hiding source range, speed/loop, crop/scaling and audio fields in
   `SegmentFields`; Label and transitions stay.
-- A single selected timeline item shows a **Custom AviSynth code** panel below its properties
-  (`CustomCodeGroup`, `CustomCodeStatus`, `CustomCodeButton`). The status is `No code for this
-  item.` or `N lines of code.`; the button opens the same resizable `CustomCodeDialog` used by
-  project opening code. It is available for segments (including group clips), overlays/boxes/
-  blurs, text and audio, and is hidden in Simple mode and for multi-selection.
+- A single selected timeline item shows a **Custom AviSynth code** button at the bottom of its
+  normal properties panel, outside the property grid (`SegmentCodeButton`, `OverlayCodeButton`,
+  `TextCodeButton`, `AudioCodeButton`). There is no separate code group and no line-count label.
+  The button opens the same resizable `CustomCodeDialog` used by project opening code. It is
+  available for segments (including group clips), overlays/boxes/blurs, text and audio, and is
+  hidden in Simple mode and for multi-selection.
 
 ## Groups
 
@@ -250,8 +251,8 @@ item's lane keeps other items, and the height follows.
   old units. Hides overlay actions/inspector, Script/F3, segment Speed/Loop/Crop, group
   button/menu entries and the group panel's Open/Ungroup. `Timeline.ShowOverlays` removes overlay
   rows, drawing, hit testing and keyboard selection while keeping output/scroll extents from the
-  full model. `Timeline.ShowCustomCodeIndicators` and the inspector's code panel are hidden too; code
-  still generates normally. No project mutation; `MainWindow.xaml.cs` guards hidden shortcuts and
+  full model. `Timeline.ShowCustomCodeIndicators` and the inspector's per-item code buttons are
+  hidden too; code still generates normally. No project mutation; `MainWindow.xaml.cs` guards hidden shortcuts and
   provides mode-aware Help.
 - `Theme.cs`: dark native title bar via DwmSetWindowAttribute (DWMWA_USE_IMMERSIVE_DARK_MODE) on
   source initialization; older Windows may keep the native caption. Main window only.

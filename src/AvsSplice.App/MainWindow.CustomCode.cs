@@ -49,23 +49,10 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Refreshes the per-item code panel and the project-wide inspector buttons.</summary>
+    /// <summary>Refreshes the project-wide inspector buttons.</summary>
     private void RefreshCustomCodePanel()
     {
         ProjectWideButtons.Visibility = CurrentGroup == null ? Visibility.Visible : Visibility.Collapsed;
-
-        var target = SelectedCodeTarget;
-        CustomCodeGroup.Visibility = target != null ? Visibility.Visible : Visibility.Collapsed;
-        if (target == null) return;
-        string code = GetCustomCode(target.Value);
-        CustomCodeStatus.Text = CodeSummary(code);
-    }
-
-    private static string CodeSummary(string code)
-    {
-        if (string.IsNullOrWhiteSpace(code)) return "No code for this item.";
-        int lines = code.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n').Length;
-        return lines == 1 ? "1 line of code." : $"{lines} lines of code.";
     }
 
     private void OnProjectOpeningCode(object sender, RoutedEventArgs e) => OpenProjectOpeningCode();

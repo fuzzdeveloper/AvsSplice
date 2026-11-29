@@ -41,6 +41,7 @@ public partial class MainWindow
             ScriptTab, ViewScript, EditAddOverlay, EditAddBox, EditAddBlur,
             AddMenuOverlay, AddMenuBox, AddMenuBlur, AddAsOverlayMenu,
             GroupButton, EditGroup, EditUngroup, OpenGroupButton, UngroupGroupButton,
+            SegmentCodeButton, OverlayCodeButton, TextCodeButton, AudioCodeButton,
         }) element.Visibility = advanced;
         if (SimpleMode) SetMultiSelect(false);
         else UpdateGroupButtons();  // re-enable controls that were disabled in Simple mode
