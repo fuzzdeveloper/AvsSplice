@@ -7,6 +7,15 @@ public sealed class Project
 
     public int Version { get; set; } = CurrentVersion;
     public ProjectSettings Settings { get; set; } = new();
+
+    /// <summary>
+    /// Trusted AviSynth code emitted once near the top of the generated script (after the source
+    /// decoder's LoadPlugin and before generated helpers/media/timeline code). Use it for extra
+    /// plugin loads, helper functions and runtime setup. Relative paths resolve from the project
+    /// folder (the first media folder for an unsaved project).
+    /// </summary>
+    public string OpeningCode { get; set; } = "";
+
     public List<MediaItem> Media { get; set; } = [];
     public Timeline Timeline { get; set; } = new();
 

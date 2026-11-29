@@ -79,6 +79,21 @@ public class FrameServerTests : IDisposable
     }
 
     [Fact]
+    public void OpenResolvesRelativePathsFromWorkingDirectory()
+    {
+        // The script lives in the temp folder, but its relative Import must resolve from the
+        // project folder the app passes in (opening/item code asset behaviour).
+        var projectDir = Directory.CreateDirectory(Path.Combine(_dir.FullName, "project"));
+        File.WriteAllText(Path.Combine(projectDir.FullName, "helper.avsi"),
+            "BlankClip(length=7, width=32, height=32)");
+        var script = WriteScript("main.avs", "Import(\"helper.avsi\")");
+        using var client = FrameServerClient.Start(HostPath);
+        var info = client.Open(script, workingDir: projectDir.FullName);
+        Assert.Equal(7, info.FrameCount);
+        Assert.Equal(32, info.Width);
+    }
+
+    [Fact]
     public void HostCrashIsDetected()
     {
         var script = WriteScript("x.avs", "BlankClip(length=5, width=64, height=64)");

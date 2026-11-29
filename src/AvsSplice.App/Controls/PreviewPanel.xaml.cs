@@ -108,7 +108,7 @@ public partial class PreviewPanel : UserControl
     // ---- Opening ----------------------------------------------------------------
 
     /// <summary>Opens a script. Returns null on success, otherwise the error message (also shown in the panel).</summary>
-    public async Task<string?> OpenAsync(string path, int keepFrame, string busyText, bool clearPrevious = false, string? pictureNote = null)
+    public async Task<string?> OpenAsync(string path, int keepFrame, string busyText, bool clearPrevious = false, string? pictureNote = null, string? workingDir = null)
     {
         int seq = ++_openSequence;
         if (clearPrevious)
@@ -124,7 +124,7 @@ public partial class PreviewPanel : UserControl
         Placeholder.Visibility = Visibility.Collapsed;
         try
         {
-            var info = await _engine.OpenAsync(path);
+            var info = await _engine.OpenAsync(path, workingDir);
             if (seq != _openSequence) return null; // superseded
             _info = info;
             DrawSelection();

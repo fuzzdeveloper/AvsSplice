@@ -96,7 +96,7 @@ internal sealed class PreviewEngine : IDisposable
     /// Open a script on a background thread. If a previous open is still running (e.g. indexing
     /// a large file), the host is killed and restarted.
     /// </summary>
-    public Task<ScriptInfo> OpenAsync(string path)
+    public Task<ScriptInfo> OpenAsync(string path, string? workingDir = null)
     {
         Stop();
         Interlocked.Increment(ref _generation);
@@ -125,7 +125,7 @@ internal sealed class PreviewEngine : IDisposable
             _opening = true;
             try
             {
-                var info = client.Open(path, Matrix);
+                var info = client.Open(path, Matrix, workingDir);
                 if (gen == _generation)
                 {
                     _info = info;

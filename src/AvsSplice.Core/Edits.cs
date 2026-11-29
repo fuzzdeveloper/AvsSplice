@@ -87,6 +87,7 @@ public static class Edits
         {
             Id = p.NewId("s"), MediaId = a.MediaId, In = a.In + ks, Out = a.Out, Fit = a.Fit, Label = a.Label,
             TransitionOut = a.TransitionOut, Volume = a.Volume, Speed = a.Speed, Crop = a.Crop, EmptyColor = a.EmptyColor,
+            CustomCode = a.CustomCode,
         };
         a.Out = a.In + ks - 1;
         a.TransitionOut = null;
@@ -750,6 +751,8 @@ public static class Edits
                 : "The group clip is trimmed, but the group has no video clips to restore. Add one inside it first.";
         else if (Math.Abs(clip.Speed - 1) > 1e-9 || clip.Loops != 1)
             reason = "The group clip has a speed change or loop count. Reset those to 1 first.";
+        else if (!string.IsNullOrWhiteSpace(clip.CustomCode))
+            reason = "The group clip has custom code that would be lost. Clear its custom code (or keep the group) before ungrouping.";
         return reason == null;
     }
 

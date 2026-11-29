@@ -181,6 +181,7 @@ public partial class ExportDialog : Window
         catch (Exception ex)
         {
             ErrorText.Text = ex.Message;
+            TryDelete(script);
             return;
         }
 
@@ -213,6 +214,7 @@ public partial class ExportDialog : Window
         }
         finally
         {
+            TryDelete(script);
             foreach (var f in ExportPlan.TempFiles(_tempDir)) TryDelete(f);
             _cts.Dispose();
             _cts = null;

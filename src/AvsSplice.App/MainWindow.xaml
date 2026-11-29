@@ -124,6 +124,7 @@
                 <MenuItem Header="_Export video…" InputGestureText="Ctrl+E" Command="{StaticResource ExportCommand}" />
                 <Separator />
                 <MenuItem Header="Project _settings…" Click="OnProjectSettings" />
+                <MenuItem Header="Project _opening code…" Click="OnProjectOpeningCode" />
                 <MenuItem Header="_Options…" Click="OnOptions" />
                 <Separator />
                 <MenuItem Header="E_xit" Click="OnExit" />
@@ -513,12 +514,23 @@
                             </Grid>
                         </GroupBox>
 
+                        <GroupBox x:Name="CustomCodeGroup" Header="Custom AviSynth code" Padding="6" Margin="0,0,0,8" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="CustomCodeStatus" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                <Button HorizontalAlignment="Left" x:Name="CustomCodeButton" Style="{StaticResource BarButton}" Content="Custom AviSynth code…" Click="OnEditItemCustomCode"
+                                        ToolTip="Edit the code that runs on this item's own contribution, before it is joined or composited" />
+                            </StackPanel>
+                        </GroupBox>
+
                         <GroupBox x:Name="ProjectPanel" Header="Project" Padding="6" Margin="0,0,0,8">
                             <Grid>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
                                 <TextBlock Grid.Row="0" Grid.ColumnSpan="2" x:Name="ProjectFormatText" TextWrapping="Wrap" Margin="0,0,0,4" />
-                                <Button Grid.Row="1" Grid.ColumnSpan="2" HorizontalAlignment="Left" x:Name="ProjectSettingsButton" Style="{StaticResource BarButton}" Content="Settings…" Click="OnProjectSettings" />
+                                <StackPanel Grid.Row="1" Grid.ColumnSpan="2" x:Name="ProjectWideButtons" Orientation="Horizontal">
+                                    <Button HorizontalAlignment="Left" x:Name="ProjectSettingsButton" Style="{StaticResource BarButton}" Content="Settings…" Click="OnProjectSettings" />
+                                    <Button HorizontalAlignment="Left" x:Name="ProjectOpeningCodeButton" Style="{StaticResource BarButton}" Content="Opening code…" Click="OnProjectOpeningCode" />
+                                </StackPanel>
                                 <TextBlock Grid.Row="2" Style="{StaticResource InspectorLabel}" Text="Fade in" />
                                 <TextBox Grid.Row="2" Grid.Column="1" x:Name="FadeInBox" Style="{StaticResource InspectorBox}" ToolTip="Fade in from the fade colour at the start" />
                                 <TextBlock Grid.Row="3" Style="{StaticResource InspectorLabel}" Text="Fade out" />

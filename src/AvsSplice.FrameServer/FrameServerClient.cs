@@ -94,13 +94,23 @@ public sealed class FrameServerClient : IDisposable
     }
 
     /// <summary>Open (import) a script. Throws <see cref="ScriptErrorException"/> on script errors.</summary>
-    public ScriptInfo Open(string scriptPath, PreviewMatrix matrix = PreviewMatrix.Auto)
+    /// <summary>
+    /// Opens a script. <paramref name="workingDir"/> is the base for relative paths in the
+    /// script (the project folder); it defaults to the script's own folder.
+    /// </summary>
+    public ScriptInfo Open(string scriptPath, PreviewMatrix matrix = PreviewMatrix.Auto, string? workingDir = null)
     {
         lock (_lock)
         {
             ReleaseView();
             Info = null;
-            var r = Request(w => { w.Write((byte)Command.Open); w.Write(Path.GetFullPath(scriptPath)); w.Write((int)matrix); });
+            var r = Request(w =>
+            {
+                w.Write((byte)Command.Open);
+                w.Write(Path.GetFullPath(scriptPath));
+                w.Write(workingDir ?? "");
+                w.Write((int)matrix);
+            });
             var info = ScriptInfo.Read(r);
             _mmf = MemoryMappedFile.OpenExisting(info.SharedMemoryName, MemoryMappedFileRights.ReadWrite);
             _view = _mmf.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);

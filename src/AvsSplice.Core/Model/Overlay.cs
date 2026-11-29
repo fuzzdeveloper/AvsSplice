@@ -101,6 +101,14 @@ public sealed class OverlayItem
 
     public string? Label { get; set; }
 
+    /// <summary>
+    /// Per-item AviSynth code. It receives the prepared picture (after trim/resize and, if a mask
+    /// is selected, with that mask in its alpha channel; Mask=None supplies opaque alpha) as
+    /// <c>last</c>. The returned picture's alpha becomes the compositing mask. Runs before
+    /// placement, opacity and fades.
+    /// </summary>
+    public string CustomCode { get; set; } = "";
+
     [System.Text.Json.Serialization.JsonIgnore]
     public int End => Start + Length - 1;
 

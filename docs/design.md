@@ -6,7 +6,26 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
-Last updated: **prefixed, readable script variable and group function names** (prep for M4 custom
+Last updated: **M4 custom code (implemented)**. A project has one opening AviSynth block and
+any timeline item (segment, empty clip, group clip, overlay/box/blur, text, audio) can have its
+own code block. Opening code is emitted immediately after the decoder `LoadPlugin` (or at the
+same place when there is no decoder line) and before generated helpers/media/timeline code.
+Items are wrapped in generated `avssplice_custom_<n>(clip)` functions so `last` is defined and a
+user `return` cannot end the generated script; code runs after the item's ordinary trim/conversion
+processing and before its parent join/transition. Overlays get their selected input mask packed
+into the picture alpha (Mask=None supplies opaque alpha), then the returned alpha becomes the
+compositing mask and fades/opacity apply to that output; text is rendered (and coverage-masked)
+onto an isolated RGB32 canvas before the code runs, so it never filters the underlying video.
+Audio code runs on the trimmed contribution before volume/fades/padding/mixing. Preview and export
+resolve relative paths from the project folder (first media folder for an unsaved project),
+not the generated temp-script folder. File → Project opening code… and root-inspector
+Opening code… open the same resizable code dialog; a per-item Custom AviSynth code panel and a
+timeline `⌨` item-label indicator use the same dialog with Apply/OK/Cancel semantics and undo
+checkpoints. The project buttons are hidden inside groups; Simple mode hides the per-item editor
+and indicator (the label drawing only) but still generates the code. 294 tests pass (CustomCodeTests
++ a FrameServer working-directory test).
+
+Earlier: **prefixed, readable script variable and group function names** (prep for M4 custom
 code): every generated AviSynth variable and helper/group function now uses the `avssplice_`
 prefix (`avssplice_video_<stem>`, `avssplice_audio_<stem>`, `avssplice_overlay_<stem>`,
 `avssplice_mask_<stem>`, `avssplice_script_<stem>`, `avssplice_group_<label>`,
@@ -716,9 +735,13 @@ Done in M3c-b (UI): see below.
   shortcuts created/removed, HKCU association keys created/removed. The setup EXE is
   currently unsigned, so SmartScreen may warn external users.
 
-### Next: M4 (custom code) – to be planned with the user
+### M4 custom code (implemented)
 
-Open questions and next steps: [`next-steps.md`](next-steps.md).
+See the progress section and [`../custom-code-plan.md`](../custom-code-plan.md). The contract is
+recorded in the decisions log: opening code after the decoder load; item wrappers with `last`;
+per-occurrence post-trim/pre-transition processing; overlay alpha-in/alpha-out; isolated text
+contribution; audio before positioning/mixing; no custom-output length/format reconciliation;
+relative paths from the project folder.
 
 ### Known limitations / ideas noted
 
@@ -911,6 +934,40 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
   global block.
 
 ## Decisions log
+
+- **Custom code has two scopes: project opening code and per-item code.** Opening code is one
+  project-wide block, emitted immediately after the decoder `LoadPlugin` (or at the same position
+  when there is no decoder line) and before generated helpers, media loads, imports and timeline
+  code. Item blocks exist on every segment/empty clip/group clip, overlay/box/blur, text and audio
+  item; they receive the item's prepared contribution as `last` (frame 0 = first frame of the
+  trimmed contribution) and leave a clip as the result. Each block is wrapped in a generated
+  `avssplice_custom_<n>` function so locals are isolated and a user `return` only leaves that
+  wrapper. Opening helper functions are visible inside item wrappers and group functions;
+  opening top-level variables are not (ordinary AviSynth function scope). Empty code emits no
+  extra lines, so old projects generate exactly as before. **Implemented 2026-11.**
+- **Item code runs on the item contribution, never silently on the parent.** Segments run after
+  trim/speed/loops/volume and before the parent join/transition; group clips run after the group
+  function's output trim and before the parent transition; audio runs after the source trim and
+  before volume/fades/padding/mixing. Overlays run after trim/resize and after the selected
+  inspector mask is packed into the picture alpha (Mask=None supplies opaque alpha); the returned
+  picture's alpha is extracted as the final mask, fades/opacity apply to that output, the
+  inspector mask is not reapplied, and nothing is resized or duration-corrected afterwards.
+  Boxes/blur boxes process their prepared picture the same way (blur keeps its region-from-below
+  source). Text with code is rendered onto an isolated RGB32 canvas (a second white rendering
+  supplies coverage alpha), processed, then composited; no-code text keeps the direct
+  `Subtitle(last, …)` path. Custom output format/fps/length changes are the user's responsibility:
+  normal AviSynth errors surface and layout stays on the model's expected length. Splitting a
+  segment copies its code to both pieces (local numbering restarts in each); grouping moves item
+  code into the group content; `CanUngroup` refuses a group clip whose own code would otherwise be
+  discarded. **Implemented 2026-11.**
+- **Preview and export resolve user-code relative paths from the project folder.** The generated
+  preview script still lives in `%TEMP%`, but the host's `Open` message now carries a working
+  directory and evaluates the script text with it (nested `Import`s still use their own file's
+  context). An unsaved project falls back to the first media item's folder, then the app's current
+  directory. Export writes its temporary generated script into the project folder (unique hidden
+  name, deleted after the run) because ffmpeg/AviSynth cannot be given a working directory. This
+  keeps `LoadPlugin`, `ImageSource` and helper asset loads behaving the same in preview and
+  export. **Implemented 2026-11.**
 
 - **Readable, `avssplice_`-prefixed script identifiers and unique group labels.** In preparation
   for M4 custom code, every generated variable and function uses the `avssplice_` prefix to avoid

@@ -991,7 +991,8 @@ public partial class MainWindow
         int frame = keepFrame >= 0 ? keepFrame : editSegment && segment != null ? segment.In : sameMedia ? _modeFrames[PreviewMode.Source] : 0;
         int loadId = ++_previewLoadId;
         var open = Preview.OpenAsync(path, frame, $"Loading {m.FileName}… (first open may index the file)",
-            clearPrevious: true, pictureNote: m.Kind == MediaKind.Audio ? "Audio-only preview" : null);
+            clearPrevious: true, pictureNote: m.Kind == MediaKind.Audio ? "Audio-only preview" : null,
+            workingDir: ProjectWorkingDirectory);
         UpdateMarks();
         string? err = await open;
         if (loadId != _previewLoadId || _sourceMedia != m ||

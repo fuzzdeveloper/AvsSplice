@@ -45,6 +45,7 @@ public partial class MainWindow
         if (SimpleMode) SetMultiSelect(false);
         else UpdateGroupButtons();  // re-enable controls that were disabled in Simple mode
         Timeline.ShowOverlays = !SimpleMode;
+        Timeline.ShowCustomCodeIndicators = !SimpleMode;
         TransLengthLabel.Text = SimpleMode ? "Seconds" : "Frames";
         // Also refreshes the Add button's tooltip, which depends on the mode.
         UpdateFormatPendingUi();

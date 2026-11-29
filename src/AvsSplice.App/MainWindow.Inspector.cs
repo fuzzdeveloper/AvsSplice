@@ -93,6 +93,8 @@ public partial class MainWindow
             AudioGroup.Visibility = audio != null && !multi ? Visibility.Visible : Visibility.Collapsed;
             if (audio != null) RefreshAudioPanel(audio);
 
+            RefreshCustomCodePanel();
+
             var s = _project.Settings;
             ProjectFormatText.Text = $"{s.Width}×{s.Height}, {Dialogs.ProjectSettingsDialog.FormatFps(s.Fps)} fps, {s.PixelType}\n" +
                                      $"{s.AudioRate} Hz {(s.AudioChannels == 1 ? "mono" : s.AudioChannels == 2 ? "stereo" : s.AudioChannels + " channels")}, " +

@@ -105,6 +105,13 @@ public sealed class Segment
     /// <summary>Pixels cut off the source before it is fitted to the project (null = none).</summary>
     public CropRect? Crop { get; set; }
 
+    /// <summary>
+    /// Per-occurrence AviSynth code. It receives this segment's prepared, trimmed contribution as
+    /// <c>last</c> (frame numbering starts at 0) and leaves a clip as its result. Runs after
+    /// speed/loops/volume and before the parent join or transition.
+    /// </summary>
+    public string CustomCode { get; set; } = "";
+
     /// <summary>Source frames used (<see cref="Out"/> - <see cref="In"/> + 1).</summary>
     [JsonIgnore]
     public int SourceLength => Out - In + 1;
@@ -192,6 +199,13 @@ public sealed class TextItem
     public int FadeIn { get; set; }
     public int FadeOut { get; set; }
 
+    /// <summary>
+    /// Per-item AviSynth code. It receives the rendered text picture as <c>last</c>, with the text's
+    /// coverage in its alpha channel, and leaves a clip as its result. Runs before compositing,
+    /// never over the underlying video.
+    /// </summary>
+    public string CustomCode { get; set; } = "";
+
     [JsonIgnore]
     public int End => Start + Length - 1;
 }
@@ -220,6 +234,13 @@ public sealed class AudioClip
     public double MainVolume { get; set; } = 1.0;
 
     public string? Label { get; set; }
+
+    /// <summary>
+    /// Per-item AviSynth code. It receives this audio item's trimmed contribution as <c>last</c>
+    /// and leaves a clip as its result. Runs before volume/fades and before it is positioned and
+    /// mixed into the parent.
+    /// </summary>
+    public string CustomCode { get; set; } = "";
 
     [JsonIgnore]
     public int Length => Out - In + 1;

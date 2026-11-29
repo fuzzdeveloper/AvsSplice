@@ -167,7 +167,8 @@ public partial class MainWindow : Window
         string path = Path.Combine(_tempDir, "timeline.avs");
         File.WriteAllText(path, g.Text);
         int loadId = ++_previewLoadId;
-        string? err = await Preview.OpenAsync(path, _modeFrames[PreviewMode.Timeline], "Updating preview…", clearPrevious: !previewShowsTimeline);
+        string? err = await Preview.OpenAsync(path, _modeFrames[PreviewMode.Timeline], "Updating preview…", clearPrevious: !previewShowsTimeline,
+            workingDir: ProjectWorkingDirectory);
         if (loadId != _previewLoadId) return;
         if (err != null) _openTimelineScript = null; // retry next time
         else if (Preview.Info is { } info && info.FrameCount != g.FrameCount)
@@ -181,6 +182,16 @@ public partial class MainWindow : Window
     }
 
     private GeneratorOptions GeneratorOptions() => new() { Ffms2Path = Tools.Ffms2, LsmashPath = Tools.Lsmash, ProjectPath = _projectPath };
+
+    /// <summary>
+    /// Base folder for relative paths in generated preview/export scripts. It is the project
+    /// folder when saved (failing back to the first media item's folder, then the app's current
+    /// folder), so opening code and item code resolve assets the same way in preview and export.
+    /// </summary>
+    private string ProjectWorkingDirectory =>
+        _projectPath != null ? Path.GetDirectoryName(Path.GetFullPath(_projectPath))!
+        : _project.Media.FirstOrDefault() is { } media && Path.GetDirectoryName(media.Path) is { Length: > 0 } dir ? dir
+        : Environment.CurrentDirectory;
 
     private void ShowGeneratedScript(GeneratedScript g)
     {

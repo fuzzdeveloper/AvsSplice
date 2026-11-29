@@ -68,9 +68,12 @@ AvsSplice.slnx
 ## AvsSplice.FrameServer / AvsSplice.Host
 
 - The app starts `AvsSplice.Host.exe --pipe NAME`, so a plugin crash kills only the host.
-- `Protocol.cs`: length-prefixed pipe messages — `Hello`, `Open` (path + preview matrix →
-  `ScriptInfo`), `GetFrame`, `GetAudio`, `Close`, `Shutdown`; frames (BGRA) and audio (float32
-  interleaved) travel through shared memory.
+- `Protocol.cs`: length-prefixed pipe messages — `Hello`, `Open` (path + working directory +
+  preview matrix → `ScriptInfo`), `GetFrame`, `GetAudio`, `Close`, `Shutdown`; frames (BGRA) and
+  audio (float32 interleaved) travel through shared memory. The host evaluates the script text
+  in the supplied working directory (falling back to importing the file when it is empty), so
+  relative paths in project opening/item code resolve from the project folder rather than the
+  generated temp-script folder; nested `Import`s keep their own file context.
 - Host `PreviewPipeline`: preview-only conversions (8-bit RGB32 with Rec709/601 by height,
   audio to float). Generated scripts never contain preview conversions.
 - `FrameServerClient`: thread-safe, serialised requests; `ScriptErrorException` (script error,
@@ -81,7 +84,7 @@ AvsSplice.slnx
 
 ### Model (`Model/`)
 
-- `Project`: `Version` (=1), `Settings`, `Media[]`, `Timeline`, `Groups[]`, `FindMedia`/
+- `Project`: `Version` (=1), `Settings`, `OpeningCode`, `Media[]`, `Timeline`, `Groups[]`, `FindMedia`/
   `FindGroup`, `AllTimelines()` (the project's plus every group's content), `NewId(prefix)`
   (unique across media, all timelines and group ids — scans groups recursively), `ClipName`,
   `GroupLabel`.
@@ -118,12 +121,17 @@ AvsSplice.slnx
   `Volume`, `FadeIn`/`FadeOut`, `MainVolume` (main-track level while it plays: 1 unchanged,
   0.2 ducked, 0 replaced, >1 boosted), `Label`.
 - `Rational`: fps as num/den; `default` (0/0) = unknown (images, VFR).
+- Every item that can have custom code carries `string CustomCode` (empty = none): `Segment`
+  (ordinary, empty and group clips), `OverlayItem` (media/box/blur), `TextItem`, `AudioClip`.
+  `Edits.SplitAt` copies it to both halves (each half's local frame numbering restarts at 0).
+  Opening code is `Project.OpeningCode`.
 
 ### File and probing
 
 - `ProjectFile`: `.avsproj` = camelCase JSON with string enums, `groups` holding each group's
   nested timeline; media paths relative when on the same drive (≤ 2 levels up); atomic save
-  (`.tmp` + move); newer `Version` rejected. `Deserialize` migrates older files (copying a legacy
+  (`.tmp` + move); newer `Version` rejected. Missing `openingCode`/`customCode` fields default to
+  empty. `Deserialize` migrates older files (copying a legacy
   `groups[].name` into the referencing clip's `Label` when empty) and calls
   `Edits.EnsureUniqueGroupLabels` so hand-edited duplicate/blank group labels are repaired to
   generated unique names (`Group N`).
@@ -158,7 +166,9 @@ AvsSplice.slnx
   `ValidateGroupLabel` enforces non-empty, ASCII-identifier-bearing, sanitized-unique group
   labels across all timelines (the inspector reverts and shows an error dialog on violation).
   `EnsureUniqueGroupLabels` repairs duplicate/blank labels on project load. Also
-  `GroupContentLength`, `CanUngroup`/`Ungroup`.
+  `GroupContentLength`, `CanUngroup`/`Ungroup`; `CanUngroup` refuses trimmed/sped/looped clips and
+  a group clip with custom code (ungrouping would discard the clip's composite code; contents
+  keep their own item code in every case).
 - `UndoHistory`: whole-project JSON snapshots, 200 deep, coalescing same-key edits within 1.5 s.
   Each entry records the timeline context (`""` = project, else a group-id path), an `UndoView`
   (playhead, pixels/frame, scroll) and a `Label` for the status line;
@@ -191,6 +201,11 @@ AvsSplice.slnx
     `avssplice_ov_pic_<n>` and `avssplice_ov_mask_<n>`), audio clips `avssplice_aud_<n>`, text
     `avssplice_txt_<n>`, main-audio ducking `avssplice_duck`, helpers `avssplice_import_source`
     and `avssplice_downmix51`. AviSynth's implicit `last` stays `last`.
+  - Custom code wrappers are `avssplice_custom_<n>(clip avssplice_custom_input)` (registered in
+    timeline order). They set `last = avssplice_custom_input`, emit the user's lines, then
+    `return last`. `Project.OpeningCode` is emitted once after the decoder line; wrappers are
+    emitted after the media loads and before group functions, so opening helper functions are
+    visible inside them (ordinary top-level variables are not, as with any AviSynth function).
 - `CollectGroups` walks groups innermost first; `EmitScript` emits one
   `function avssplice_group_<label>(...)` ahead of the top-level body. Functions are named from
   the sanitized group label (`"Group 1"` → `avssplice_group_group_1`) and take every media clip
@@ -203,10 +218,11 @@ AvsSplice.slnx
   group can be repaired.
 - Emitted order:
   1. header comment, `LoadPlugin` for the selected decoder (FFMS2 or L-SMASH; paths from app
-     tool discovery via `GeneratorOptions`), one scoped `Import(path, utf8=true)` via
-     `avssplice_import_source` per used `.avs` source (keeps child locals out of the parent scope;
-     functions, globals and plugins are shared, and relative paths resolve in the child's
-     directory).
+     tool discovery via `GeneratorOptions`), then project opening code (if non-empty), then one
+     scoped `Import(path, utf8=true)` via `avssplice_import_source` per used `.avs` source (keeps
+     child locals out of the parent scope; functions, globals and plugins are shared, and relative
+     paths resolve in the child's directory). Opening code is emitted at the same position when
+     there is no decoder load line.
   2. audio media `avssplice_audio_<stem>` (emitted first so main-track video and audio tracks
      share a single decoder) from `FFAudioSource`/`LWLibavAudioSource` (L-SMASH adds
      `av_sync=true`) or the imported clip's audio → `ConvertAudioToFloat` → `ResampleAudio` →
@@ -231,7 +247,8 @@ AvsSplice.slnx
      float audio and `EmptyColor` (no source loading); regular ones
      `avssplice_seg_N = avssplice_video_X.Trim(in, length=n)` then speed
      `.AssumeFPS(fps×speed, sync_audio=true).ChangeFPS(fps).ResampleAudio(rate).Trim(0, length=m)`,
-     `.Loop(n)`, `.Amplify(vol)`, joined with `Dissolve`, `FadeOut0/FadeIn0(color)` or `++`
+     `.Loop(n)`, `.Amplify(vol)`, then the segment's custom wrapper (if any), joined with
+     `Dissolve`, `FadeOut0/FadeIn0(color)` or `++`
      (empty main track → `BlankClip` base sized to text/audio/overlays). The fade
      `FadeOut0/FadeIn0` is emitted on the clip variable, so a transition on a group clip becomes
      `<avssplice_group_...(...)>.FadeOut0(n, …)` and fades that function's whole output
@@ -242,15 +259,23 @@ AvsSplice.slnx
      `avssplice_duck.Trim(..).Amplify(level)` pieces.
   7. audio clips:
      `avssplice_aud_N = AudioDub(BlankClip(last, length=in+n), avssplice_audio_X).Trim(in, length=n)`,
-     amplify, fades, padded to full length with `BlankClip(last)`,
-     `MixAudio(last, avssplice_aud_N, 1, 1)`.
+     then the clip's custom wrapper (if any), amplify, fades, padded to full length with
+     `BlankClip(last)`, `MixAudio(last, avssplice_aud_N, 1, 1)`.
   8. overlays in lane order: `avssplice_ov_pic_N` = the picture (trimmed, optionally stretched,
      `Loop`-held when the media runs out), `avssplice_ov_mask_N` = the mask
      (`ShowAlpha`/`ColorKeyMask`/mask clip/white `BlankClip`, faded with `FadeIn0`/`FadeOut0`),
      then `avssplice_ov_N = Overlay(last.Trim(s, length=n), avssplice_ov_pic_N, x=, y=, mask=, opacity=, mode=, use444=true)`
      and `last = last.Trim(0, length=s) ++ avssplice_ov_N ++ last.Trim(e+1, …)`. Blur boxes use
      `avssplice_ov_pic_N = avssplice_ov_N.BilinearResize(w×2/strength, …, x, y, w, h).Blur(1.0).BilinearResize(w, h)`.
+     With custom code, the picture is converted to RGB32; the selected input mask is prepared as
+     `avssplice_ov_inmask_N` and packed with `AddAlphaPlane` (Mask=None: `ResetMask`), then the
+     wrapper runs, `avssplice_ov_mask_N = <picture>.ShowAlpha(pixel_type="y")` becomes the mask,
+     and fades are applied to that returned mask. Blur custom code uses opaque input alpha.
   9. text: `last.Subtitle(...)`; with fades `Animate(..., "Merge", avssplice_txt_N, 0.0, avssplice_txt_N, 1.0)`.
+     With custom code the item is isolated instead: a black RGB32 canvas of the item length gets
+     `Subtitle` (picture) and a second white rendering (`avssplice_txt_cover_N`) supplies coverage
+     via `ShowRed(...)`; that goes into alpha, the wrapper runs, the returned alpha is faded and
+     the picture is `Overlay`ed back over `last.Trim(s, length=n)`.
   10. global `FadeIn0`/`FadeOut0`; `return last`.
 
 ### Export
@@ -260,7 +285,9 @@ AvsSplice.slnx
   `-movflags +faststart`; or single-step native AAC at a fixed bitrate, or `libfdk_aac` VBR
   1–5). Script input forces `-f avisynth` (newer ffmpeg builds do not reliably auto-detect
   `.avs`). Progress from `-progress pipe:1` (`out_time_us`), weighted per step; cancel kills the
-  process tree; failures throw `ExportFailedException` with the log tail.
+  process tree; failures throw `ExportFailedException` with the log tail. The temporary export
+  script is written into the project folder (unique hidden name, deleted after the run) so user
+  code's relative paths resolve the same way as in preview.
 - `Export/FfmpegEncoders`: cached `ffmpeg -encoders` query (keyed by path + file size, so an
   updated ffmpeg.exe is re-checked) — Export offers FDK only when that build has `libfdk_aac`.
 
@@ -274,6 +301,7 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 | `MainWindow.xaml(.cs)` | layout, tabs, timeline regeneration (250 ms debounce to `%TEMP%\AvsSplice\<pid>\timeline.avs`), keyboard shortcuts |
 | `MainWindow.Project.cs` | new/open/save (`<name>.avs` beside the `.avsproj`), import, media bin, source viewer, add/split/delete, undo/redo |
 | `MainWindow.Inspector.cs` | item/project/media-info panels and their commit rules |
+| `MainWindow.CustomCode.cs` | project opening code and per-item code targets, dialog entry points and Apply/OK/Cancel commits |
 | `MainWindow.Groups.cs` | open-group stack and breadcrumb, multi-select, group/ungroup |
 | `MainWindow.Export.cs` | `ExportSource` + `ExportDialog` |
 | `MainWindow.SimpleMode.cs` | mode choice, persisted flag, visibility switching |
@@ -292,7 +320,7 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   peers, status lines, dialogs and the inspector all use them.
 - Simple mode hides overlay/group UI and Script without mutating the project.
 
-## Tests (`tests/AvsSplice.Tests`, 269 tests, 24 s)
+## Tests (`tests/AvsSplice.Tests`, 294 tests, ~10 s)
 
 - `SourceLoaderTests` (38): loader defaults/persistence/fallback, measurement invalidation,
   unchanged edits, chooser position/label/hidden value, availability enable/fix, new-project
@@ -302,6 +330,12 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 - `CoreTests`: rationals, JSON round trip (overlays/groups), prober parsing, generator
   snapshots, `EditsTests` (add/split/move/rescale/lanes/undo, overlay lane allocation, fps
   rescale, `SetOverlayIn`), undo context/view round-trip.
+- `CustomCodeTests` (16): opening-code position/empty-output stability, wrapper placement for
+  segments/groups/audio, overlay Mask=None vs selected input mask and returned-alpha extraction,
+  blur input/output, isolated text generation, JSON round-trip, split copying; runtime checks
+  for opening helpers inside group item code, Mask=None returned alpha, and text code not
+  filtering the underlying video. `FrameServerTests` also covers `Open(..., workingDir)`
+  resolving a relative `Import` from the project folder.
 - `GroupTests` (24): contiguous runs, head trims and tail cut-offs with warnings, transition
   transfer, output window, no zero-length items, settings rescale, media removal leaving empty
   and nested groups openable, JSON round-trip, legacy `name` → `Label` migration, label seeding
@@ -364,6 +398,14 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   `ColorYUV(levels="TV->PC")`); `color=` gives TV range.
 - `Trim` past the end clamps instead of erroring — hold the last frame with `Loop(-1, last,
   last)` when a source runs out mid-item.
+- Custom item code is wrapped in a generated function because an AviSynth function's `last`
+  starts undefined: the wrapper sets it from the clip parameter. User code is emitted verbatim
+  (its `return` stays local); don't try to run it inline at script scope. `AddAlphaPlane(0.5)`
+  is a **raw sample value** in AviSynth+ 3.7.4 (use 128 for half opacity on 8-bit), which matters
+  when writing examples/tests, not for generated mask packing (`AddAlphaPlane(maskclip)`).
+- Text with custom code uses two Subtitle renders (colour picture + white coverage mask) on an
+  isolated RGB32 canvas. `Subtitle` preserves alpha in 3.7.4, so the coverage mask must be built
+  explicitly; arbitrary filters may still discard/overwrite alpha (user responsibility).
 - All user text and paths go through `Quote`/`QuoteAny`; comments through `Comment`.
 - Group functions must take every media clip they use as `clip` parameters (top-level variables
   are invisible inside functions, and globals would leak into scripts that `Import()` the file);

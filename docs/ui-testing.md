@@ -145,6 +145,11 @@ Measured on the real app (2026-11, `vids/testproject.avsproj`, 132 elements, 39 
   `TextStart`, `TextLength`, `TextProjectRange`, `TextBody`, `TextFont`, `TextSize`,
   `GroupStats`, `OpenGroupButton`, `UngroupGroupButton`, `SegLabel` (a group's name),
   `CloseGroupButton`, `BreadcrumbPanel`.
+- Inspector custom-code entry points: `ProjectOpeningCodeButton` (root timeline only; hidden with
+  `ProjectSettingsButton` inside a group), `CustomCodeGroup`, `CustomCodeStatus`, `CustomCodeButton`.
+  Both dialogs expose `CodeBox`, `ApplyButton`, and by-name `OK`/`Cancel`. The timeline `⌨`
+  code indicator is painted as part of the item label and is not an automation element; use the
+  inspector button to open the editor.
 - Dialogs and message boxes as their own window (`AvsSplice Help` → `OK` = id `2`).
 
 ## Blind spots

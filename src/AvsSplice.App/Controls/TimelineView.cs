@@ -186,6 +186,19 @@ public sealed class TimelineView : FrameworkElement
         }
     }
 
+    private bool _showCustomCodeIndicators = true;
+    /// <summary>UI visibility only: code still generates when its timeline indicator is hidden.</summary>
+    public bool ShowCustomCodeIndicators
+    {
+        get => _showCustomCodeIndicators;
+        set
+        {
+            if (_showCustomCodeIndicators == value) return;
+            _showCustomCodeIndicators = value;
+            InvalidateVisual();
+        }
+    }
+
     public int Playhead
     {
         get => _playhead;
@@ -594,6 +607,9 @@ public sealed class TimelineView : FrameworkElement
     private static readonly Brush EmptyClipBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3F)));
     /// <summary>Group clips (a whole scene on one clip).</summary>
     private static readonly Brush GroupBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x2E, 0x5E, 0x63)));
+    /// <summary>Timeline label glyphs; edit these to try another character.</summary>
+    private const char GroupIndicator = '▣';
+    private const char CustomCodeIndicator = 'ƒ';
     private static readonly Brush LassoBrush = Frozen(new SolidColorBrush(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF)));
     private static readonly Pen LassoPen = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0xD0, 0xFF, 0xE0, 0x70)), 1));
     private static readonly Pen TickPen = Frozen(new Pen(new SolidColorBrush(Color.FromRgb(0x77, 0x77, 0x77)), 1));
@@ -754,7 +770,8 @@ public sealed class TimelineView : FrameworkElement
             var group = seg.IsGroup ? _project!.FindGroup(seg.GroupId) : null;
             dc.PushClip(new RectangleGeometry(new Rect(rect.X + 3, rect.Y, rect.Width - 6, rect.Height)));
             string name = seg.IsGroup && group == null ? "(missing group)" : _project!.ClipName(seg);
-            if (seg.IsGroup) name = "▣ " + name;
+            if (ShowCustomCodeIndicators && !string.IsNullOrWhiteSpace(seg.CustomCode)) name = CustomCodeIndicator + " " + name;
+            if (seg.IsGroup) name = GroupIndicator + " " + name;
             dc.DrawText(Text(name, 12, dpi, Brushes.White, bold: true), new Point(rect.X + 5, rect.Y + 4));
             string range = seg.IsGroup
                 ? $"{group?.Content.Main.Count ?? 0} clips · {group?.Content.Overlays.Count ?? 0} ov · {group?.Content.Texts.Count ?? 0} text · {group?.Content.Audio.Count ?? 0} audio  ({FormatDuration(seg.Length)})"
@@ -795,6 +812,7 @@ public sealed class TimelineView : FrameworkElement
                     : o.Kind == OverlayKind.Box ? $"box {o.Width ?? 0}×{o.Height ?? 0}"
                     : o.Kind == OverlayKind.Blur ? $"blur {o.Width ?? 0}×{o.Height ?? 0}"
                     : _project!.FindMedia(o.MediaId)?.FileName ?? "(missing media)";
+                if (ShowCustomCodeIndicators && !string.IsNullOrWhiteSpace(o.CustomCode)) name = CustomCodeIndicator + " " + name;
                 dc.DrawText(Text(name, 11, dpi, Brushes.White, bold: true), new Point(r.X + 4, r.Y + 1));
                 // Second line like the main track's: source range (when there is one) and
                 // duration, then the settings that differ from the defaults.
@@ -829,6 +847,8 @@ public sealed class TimelineView : FrameworkElement
             {
                 dc.PushClip(new RectangleGeometry(new Rect(r.X + 2, r.Y, r.Width - 4, r.Height)));
                 string first = t.Text.Replace("\r", "").Split('\n')[0];
+                if (ShowCustomCodeIndicators && !string.IsNullOrWhiteSpace(t.CustomCode))
+                    first = CustomCodeIndicator + " " + (first.Length > 0 ? first : "(empty)");
                 dc.DrawText(Text(first.Length > 0 ? first : "(empty)", 11, dpi, Brushes.White), new Point(r.X + 4, r.Y + 4));
                 dc.Pop();
             }
@@ -851,6 +871,7 @@ public sealed class TimelineView : FrameworkElement
             {
                 dc.PushClip(new RectangleGeometry(new Rect(r.X + 2, r.Y, r.Width - 4, r.Height)));
                 string name = a.Label is { Length: > 0 } l ? l : _project!.FindMedia(a.MediaId)?.FileName ?? "(missing media)";
+                if (ShowCustomCodeIndicators && !string.IsNullOrWhiteSpace(a.CustomCode)) name = CustomCodeIndicator + " " + name;
                 dc.DrawText(Text(name, 11, dpi, Brushes.White, bold: true), new Point(r.X + 4, r.Y + 1));
                 var info = new List<string> { $"{a.In}–{a.Out}", $"({FormatDuration(a.Length)})" };
                 if (Math.Abs(a.Volume - 1) > 1e-9) info.Add("vol " + FormatNum(a.Volume));

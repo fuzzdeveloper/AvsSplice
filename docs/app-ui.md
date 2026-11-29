@@ -15,7 +15,8 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
 
 - Layout: menus, media bin left, centre tabs **Preview / Script / Source**, inspector right,
   timeline bottom. Regeneration writes `%TEMP%\AvsSplice\<pid>\timeline.avs` with a 250 ms
-  debounce. Preview always shows the current timeline (project or open group); Source appears
+  debounce, but the host evaluates it with the project folder as the working directory, so
+  opening/item code relative paths do not resolve from the temp folder. Preview always shows the current timeline (project or open group); Source appears
   when an available media file is selected in the bin (double-clicking a normal segment selects
   its media and opens Source for in/out editing; a group clip opens the group instead). The two
   tabs share one `PreviewPanel`/frame server and remember their positions separately. Audio-only
@@ -26,7 +27,9 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   (not while a TextBox has focus, on the Script tab, or during a preview drag). An empty
   generated timeline shows the first generator error in the preview placeholder.
 - Files: New/Open/Save (also writes `<name>.avs` beside the `.avsproj`), import, source viewer
-  (in/out marks, add / update segment), split/delete, undo/redo. All add/edit/delete paths
+  (in/out marks, add / update segment), split/delete, undo/redo. File → Project settings… and
+  File → Project opening code… are the two project-wide dialogs (the root inspector has both
+  buttons; inside a group both are hidden). All add/edit/delete paths
   target `CurrentTimeline`; group clips cannot be split and open the group instead; deleting a
   group clip asks first and removes its definition with it. Deletes and splits end with a
   `SetStatus` naming what happened, and undo/redo report the `UndoStep.Label`. `SaveProject`
@@ -71,10 +74,16 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   Enter/Escape force-refresh and clear focus.
 - `InspectorLabel` adds a left margin at `Grid.Column=2`; overlay Opacity spans columns 1–3. The
   overlay-kind description and item action buttons (Delete / Edit in source viewer) are gone;
-  Project → Settings… is the only project-level push button, the group panel has Open/Ungroup,
+  Project → Settings… and Project → Opening code… are the project-level push buttons (both hidden
+  inside a group, where the fades panel remains), the group panel has Open/Ungroup,
   and the text Bold/Italic checkboxes remain. Empty main-track clips make `SegLength` editable
   and show `SegEmptyColor`, hiding source range, speed/loop, crop/scaling and audio fields in
   `SegmentFields`; Label and transitions stay.
+- A single selected timeline item shows a **Custom AviSynth code** panel below its properties
+  (`CustomCodeGroup`, `CustomCodeStatus`, `CustomCodeButton`). The status is `No code for this
+  item.` or `N lines of code.`; the button opens the same resizable `CustomCodeDialog` used by
+  project opening code. It is available for segments (including group clips), overlays/boxes/
+  blurs, text and audio, and is hidden in Simple mode and for multi-selection.
 
 ## Groups
 
@@ -134,6 +143,10 @@ item's lane keeps other items, and the height follows.
   `PixelsPerFrame` is readable/settable so opening/closing groups restores zoom. Multi-select
   disables trims/moves, draws a lasso, toggles an item on click/Ctrl+click and raises
   `MultiSelectionChanged`. Double-clicking a group clip raises `ItemDoubleClicked`.
+- Items with non-empty `CustomCode` show a monochrome `⌨ ` prefix before the item name,
+  in the same label area as a group clip's `▣ ` prefix (`ShowCustomCodeIndicators`; hidden in
+  Simple mode). It is a drawing-only indicator: no hit testing, no event and no cursor change,
+  so timeline clicks/drags are unchanged.
 - Mouse-down hit-tests before focusing, so committing a focused inspector edit cannot move the
   timeline under the click; a second click only opens an item when it is the one the first click
   selected. Drags: scrub; main-track right-edge trim (sped segments: source frames = timeline
@@ -227,14 +240,19 @@ item's lane keeps other items, and the height follows.
   hints. `ExportDialog`: output, CRF slider, separate preset/tune rows with selection-dependent
   grey hints, native AAC / FDK AAC / qaac with unavailable choices disabled, progress/ETA, log,
   Play / Show in folder; Simple mode collapses tune/audio rows and uses no tune/native AAC,
-  without probing optional encoders or replacing saved Advanced preferences.
+  without probing optional encoders or replacing saved Advanced preferences. `CustomCodeDialog`
+  is the resizable monospaced editor shared by project opening code and every item's code: title
+  names the scope, a hint says when the code runs, and Apply/OK/Cancel edit a draft. Apply commits
+  one undoable project edit (only when the normalised text changed) and regenerates/reloads the
+  preview; OK applies and closes; Cancel drops only unapplied draft edits. Typing never evaluates.
 - `SimpleMode.cs`: first-run `ModeChoiceDialog`, persisted View checkbox, visibility and mode
   switching. Focus moves to the timeline before units change, committing pending edits with the
   old units. Hides overlay actions/inspector, Script/F3, segment Speed/Loop/Crop, group
   button/menu entries and the group panel's Open/Ungroup. `Timeline.ShowOverlays` removes overlay
   rows, drawing, hit testing and keyboard selection while keeping output/scroll extents from the
-  full model. No project mutation; `MainWindow.xaml.cs` guards hidden shortcuts and provides
-  mode-aware Help.
+  full model. `Timeline.ShowCustomCodeIndicators` and the inspector's code panel are hidden too; code
+  still generates normally. No project mutation; `MainWindow.xaml.cs` guards hidden shortcuts and
+  provides mode-aware Help.
 - `Theme.cs`: dark native title bar via DwmSetWindowAttribute (DWMWA_USE_IMMERSIVE_DARK_MODE) on
   source initialization; older Windows may keep the native caption. Main window only.
 - `Themes/MainWindowDark.xaml`: always-dark palette and templates merged into

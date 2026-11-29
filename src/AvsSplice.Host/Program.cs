@@ -85,9 +85,10 @@ internal static class Program
                 case Command.Open:
                 {
                     var path = msg.ReadString();
+                    var workingDir = msg.ReadString();
                     var matrix = (PreviewMatrix)msg.ReadInt32();
                     CloseScript();
-                    var info = Open(path, matrix);
+                    var info = Open(path, matrix, workingDir);
                     WriteMessage(pipe, w => { w.Write((byte)Status.Ok); info.Write(w); });
                     break;
                 }
@@ -148,12 +149,18 @@ internal static class Program
         private (Clip, ScriptInfo) RequireOpen() =>
             _clip != null && _info != null ? (_clip, _info) : throw new InvalidOperationException("No script open");
 
-        private ScriptInfo Open(string path, PreviewMatrix matrix)
+        private ScriptInfo Open(string path, PreviewMatrix matrix, string workingDir)
         {
             _env = new ScriptEnvironment();
-            var source = _env.ImportFile(path);
+            // Evaluate the generated script with the project folder as the base for relative
+            // paths (opening/item code assets). Evaluating the text rather than importing the
+            // temporary file avoids resolving them from the temp-script folder.
+            var source = string.IsNullOrEmpty(workingDir)
+                ? _env.ImportFile(path)
+                : _env.Eval(File.ReadAllText(path), workingDir);
             var sourceFormat = DescribeFormat(source);
             _clip = PreviewPipeline.Build(_env, source, matrix);
+            if (!ReferenceEquals(source, _clip)) source.Dispose();
 
             var vi = _clip.Info;
             long videoBytes = vi.HasVideo ? (long)vi.Width * 4 * vi.Height : 0;

@@ -71,6 +71,10 @@ public sealed class ScriptGenerator
     private string _indent = "";
     private string _problemGroup = "";
 
+    /// <summary>Wrapper function for each item with custom code, and the code itself.</summary>
+    private readonly Dictionary<object, string> _customNames = new();
+    private readonly List<(string Name, string Code)> _customFunctions = [];
+
     /// <summary>Validation result and emission plan for one timeline (the project's or a group's).</summary>
     private sealed class TimelineData
     {
@@ -197,6 +201,7 @@ public sealed class ScriptGenerator
             .Concat(_overlaySources.Select(x => x.Media))
             .Concat(_sources.Select(x => AudioReplacement(x.Media)).OfType<MediaItem>()));
         EmitMediaLoads();
+        EmitCustomFunctions();
         foreach (var g in groups)
             EmitGroupFunction(data.First(d => d.Group == g));
         int frames = previewFrames;
@@ -258,6 +263,58 @@ public sealed class ScriptGenerator
 
     private string GroupCall(Group g) =>
         $"{GroupFunc(g)}({(_groupArgs.TryGetValue(g.Id, out var args) ? string.Join(", ", args) : "")})";
+
+    private static bool HasCode(string? code) => !string.IsNullOrWhiteSpace(code);
+
+    /// <summary>
+    /// Registers an item's custom code under a unique wrapper function. The wrapper keeps the
+    /// user's local variables out of the generated script and gives them <c>last</c>, which a
+    /// user-defined AviSynth function does not otherwise have.
+    /// </summary>
+    private void NeedCustomFunction(object item, string code)
+    {
+        if (_customNames.ContainsKey(item)) return;
+        string name = $"{Prefix}custom_{_customFunctions.Count + 1}";
+        _customNames[item] = name;
+        _customFunctions.Add((name, code));
+    }
+
+    private string CustomName(object item) => _customNames[item];
+
+    /// <summary>
+    /// Emits one wrapper function per item that has custom code. They are all at top level and
+    /// before the group functions, so item code inside a group can call opening-code helpers
+    /// (functions are visible inside functions; ordinary top-level variables are not).
+    /// </summary>
+    private void EmitCustomFunctions()
+    {
+        if (_customFunctions.Count == 0) return;
+        Line("# ---- per-item custom code ----");
+        foreach (var (name, code) in _customFunctions)
+        {
+            Line($"function {name}(clip {Prefix}custom_input) {{");
+            _indent = "    ";
+            Line($"last = {Prefix}custom_input");
+            EmitUserCode(code, "    ");
+            Line("return last");
+            _indent = "";
+            Line("}");
+            Line();
+        }
+    }
+
+    /// <summary>Emits trusted user code line by line, preserving its own indentation.</summary>
+    private void EmitUserCode(string code, string extraIndent)
+    {
+        string text = NormalizeNewlines(code).TrimEnd('\n');
+        foreach (string raw in text.Split('\n'))
+        {
+            if (raw.Length == 0) Line();
+            else Line(extraIndent + raw);
+        }
+    }
+
+    private static string NormalizeNewlines(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
 
     private void EmitMediaLoads()
     {
@@ -370,6 +427,7 @@ public sealed class ScriptGenerator
                 d.Valid.Add(seg);
                 d.Sizes[seg] = srcLen;
                 d.Lengths[seg] = len;
+                if (HasCode(seg.CustomCode)) NeedCustomFunction(seg, seg.CustomCode);
                 continue;
             }
 
@@ -387,6 +445,7 @@ public sealed class ScriptGenerator
             d.Valid.Add(seg);
             d.Sizes[seg] = seg.SourceLength;
             d.Lengths[seg] = seg.Length;
+            if (HasCode(seg.CustomCode)) NeedCustomFunction(seg, seg.CustomCode);
             if (seg.IsEmpty || media == null) continue;
             NeedMainSource(media, seg.Fit ?? _s.Fit, NormCrop(seg.Crop), seg.Out + 1);
         }
@@ -398,10 +457,13 @@ public sealed class ScriptGenerator
             if (!media.CanProvideAudio) { Error(ScriptProblemKind.Audio, "", $"{media.FileName} has no audio."); continue; }
             if (a.In < 0 || a.Out < a.In || a.Start < 0) { Error(ScriptProblemKind.Audio, "", $"Audio clip {a.Id} ({media.FileName}) has an invalid range."); continue; }
             d.Audio.Add((a, media));
+            if (HasCode(a.CustomCode)) NeedCustomFunction(a, a.CustomCode);
             if (!_audioMedia.Contains(media)) _audioMedia.Add(media);
         }
 
         d.Texts.AddRange(tl.Texts.Where(t => t.Length > 0 && t.Start >= 0 && t.Text.Length > 0));
+        foreach (var t in d.Texts)
+            if (HasCode(t.CustomCode)) NeedCustomFunction(t, t.CustomCode);
 
         foreach (var o in tl.Overlays)
         {
@@ -426,6 +488,7 @@ public sealed class ScriptGenerator
                 if (maskMedia.Kind == MediaKind.Audio) { Error(ScriptProblemKind.Overlay, "", $"{maskMedia.FileName} is audio-only and can't supply a mask."); continue; }
             }
             d.Overlays.Add((o, media, maskMedia));
+            if (HasCode(o.CustomCode)) NeedCustomFunction(o, o.CustomCode);
             if (media != null) NeedOverlaySource(media, false, OverlayIn(o, media) + o.Length);
             if (maskMedia != null) NeedOverlaySource(maskMedia, true, OverlayIn(o, maskMedia) + o.Length);
         }
@@ -507,6 +570,7 @@ public sealed class ScriptGenerator
                 ? $"{source[0]}{string.Concat(fx)}"
                 : $"{source[0]}.Trim({seg.In}, length={srcLen}){string.Concat(fx)}";
             Line($"{sv} = {expr}  # seg {i + 1}{label}: {what} [{seg.In}..{seg.In + srcLen - 1}]{extra}");
+            if (HasCode(seg.CustomCode)) Line($"{sv} = {CustomName(seg)}({sv})  # custom code");
         }
         Line();
 
@@ -618,7 +682,30 @@ public sealed class ScriptGenerator
 
             string pic = $"{Prefix}ov_pic_{k}";
             var (pw, ph) = EmitOverlayPicture(pic, o, media, n, ov);
-            string? mask = EmitOverlayMask($"{Prefix}ov_mask_{k}", o, pic, maskMedia, n, pw, ph);
+            bool hasCode = HasCode(o.CustomCode);
+            string? mask;
+            if (hasCode)
+            {
+                if (o.Mask == OverlayMask.None)
+                {
+                    Line($"{pic} = {pic}.ConvertToRGB32().ResetMask()  # custom code: opaque input alpha");
+                }
+                else
+                {
+                    string inMask = $"{Prefix}ov_inmask_{k}";
+                    EmitOverlayMask(inMask, o, pic, maskMedia, n, pw, ph, applyFades: false);
+                    Line($"{pic} = {pic}.ConvertToRGB32().AddAlphaPlane({inMask})  # custom code: input mask in alpha");
+                }
+                Line($"{pic} = {CustomName(o)}({pic})  # custom code");
+                string outMask = $"{Prefix}ov_mask_{k}";
+                Line($"{outMask} = {pic}.ShowAlpha(pixel_type=\"y\")  # custom code output alpha is the mask");
+                ApplyMaskFades(outMask, o.FadeIn, o.FadeOut, n);
+                mask = outMask;
+            }
+            else
+            {
+                mask = EmitOverlayMask($"{Prefix}ov_mask_{k}", o, pic, maskMedia, n, pw, ph);
+            }
 
             var args = new List<string> { pic };
             if (o.X != 0) args.Add($"x={o.X}");
@@ -627,7 +714,7 @@ public sealed class ScriptGenerator
             if (o.Opacity < 1) args.Add($"opacity={Float(Math.Clamp(o.Opacity, 0, 1))}");
             if (o.Mode != OverlayMode.Blend) args.Add($"mode={Quote(o.Mode.ToString().ToLowerInvariant())}");
             bool odd = pw % 2 != 0 || ph % 2 != 0;
-            if (odd && _s.PixelType is PixelType.YV12 or PixelType.YV16) args.Add("use444=true");
+            if ((odd || hasCode) && _s.PixelType is PixelType.YV12 or PixelType.YV16) args.Add("use444=true");
 
             string what = o.Kind == OverlayKind.Box ? "box" : "picture";
             string label = o.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
@@ -671,11 +758,26 @@ public sealed class ScriptGenerator
         Line($"# overlay {k}{label}: blur {w}x{h} at ({x0}, {y0}), frames {s}..{e} (strength {strength})");
         Line($"{ov} = last.Trim({s}, length={n})");
         Line($"{pic} = {ov}.BilinearResize({sw}, {sh}, {x0}, {y0}, {w}, {h}).Blur(1.0).BilinearResize({w}, {h})");
-        string? mask = EmitOverlayMask($"{Prefix}ov_mask_{k}", o, pic, null, n, w, h, ignoreMaskSetting: true);
+        bool hasCode = HasCode(o.CustomCode);
+        string? mask;
+        if (hasCode)
+        {
+            Line($"{pic} = {pic}.ConvertToRGB32().ResetMask()  # custom code: opaque input alpha");
+            Line($"{pic} = {CustomName(o)}({pic})  # custom code");
+            string outMask = $"{Prefix}ov_mask_{k}";
+            Line($"{outMask} = {pic}.ShowAlpha(pixel_type=\"y\")  # custom code output alpha is the mask");
+            ApplyMaskFades(outMask, o.FadeIn, o.FadeOut, n);
+            mask = outMask;
+        }
+        else
+        {
+            mask = EmitOverlayMask($"{Prefix}ov_mask_{k}", o, pic, null, n, w, h, ignoreMaskSetting: true);
+        }
 
         var args = new List<string> { pic, $"x={x0}", $"y={y0}" };
         if (mask != null) args.Add($"mask={mask}");
         if (o.Opacity < 1) args.Add($"opacity={Float(Math.Clamp(o.Opacity, 0, 1))}");
+        if (hasCode && _s.PixelType is PixelType.YV12 or PixelType.YV16) args.Add("use444=true");
         Line($"{ov} = Overlay({ov}, {string.Join(", ", args)})");
         string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
         string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
@@ -740,9 +842,9 @@ public sealed class ScriptGenerator
     /// none is needed. Fades are implemented by ramping this mask, so an overlay with a fade but
     /// no mask gets a plain white mask.
     /// </summary>
-    private string? EmitOverlayMask(string mask, OverlayItem o, string pic, MediaItem? maskMedia, int n, int pw, int ph, bool ignoreMaskSetting = false)
+    private string? EmitOverlayMask(string mask, OverlayItem o, string pic, MediaItem? maskMedia, int n, int pw, int ph, bool ignoreMaskSetting = false, bool applyFades = true)
     {
-        bool fades = o.FadeIn > 0 || o.FadeOut > 0;
+        bool fades = applyFades && (o.FadeIn > 0 || o.FadeOut > 0);
         bool defined = false;
         switch (ignoreMaskSetting ? OverlayMask.None : o.Mask)
         {
@@ -787,9 +889,15 @@ public sealed class ScriptGenerator
             if (!fades) return null;
             Line($"{mask} = BlankClip({pic}, length={n}, pixel_type=\"Y8\", colors=[255])  # white mask to fade");
         }
-        if (o.FadeIn > 0) Line($"{mask} = {mask}.FadeIn0({Math.Min(o.FadeIn, n)})");
-        if (o.FadeOut > 0) Line($"{mask} = {mask}.FadeOut0({Math.Min(o.FadeOut, n)})");
+        if (applyFades) ApplyMaskFades(mask, o.FadeIn, o.FadeOut, n);
         return mask;
+    }
+
+    /// <summary>Ramps an overlay/mask clip in and out. Fades are applied to the final mask.</summary>
+    private void ApplyMaskFades(string mask, int fadeIn, int fadeOut, int n)
+    {
+        if (fadeIn > 0) Line($"{mask} = {mask}.FadeIn0({Math.Min(fadeIn, n)})");
+        if (fadeOut > 0) Line($"{mask} = {mask}.FadeOut0({Math.Min(fadeOut, n)})");
     }
 
     /// <summary>
@@ -894,6 +1002,7 @@ public sealed class ScriptGenerator
             string label = a.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
             Line($"# {v}{label}: {Comment(media.FileName)} [{a.In}..{a.In + n - 1}] at frame {a.Start}");
             Line($"{v} = AudioDub(BlankClip(last, length={a.In + n}), {AudioVar(media)}).Trim({a.In}, length={n})");
+            if (HasCode(a.CustomCode)) Line($"{v} = {CustomName(a)}({v})  # custom code");
             var fx = new List<string>();
             if (Math.Abs(a.Volume - 1) > 1e-9) fx.Add($".Amplify({Float(Math.Max(0, a.Volume))})");
             if (a.FadeIn > 0) fx.Add($".FadeIn0({Math.Min(a.FadeIn, n)})");
@@ -925,6 +1034,11 @@ public sealed class ScriptGenerator
             int s = t.Start, e = Math.Min(t.End, length - 1);
             if (e < t.End)
                 Warn(ScriptProblemKind.Text, textVar, $"Text \"{Shorten(t.Text)}\" is cut off at the end of the video ({t.End - e} frames).");
+            if (HasCode(t.CustomCode))
+            {
+                EmitCustomText(k, t, s, e, length);
+                continue;
+            }
             string call = SubtitleCall(t, s, e);
             int fi = Math.Min(t.FadeIn, e - s + 1), fo = Math.Min(t.FadeOut, e - s + 1);
             Line($"# text {k}: frames {s}..{e}");
@@ -943,7 +1057,40 @@ public sealed class ScriptGenerator
         }
     }
 
-    private static string SubtitleCall(TextItem t, int first, int last)
+    /// <summary>
+    /// Text with custom code is an isolated contribution: the text is rendered onto a transparent
+    /// RGB32 canvas, the item's code processes that picture, and only then is it composited over
+    /// the underlying video. The alpha comes from a second white rendering of the same text, so
+    /// arbitrary colours (and halo) keep their coverage. No-code text keeps the direct
+    /// <c>Subtitle(last, …)</c> path.
+    /// </summary>
+    private void EmitCustomText(int k, TextItem t, int s, int e, int length)
+    {
+        int n = e - s + 1;
+        string pic = $"{Prefix}txt_{k}";
+        string cover = $"{Prefix}txt_cover_{k}";
+        string mask = $"{Prefix}txt_mask_{k}";
+        string blank = $"BlankClip(last, length={n}, width={_s.Width}, height={_s.Height}, pixel_type=\"RGB32\", color=$000000)";
+        Line($"# text {k}: frames {s}..{e} (custom code)");
+        Line($"{pic} = {blank}");
+        Line($"{pic} = {pic}.{SubtitleCall(t, 0, n - 1)}");
+        Line($"{cover} = {blank}");
+        Line($"{cover} = {cover}.{SubtitleCall(t, 0, n - 1, asMask: true)}");
+        Line($"{mask} = {cover}.ShowRed(pixel_type=\"y\")  # white text rendering = coverage");
+        Line($"{pic} = {pic}.ResetMask().AddAlphaPlane({mask})");
+        Line($"{pic} = {CustomName(t)}({pic})  # custom code");
+        Line($"{mask} = {pic}.ShowAlpha(pixel_type=\"y\")  # custom code output alpha is the mask");
+        ApplyMaskFades(mask, t.FadeIn, t.FadeOut, n);
+
+        string args = $"{pic}, mask={mask}";
+        if (_s.PixelType is PixelType.YV12 or PixelType.YV16) args += ", use444=true";
+        Line($"{pic} = Overlay(last.Trim({s}, length={n}), {args})");
+        string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
+        string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
+        Line($"last = {before}{pic}{after}");
+    }
+
+    private static string SubtitleCall(TextItem t, int first, int last, bool asMask = false)
     {
         string text = t.Text.Replace("\r\n", "\n").Replace('\r', '\n');
         bool multiline = text.Contains('\n');
@@ -954,8 +1101,10 @@ public sealed class ScriptGenerator
         args.Add($"last_frame={last}");
         args.Add($"font={QuoteAny(t.Font)}");
         args.Add($"size={Float(t.Size)}");
-        args.Add($"text_color={Color(t.Color)}");
-        args.Add(t.HaloColor is int h ? $"halo_color={Color(h)}" : "halo_color=$FF000000");
+        args.Add(asMask ? "text_color=$00FFFFFF" : $"text_color={Color(t.Color)}");
+        args.Add(asMask
+            ? (t.HaloColor is int ? "halo_color=$00FFFFFF" : "halo_color=$FF000000")
+            : (t.HaloColor is int h ? $"halo_color={Color(h)}" : "halo_color=$FF000000"));
         args.Add($"align={Math.Clamp(t.Align, 1, 9)}");
         if (multiline) args.Add("lsp=0");
         if (!t.Bold) args.Add("bold=false");
@@ -976,7 +1125,7 @@ public sealed class ScriptGenerator
         Header();
         if (media.Kind == MediaKind.Audio)
         {
-            EmitSourcePreamble([media]);
+            EmitSourcePreamble([media], includeOpeningCode: false);
             string a = AudioVar(media);
             string n = Prefix + "frames";
             string v = Prefix + "blank";
@@ -988,7 +1137,7 @@ public sealed class ScriptGenerator
             return Result(media.Info is { } info ? Math.Max(1, (int)Math.Ceiling(info.DurationSeconds * _s.Fps.Value)) : 0);
         }
         NeedMainSourceAudio(media);
-        EmitSourcePreamble(AudioReplacement(media) is { } rep ? [media, rep] : [media]);
+        EmitSourcePreamble(AudioReplacement(media) is { } rep ? [media, rep] : [media], includeOpeningCode: false);
         if (_audioMedia.Count > 0)
         {
             foreach (var m in _audioMedia) EmitAudioLoad(AudioVar(m), m);
@@ -1029,9 +1178,10 @@ public sealed class ScriptGenerator
         ? $"LWLibavAudioSource({Quote(media.Path)}{(media.Kind == MediaKind.Video ? ", av_sync=true" : "")})"
         : $"FFAudioSource({Quote(media.Path)})";
 
-    private void EmitSourcePreamble(IEnumerable<MediaItem> media)
+    private void EmitSourcePreamble(IEnumerable<MediaItem> media, bool includeOpeningCode = true)
     {
         var all = media.Distinct().ToList();
+        bool hasOpeningCode = includeOpeningCode && HasCode(_project.OpeningCode);
         if (all.Any(m => m.Kind != MediaKind.Image && !m.IsScript))
         {
             string? plugin = UseLsmash ? _options.LsmashPath : _options.Ffms2Path;
@@ -1039,8 +1189,12 @@ public sealed class ScriptGenerator
             Line(string.IsNullOrEmpty(plugin)
                 ? $"# {name} path not configured – relying on plugin autoload"
                 : $"LoadPlugin({Quote(plugin)})");
-            Line();
+            if (!hasOpeningCode) Line();
         }
+
+        // Opening code is project-wide and belongs immediately after the decoder LoadPlugin,
+        // before generated helpers/media and any imported script source.
+        if (hasOpeningCode) EmitOpeningCode();
 
         var scripts = all.Where(m => m.IsScript).ToList();
         if (scripts.Count == 0) return;
@@ -1050,6 +1204,14 @@ public sealed class ScriptGenerator
         Line("}");
         foreach (var m in scripts)
             Line($"{ScriptVar(m)} = {Prefix}import_source({Quote(m.Path)})");
+        Line();
+    }
+
+    /// <summary>Project-wide opening code, emitted once near the top of the generated script.</summary>
+    private void EmitOpeningCode()
+    {
+        Line("# ---- project opening code ----");
+        EmitUserCode(_project.OpeningCode, "");
         Line();
     }
 

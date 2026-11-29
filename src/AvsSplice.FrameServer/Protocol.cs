@@ -14,7 +14,7 @@ public static class Protocol
     public enum Command : byte
     {
         Hello = 1,      // -> Ok(int version)
-        Open = 2,       // string path, string matrix -> Ok(ScriptInfo) | Error
+        Open = 2,       // string path, string workingDir, int matrix -> Ok(ScriptInfo) | Error
         GetFrame = 3,   // int n -> Ok (BGRA in shared memory at VideoOffset) | Error
         GetAudio = 4,   // long start, int count -> Ok (float32 interleaved at AudioOffset) | Error
         Close = 5,      // -> Ok
