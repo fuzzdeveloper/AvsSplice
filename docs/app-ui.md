@@ -28,7 +28,7 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   generated timeline shows the first generator error in the preview placeholder.
 - Files: New/Open/Save (also writes `<name>.avs` beside the `.avsproj`), import, source viewer
   (in/out marks, add / update segment), split/delete, undo/redo. File → Project settings… and
-  File → Project opening code… are the two project-wide dialogs (the root inspector has both
+  File → Project custom code… are the two project-wide dialogs (the root inspector has both
   buttons; inside a group both are hidden). All add/edit/delete paths
   target `CurrentTimeline`; group clips cannot be split and open the group instead; deleting a
   group clip asks first and removes its definition with it. Deletes and splits end with a
@@ -75,14 +75,16 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
 - `InspectorLabel` adds a left margin at `Grid.Column=2`; overlay Opacity spans columns 1–3. The
   overlay-kind description and item action buttons (Delete / Edit in source viewer) are gone;
   Project → Custom AviSynth code and Project → Settings are the project-level push buttons (both hidden
-  inside a group, where the fades panel remains), the group panel has Open/Ungroup,
+  inside a group, where the fades panel remains). `ProjectWideButtons` sits below the fades
+  grid in a wrapping StackPanel, with the same top spacing as item code buttons. The group panel has Open/Ungroup,
   and the text Bold/Italic checkboxes remain. Empty main-track clips make `SegLength` editable
   and show `SegEmptyColor`, hiding source range, speed/loop, crop/scaling and audio fields in
   `SegmentFields`; Label and transitions stay.
 - A single selected timeline item shows a **Custom AviSynth code** button at the bottom of its
   normal properties panel, outside the property grid (`SegmentCodeButton`, `OverlayCodeButton`,
   `TextCodeButton`, `AudioCodeButton`). There is no separate code group and no line-count label.
-  The button opens the same resizable `CustomCodeDialog` used by project opening code. It is
+  The button opens the same resizable `CustomCodeDialog` used by project opening code
+  (titled `Custom AviSynth code — Project`, matching the per-item title format). It is
   available for segments (including group clips), overlays/boxes/blurs, text and audio, and is
   hidden in Simple mode and for multi-selection.
 

@@ -66,7 +66,7 @@ public partial class MainWindow
             "Runs after the source decoder is loaded, and before generated helpers, media and timeline code. " +
             "Use it for extra LoadPlugin calls and helper functions. Relative paths resolve from the project folder. " +
             "It is project-wide and is also available inside group previews.";
-        new CustomCodeDialog(this, "Project opening code", hint, _project.OpeningCode, text =>
+        new CustomCodeDialog(this, "Custom AviSynth code — Project", hint, _project.OpeningCode, text =>
         {
             if (text == _project.OpeningCode) return;
             Checkpoint("Change opening code");

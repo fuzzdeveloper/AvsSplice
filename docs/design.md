@@ -24,6 +24,10 @@ code button, and the timeline `⌨` item-label indicator uses the same dialog wi
 semantics and undo checkpoints. The project buttons are hidden inside groups; Simple mode hides
 the per-item code buttons and indicator (the label drawing only) but still generates the code.
 294 tests pass (CustomCodeTests + a FrameServer working-directory test).
+Project-wide inspector buttons now sit below the fades grid in a wrapping StackPanel,
+matching the bottom placement and spacing of item Custom AviSynth code buttons.
+The waveform runtime test now discovers decoder plugins through the app's `Tools` resolver
+and saved app settings instead of a machine-specific FFMS2 path; all 294 tests pass here.
 
 Earlier: **prefixed, readable script variable and group function names** (prep for M4 custom
 code): every generated AviSynth variable and helper/group function now uses the `avssplice_`
