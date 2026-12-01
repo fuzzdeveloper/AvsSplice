@@ -6,7 +6,7 @@ namespace AvsSplice.Core.Generation;
 
 public sealed class GeneratorOptions
 {
-    /// <summary>Full path to ffms2.dll (emitted as LoadPlugin for sources decoded by FFMS2).</summary>
+    /// <summary>Full path to ffms2.dll (always loaded when FFMS2 is selected).</summary>
     public string? Ffms2Path { get; set; }
     /// <summary>Full path to LSMASHSource.dll (its dependent FFmpeg DLLs stay beside it).</summary>
     public string? LsmashPath { get; set; }
@@ -1172,28 +1172,51 @@ public sealed class ScriptGenerator
     private bool UseLsmash => _s.SourceLoader == SourceLoader.LSMASHWorks;
 
     private string VideoSource(string path) =>
-        $"{(UseLsmash ? "LWLibavVideoSource" : "FFVideoSource")}({path}, fpsnum={_s.Fps.Num}, fpsden={_s.Fps.Den})";
+        $"ProjectVideoSource({path}, fpsnum={_s.Fps.Num}, fpsden={_s.Fps.Den})";
 
-    private string AudioSource(MediaItem media) => UseLsmash
-        ? $"LWLibavAudioSource({Quote(media.Path)}{(media.Kind == MediaKind.Video ? ", av_sync=true" : "")})"
-        : $"FFAudioSource({Quote(media.Path)})";
+    private string AudioSource(MediaItem media) =>
+        $"ProjectAudioSource({Quote(media.Path)}{(media.Kind == MediaKind.Video ? ", av_sync=true" : "")})";
+
+    private void EmitProjectSourceFunctions()
+    {
+        // Forward undefined optionals unchanged: the selected plugin retains its native defaults.
+        // Shared options in FFMS2 and LWLibav (not LSMASH*Source), with FFMS2 names for aliases.
+        string trackArg = UseLsmash ? "stream_index" : "track";
+        string colorArg = UseLsmash ? "format" : "colorspace";
+        Line("# ---- project source loaders (available to custom code) ----");
+        Line("function ProjectVideoSource(string source, int \"track\", bool \"cache\", string \"cachefile\", int \"fpsnum\", int \"fpsden\", int \"threads\", string \"colorspace\") {");
+        Line($"    return {(UseLsmash ? "LWLibavVideoSource" : "FFVideoSource")}(source, {trackArg}=track, cache=cache, cachefile=cachefile, fpsnum=fpsnum, fpsden=fpsden, threads=threads, {colorArg}=colorspace)");
+        Line("}");
+        // av_sync is a portable convenience in addition to the shared audio parameters.
+        // FFMS2: -1 aligns to the first video track; -3 disables delay adjustment.
+        Line("function ProjectAudioSource(string source, int \"track\", bool \"cache\", string \"cachefile\", float \"drc_scale\", bool \"av_sync\", int \"fill_gaps\") {");
+        // FFMS2's automatic (-1) gap policy has no LWLibav equivalent; expose explicit 0/1 only.
+        Line("    Assert(!Defined(fill_gaps) || fill_gaps == 0 || fill_gaps == 1, \"ProjectAudioSource: fill_gaps must be 0 (off) or 1 (on)\")");
+        if (UseLsmash)
+            Line("    return LWLibavAudioSource(source, stream_index=track, cache=cache, cachefile=cachefile, drc_scale=drc_scale, av_sync=av_sync, fill_agaps=fill_gaps)");
+        else
+        {
+            Line("    avssplice_adjustdelay = Defined(av_sync) ? (av_sync ? -1 : -3) : av_sync");
+            Line("    return FFAudioSource(source, track=track, cache=cache, cachefile=cachefile, drc_scale=drc_scale, adjustdelay=avssplice_adjustdelay, fill_gaps=fill_gaps)");
+        }
+        Line("}");
+        Line();
+    }
 
     private void EmitSourcePreamble(IEnumerable<MediaItem> media, bool includeOpeningCode = true)
     {
         var all = media.Distinct().ToList();
         bool hasOpeningCode = includeOpeningCode && HasCode(_project.OpeningCode);
-        if (all.Any(m => m.Kind != MediaKind.Image && !m.IsScript))
-        {
-            string? plugin = UseLsmash ? _options.LsmashPath : _options.Ffms2Path;
-            string name = UseLsmash ? "LSMASHSource.dll" : "ffms2.dll";
-            Line(string.IsNullOrEmpty(plugin)
-                ? $"# {name} path not configured – relying on plugin autoload"
-                : $"LoadPlugin({Quote(plugin)})");
-            if (!hasOpeningCode) Line();
-        }
+        // Custom code can decode files even when this timeline only contains images/empty clips.
+        string? plugin = UseLsmash ? _options.LsmashPath : _options.Ffms2Path;
+        string name = UseLsmash ? "LSMASHSource.dll" : "ffms2.dll";
+        Line(string.IsNullOrEmpty(plugin)
+            ? $"# {name} path not configured – relying on plugin autoload"
+            : $"LoadPlugin({Quote(plugin)})");
+        Line();
+        EmitProjectSourceFunctions();
 
-        // Opening code is project-wide and belongs immediately after the decoder LoadPlugin,
-        // before generated helpers/media and any imported script source.
+        // Opening code can use the project source wrappers, before other helpers/media/imports.
         if (hasOpeningCode) EmitOpeningCode();
 
         var scripts = all.Where(m => m.IsScript).ToList();

@@ -160,7 +160,7 @@ public class M3cTests
         Assert.Contains("avssplice_video_kiosk_crop_2 = avssplice_video_kiosk_crop_2.Crop(2, 0, -4, 0)", s);
         Assert.Contains(g.Warnings, w => w.Text.Contains("rounded"));
         Assert.Contains("avssplice_seg_1 = avssplice_video_kiosk.Trim(0", s);
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(s, @"^avssplice_video_kiosk_crop = FFVideoSource", System.Text.RegularExpressions.RegexOptions.Multiline));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(s, @"^avssplice_video_kiosk_crop = ProjectVideoSource", System.Text.RegularExpressions.RegexOptions.Multiline));
     }
 
     [Fact]

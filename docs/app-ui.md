@@ -86,7 +86,13 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   The button opens the same resizable `CustomCodeDialog` used by project opening code
   (titled `Custom AviSynth code — Project`, matching the per-item title format). It is
   available for segments (including group clips), overlays/boxes/blurs, text and audio, and is
-  hidden in Simple mode and for multi-selection.
+  hidden in Simple mode and for multi-selection. Simple mode also hides the project custom-code
+  button and File menu item (the project Settings button remains); the project-code entry point
+  is guarded too. Existing project/item code is preserved and still runs in preview/export.
+  Every code dialog's hint mentions
+  `ProjectVideoSource(path)` / `ProjectAudioSource(path)` for portable decoding with the selected
+  loader. These functions are defined before project code, and the selected plugin is loaded
+  even for image-only group previews (see `IMPLEMENTATION.md` for parameters).
 
 ## Groups
 

@@ -316,13 +316,13 @@ public class ScriptGeneratorTests
         Assert.Empty(g.Errors);
         Assert.Contains("LoadPlugin(\"C:\\ffms\\ffms2.dll\")", s);
         // Media loaded once even though used twice.
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(s, @"^avssplice_video_kiosk = FFVideoSource", System.Text.RegularExpressions.RegexOptions.Multiline));
-        Assert.Contains("avssplice_video_kiosk = FFVideoSource(\"D:\\v\\kiosk.mp4\", fpsnum=30, fpsden=1)", s);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(s, @"^avssplice_video_kiosk = ProjectVideoSource", System.Text.RegularExpressions.RegexOptions.Multiline));
+        Assert.Contains("avssplice_video_kiosk = ProjectVideoSource(\"D:\\v\\kiosk.mp4\", fpsnum=30, fpsden=1)", s);
         Assert.Contains("29.94 fps -> 30 fps", s);
         // 640x424 letterboxed into 1920x1080: scale 2.547 -> 1630x1080, pillarbox 144/146.
         Assert.Contains("avssplice_video_small = avssplice_video_small.BilinearResize(1630, 1080).AddBorders(144, 0, 146, 0, color=$000000)", s);
         Assert.Contains("BlankClip(avssplice_video_small, audio_rate=48000, channels=2, sample_type=\"float\")", s);
-        Assert.DoesNotContain("avssplice_audio_kiosk = FFAudioSource(\"D:\\v\\kiosk.mp4\").ConvertAudioToFloat().ResampleAudio", s);
+        Assert.DoesNotContain("avssplice_audio_kiosk = ProjectAudioSource(\"D:\\v\\kiosk.mp4\", av_sync=true).ConvertAudioToFloat().ResampleAudio", s);
         Assert.Contains("avssplice_seg_1 = avssplice_video_kiosk.Trim(100, length=100)", s);
         Assert.Contains("avssplice_seg_3 = avssplice_video_kiosk.Trim(300, length=30)", s);
         Assert.Contains("last = Dissolve(last, avssplice_seg_2, 10)", s);
@@ -350,7 +350,7 @@ public class ScriptGeneratorTests
         Assert.Contains("avssplice_video_fraps = avssplice_video_fraps.BilinearResize(1920, 1080)  # fit", s);
         Assert.DoesNotContain("AddBorders", s);
         Assert.DoesNotContain("ConvertToYV12", s);
-        Assert.Contains("avssplice_audio_fraps = FFAudioSource(\"D:\\v\\fraps.avi\").ConvertAudioToFloat().ResampleAudio(48000)", s);
+        Assert.Contains("avssplice_audio_fraps = ProjectAudioSource(\"D:\\v\\fraps.avi\", av_sync=true).ConvertAudioToFloat().ResampleAudio(48000)", s);
         Assert.Contains("avssplice_audio_fraps = MergeChannels(avssplice_audio_fraps, avssplice_audio_fraps)", s);
         Assert.DoesNotContain("# variable frame rate", s);
     }
@@ -463,11 +463,11 @@ public class ScriptGeneratorTests
 
         var g = ScriptGenerator.Generate(p);
         Assert.Empty(g.Errors);
-        Assert.Contains("avssplice_video_my_clip = FFVideoSource(\"D:\\dir1\\My Clip!.mp4\"", g.Text);
-        Assert.Contains("avssplice_video_my_clip_2 = FFVideoSource(\"D:\\dir2\\my-clip.mkv\"", g.Text);
-        Assert.Contains("avssplice_video_m3 = FFVideoSource(\"D:\\dir3\\日本語.mp4\"", g.Text);
+        Assert.Contains("avssplice_video_my_clip = ProjectVideoSource(\"D:\\dir1\\My Clip!.mp4\"", g.Text);
+        Assert.Contains("avssplice_video_my_clip_2 = ProjectVideoSource(\"D:\\dir2\\my-clip.mkv\"", g.Text);
+        Assert.Contains("avssplice_video_m3 = ProjectVideoSource(\"D:\\dir3\\日本語.mp4\"", g.Text);
         // Video a's audio is decoded once and shared between main-track AudioDub and the audio lane.
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(g.Text, @"^avssplice_audio_my_clip = FFAudioSource", System.Text.RegularExpressions.RegexOptions.Multiline));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(g.Text, @"^avssplice_audio_my_clip = ProjectAudioSource", System.Text.RegularExpressions.RegexOptions.Multiline));
         Assert.Contains("AudioDub(avssplice_video_my_clip, avssplice_audio_my_clip)", g.Text);
         Assert.Contains("AudioDub(BlankClip(last, length=30), avssplice_audio_my_clip)", g.Text);
     }

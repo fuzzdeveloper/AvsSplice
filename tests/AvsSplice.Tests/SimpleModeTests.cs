@@ -219,6 +219,52 @@ public class SimpleModeTests
         }
     });
 
+    [Fact]
+    public void ProjectCustomCode_IsHiddenInSimpleModeButStillGeneratedAndApplied() => OnSta(() =>
+    {
+        var previousToolsSettings = Tools.Settings;
+        var window = new MainWindow();
+        var settings = (AppSettings)typeof(MainWindow).GetField("_settings", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+        bool? previousMode = settings.SimpleMode;
+        try
+        {
+            var project = new Project { Settings = new() { Width = 32, Height = 32, PixelType = PixelType.RGB32 },
+                OpeningCode = "function avssplice_mode_test(clip c) { return c.Invert() }" };
+            Edits.AddEmptyClip(project, 5, 0x101010).CustomCode = "avssplice_mode_test()";
+            typeof(MainWindow).GetField("_project", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, project);
+            ((TimelineView)window.FindName("Timeline")).Project = project;
+            string original = AvsSplice.Core.ProjectFile.Serialize(project);
+            string? generated = null;
+            foreach (bool simple in new[] { false, true, false })
+            {
+                settings.SimpleMode = simple;
+                typeof(MainWindow).GetMethod("ApplySimpleMode", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+                var expected = simple ? Visibility.Collapsed : Visibility.Visible;
+                Assert.Equal(expected, ((Button)window.FindName("ProjectOpeningCodeButton")).Visibility);
+                Assert.Equal(expected, ((MenuItem)window.FindName("ProjectCustomCodeMenu")).Visibility);
+                Assert.Equal(Visibility.Visible, ((Button)window.FindName("ProjectSettingsButton")).Visibility);
+                if (simple)
+                    typeof(MainWindow).GetMethod("OpenProjectOpeningCode", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+                Assert.Equal(original, AvsSplice.Core.ProjectFile.Serialize(project));
+                string script = AvsSplice.Core.Generation.ScriptGenerator.Generate(project).Text;
+                generated ??= script;
+                Assert.Equal(generated, script);
+                using var env = new AvsSplice.Avs.ScriptEnvironment();
+                using var clip = env.Eval(script);
+                var pixels = new byte[32 * 32 * 4];
+                clip.CopyFrameBgra(0, pixels, 32 * 4);
+                Assert.InRange(pixels[0], 235, 245); // Custom opening helper + item code still invert 0x10 to 0xEF.
+            }
+        }
+        finally
+        {
+            settings.SimpleMode = previousMode;
+            Tools.Settings = previousToolsSettings;
+            ((PreviewPanel)window.FindName("Preview")).Shutdown();
+            ((IDisposable)typeof(MainWindow).GetField("_measurer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!).Dispose();
+        }
+    });
+
     /// <summary>WPF needs STA. These tests exercise properties/dialog OK, never mouse gestures.</summary>
     private static void OnSta(Action action)
     {

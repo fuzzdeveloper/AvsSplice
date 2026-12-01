@@ -59,11 +59,13 @@ public partial class MainWindow
 
     private void OpenProjectOpeningCode()
     {
+        if (SimpleMode) return;
+
         // Commit pending inspector edits before the project changes.
         FocusManager.SetFocusedElement(this, Timeline);
         Keyboard.Focus(Timeline);
         const string hint =
-            "Runs after the source decoder is loaded, and before generated helpers, media and timeline code. " +
+            "Runs after the source decoder and ProjectVideoSource/ProjectAudioSource helpers are loaded, and before media and timeline code. " +
             "Use it for extra LoadPlugin calls and helper functions. Relative paths resolve from the project folder. " +
             "It is project-wide and is also available inside group previews.";
         new CustomCodeDialog(this, "Custom AviSynth code — Project", hint, _project.OpeningCode, text =>

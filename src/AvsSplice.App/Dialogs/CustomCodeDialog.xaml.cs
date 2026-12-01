@@ -17,7 +17,7 @@ public partial class CustomCodeDialog : Window
         InitializeComponent();
         Owner = owner;
         Title = title;
-        HintText.Text = hint;
+        HintText.Text = hint + " Use ProjectVideoSource(path) / ProjectAudioSource(path) to load files with the project's selected source loader.";
         CodeBox.Text = code;
         _baseline = Normalize(code);
         _apply = apply;

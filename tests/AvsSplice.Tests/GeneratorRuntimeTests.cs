@@ -14,7 +14,7 @@ namespace AvsSplice.Tests;
 public class GeneratorRuntimeTests(ITestOutputHelper output)
 {
     private const string FfprobePath = @"C:\Users\Fuzz\bin\ffprobe.exe";
-    private const string Ffms2Path = @"C:\Users\Fuzz\bin\ffms\x64\ffms2.dll";
+    private static string? Ffms2Path => TestSourceTools.Discover().Ffms2Path;
 
     private static string? VidsDir
     {

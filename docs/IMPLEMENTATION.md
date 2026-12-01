@@ -200,10 +200,12 @@ AvsSplice.slnx
   - Per-item working variables: segments `avssplice_seg_<n>`, overlays `avssplice_ov_<n>` (with
     `avssplice_ov_pic_<n>` and `avssplice_ov_mask_<n>`), audio clips `avssplice_aud_<n>`, text
     `avssplice_txt_<n>`, main-audio ducking `avssplice_duck`, helpers `avssplice_import_source`
-    and `avssplice_downmix51`. AviSynth's implicit `last` stays `last`.
+    and `avssplice_downmix51`. AviSynth's implicit `last` stays `last`; the public custom-code
+    source API deliberately uses `ProjectVideoSource` / `ProjectAudioSource` instead of the prefix.
   - Custom code wrappers are `avssplice_custom_<n>(clip avssplice_custom_input)` (registered in
     timeline order). They set `last = avssplice_custom_input`, emit the user's lines, then
-    `return last`. `Project.OpeningCode` is emitted once after the decoder line; wrappers are
+    `return last`. `Project.OpeningCode` is emitted once after the decoder line and project source
+    helpers; per-item wrappers are
     emitted after the media loads and before group functions, so opening helper functions are
     visible inside them (ordinary top-level variables are not, as with any AviSynth function).
 - `CollectGroups` walks groups innermost first; `EmitScript` emits one
@@ -218,21 +220,22 @@ AvsSplice.slnx
   group can be repaired.
 - Emitted order:
   1. header comment, `LoadPlugin` for the selected decoder (FFMS2 or L-SMASH; paths from app
-     tool discovery via `GeneratorOptions`), then project opening code (if non-empty), then one
-     scoped `Import(path, utf8=true)` via `avssplice_import_source` per used `.avs` source (keeps
-     child locals out of the parent scope; functions, globals and plugins are shared, and relative
-     paths resolve in the child's directory). Opening code is emitted at the same position when
-     there is no decoder load line.
+     tool discovery via `GeneratorOptions`, autoload comment when no path is configured). This is
+     unconditional, including image-only/empty/script-only projects, group previews and Source.
+     Next come `ProjectVideoSource` / `ProjectAudioSource` (see below), then project opening code
+     (if non-empty), then one scoped `Import(path, utf8=true)` via `avssplice_import_source` per
+     used `.avs` source (keeps child locals out of the parent scope; functions, globals and plugins
+     are shared, and relative paths resolve in the child's directory).
   2. audio media `avssplice_audio_<stem>` (emitted first so main-track video and audio tracks
-     share a single decoder) from `FFAudioSource`/`LWLibavAudioSource` (L-SMASH adds
-     `av_sync=true`) or the imported clip's audio → `ConvertAudioToFloat` → `ResampleAudio` →
+     share a single decoder) from `ProjectAudioSource` (`av_sync=true` for videos)
+     or the imported clip's audio → `ConvertAudioToFloat` → `ResampleAudio` →
      channel fix (`ConvertToMono`/`MergeChannels`/stereo downmix/`GetChannel`/silent padding).
      Six channels into stereo use `avssplice_downmix51`, which checks the decoded speaker mask
      (`0x3F` back, `0x60F` side): centre and respective surround each at −3 dB relative to their
      front, fixed headroom, no LFE; unknown masks keep the first two channels. For `.avs` inputs
      the mask is queried on the original clip (`KillVideo` clears it in AviSynth+ 3.7.4).
   3. video media `avssplice_video_<stem>` — one variable per (media, fit, crop) of the main track:
-     `FFVideoSource(path, fpsnum, fpsden)` / `LWLibavVideoSource(...)` (fps/VFR by timestamp),
+     `ProjectVideoSource(path, fpsnum, fpsden)` (fps/VFR by timestamp),
      `ImageSource(..., pixel_type="RGB32").AssumeFPS`, or the imported clip with `ChangeFPS`
      (also used for script overlays); `ConvertBits(8)` for >8-bit; `ColorYUV(levels="PC->TV")`
      for known full range; `Crop(l, t, -r, -b)` rounded to the chroma subsampling; the fit
@@ -241,7 +244,7 @@ AvsSplice.slnx
      (or replacement audio, or `BlankClip` silence).
   4. overlay media `avssplice_overlay_<stem>` / masks `avssplice_mask_<stem>` at **native** size
      in their own format (images `ImageSource(pixel_type="RGB32")`, masks `"Y8"`; videos selected
-     `FFVideoSource`/`LWLibavVideoSource` plus `ConvertToY()` and `ColorYUV(levels="TV->PC")` for
+     `ProjectVideoSource` plus `ConvertToY()` and `ColorYUV(levels="TV->PC")` for
      masks).
   5. segments: empty clips are `BlankClip` with explicit size, pixel type, rational fps, silent
      float audio and `EmptyColor` (no source loading); regular ones
@@ -277,6 +280,44 @@ AvsSplice.slnx
      via `ShowRed(...)`; that goes into alpha, the wrapper runs, the returned alpha is faded and
      the picture is `Overlay`ed back over `last.Trim(s, length=n)`.
   10. global `FadeIn0`/`FadeOut0`; `return last`.
+
+### Portable source functions (also available in custom code)
+
+Every generated script defines these after loading the selected decoder, immediately before
+project opening code (Source previews omit opening code but keep the functions):
+
+```avs
+function ProjectVideoSource(string source, int "track", bool "cache", string "cachefile", int "fpsnum", int "fpsden", int "threads", string "colorspace")
+function ProjectAudioSource(string source, int "track", bool "cache", string "cachefile", float "drc_scale", bool "av_sync", int "fill_gaps")
+```
+
+- Video delegates to `FFVideoSource` or `LWLibavVideoSource`; audio to `FFAudioSource` or
+  `LWLibavAudioSource`. Only the wrapper bodies call the native decoders. No automatic fit,
+  pixel conversion, rate conversion or audio/video combination is done inside the wrappers.
+- `track` maps to LWLibav's `stream_index` (zero-based container stream index, not the ordinal
+  within video/audio streams). Omitted/`track=-1` automatic selection is plugin-specific: FFMS2
+  chooses the first stream, LWLibav prefers the largest video/default audio stream.
+- `colorspace` maps to LWLibav's `format`. Use a pixel-format name supported by both installed
+  plugins (e.g. `RGB32` or `YUV420P8`). Decoder-specific output-format extensions aren't portable.
+- `av_sync=true` maps to LWLibav `av_sync=true` / FFMS2 `adjustdelay=-1` (align to video);
+  `false` maps to LWLibav false / FFMS2 `adjustdelay=-3` (no adjustment). Generated audio from
+  videos explicitly passes true, retaining the existing alignment policy. Native automatic
+  video-track choice can differ for multi-video-stream files.
+- `fill_gaps` maps to LWLibav `fill_agaps`; accepts explicit 0 (off) or 1 (on). FFMS2's automatic
+  `-1` policy has no LWLibav equivalent and is rejected if explicitly requested.
+- All options are optional and forwarded undefined when omitted, preserving the selected
+  plugin's defaults (including cache name/extension, DRC and audio sync). In custom code,
+  explicitly set options where identical policy is required across decoders. Cache files are
+  plugin-specific and must not be shared across loaders.
+- Seek mode options aren't exposed: the plugins' integer policies aren't equivalent. Neither
+  are plugin-specific resize/timecode/decoder/hardware options. Source signatures were checked
+  against upstream `FFMS/ffms2` (`src/avisynth/avisynth.cpp`) and
+  `HomeOfAviSynthPlusEvolution/L-SMASH-Works` (`AviSynth/lsmashsource.cpp`, `lwlibav_source.cpp`),
+  and the available DLLs' registration strings. Runtime tests use both installed plugins.
+- `ProjectSourceTests` creates tiny multi-stream FFV1/PCM media with FFmpeg, exercises defaults
+  and every shared option/alias, then evaluates both the whole project and an image-only group
+  whose opening/item code calls these functions. `TestSourceTools` uses app settings/discovery
+  and restores the global settings afterward.
 
 ### Export
 

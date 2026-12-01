@@ -124,7 +124,7 @@
                 <MenuItem Header="_Export video…" InputGestureText="Ctrl+E" Command="{StaticResource ExportCommand}" />
                 <Separator />
                 <MenuItem Header="Project _settings…" Click="OnProjectSettings" />
-                <MenuItem Header="Project _custom code…" Click="OnProjectOpeningCode" />
+                <MenuItem x:Name="ProjectCustomCodeMenu" Header="Project _custom code…" Click="OnProjectOpeningCode" />
                 <MenuItem Header="_Options…" Click="OnOptions" />
                 <Separator />
                 <MenuItem Header="E_xit" Click="OnExit" />

@@ -23,11 +23,12 @@ public sealed class ScriptMediaTests : IDisposable
         string projectPath = Path.Combine(_dir, "outer.avsproj");
         ProjectFile.Save(project, projectPath);
         project = ProjectFile.Load(projectPath);
-        var g = ScriptGenerator.Generate(project, new() { Ffms2Path = "should-not-be-loaded.dll" });
+        var g = ScriptGenerator.Generate(project);
         Assert.Empty(g.Errors);
-        Assert.DoesNotContain("LoadPlugin", g.Text);
-        Assert.DoesNotContain("FFVideoSource", g.Text);
-        Assert.DoesNotContain("FFAudioSource", g.Text);
+        Assert.Contains("function ProjectVideoSource", g.Text);
+        Assert.Contains("function ProjectAudioSource", g.Text);
+        Assert.DoesNotContain("= ProjectVideoSource(", g.Text);
+        Assert.DoesNotContain("= ProjectAudioSource(", g.Text);
 
         using var env = new ScriptEnvironment();
         using var preview = env.Eval(ScriptGenerator.GenerateMediaPreview(project, project.Media[0]).Text);

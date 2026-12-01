@@ -42,6 +42,7 @@ public partial class MainWindow
             AddMenuOverlay, AddMenuBox, AddMenuBlur, AddAsOverlayMenu,
             GroupButton, EditGroup, EditUngroup, OpenGroupButton, UngroupGroupButton,
             SegmentCodeButton, OverlayCodeButton, TextCodeButton, AudioCodeButton,
+            ProjectOpeningCodeButton, ProjectCustomCodeMenu,
         }) element.Visibility = advanced;
         if (SimpleMode) SetMultiSelect(false);
         else UpdateGroupButtons();  // re-enable controls that were disabled in Simple mode

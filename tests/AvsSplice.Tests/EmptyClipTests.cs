@@ -84,18 +84,19 @@ public class EmptyClipTests
     }
 
     [Fact]
-    public void Generator_UsesProjectFormatAndSilentAudio_WithoutSourcePlugins()
+    public void Generator_UsesProjectFormatAndSilentAudio_WithSelectedSourcePlugin()
     {
         var p = new Project { Settings = new() { Width = 96, Height = 64, Fps = new(30000, 1001) } };
         Edits.AddEmptyClip(p, length: 75, color: 0x204060);
-        var g = ScriptGenerator.Generate(p, new() { Ffms2Path = "must-not-load.dll" });
+        var g = ScriptGenerator.Generate(p, new() { Ffms2Path = "ffms2.dll" });
         Assert.Empty(g.Errors);
         Assert.Empty(g.Warnings);
         Assert.Equal(75, g.FrameCount);
         Assert.Contains("BlankClip(length=75, width=96, height=64, fps=30000, fps_denominator=1001", g.Text);
         Assert.Contains("audio_rate=48000, channels=2, sample_type=\"float\", color=$204060", g.Text);
-        Assert.DoesNotContain("LoadPlugin", g.Text);
-        Assert.DoesNotContain("FFVideoSource", g.Text);
+        Assert.Contains("LoadPlugin(\"ffms2.dll\")", g.Text);
+        Assert.Contains("function ProjectVideoSource", g.Text);
+        Assert.DoesNotContain("= ProjectVideoSource(", g.Text);
     }
 
     [Fact]

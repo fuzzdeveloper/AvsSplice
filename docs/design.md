@@ -8,8 +8,15 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 Last updated: **M4 custom code (implemented)**. A project has one opening AviSynth block and
 any timeline item (segment, empty clip, group clip, overlay/box/blur, text, audio) can have its
-own code block. Opening code is emitted immediately after the decoder `LoadPlugin` (or at the
-same place when there is no decoder line) and before generated helpers/media/timeline code.
+own code block. Opening code is emitted after the decoder `LoadPlugin` and the portable
+`ProjectVideoSource` / `ProjectAudioSource` functions, before other helpers/media/timeline code.
+The selected decoder is now always loaded (autoload when no path is configured), including
+image-only group previews, so custom code can decode files in every timeline. Generated video,
+overlay/mask and audio loads use these functions too. Shared options include aliased `track`
+(LWLibav `stream_index`), video `colorspace` (`format`), and audio `fill_gaps` (`fill_agaps`,
+explicit 0/1); portable audio `av_sync` maps to FFMS2's `adjustdelay`. Native defaults are kept
+for omitted options. Four new tests cover preamble order and real decoding with both installed
+plugins, including an image-only group's opening/item code. All 298 tests pass.
 Items are wrapped in generated `avssplice_custom_<n>(clip)` functions so `last` is defined and a
 user `return` cannot end the generated script; code runs after the item's ordinary trim/conversion
 processing and before its parent join/transition. Overlays get their selected input mask packed
@@ -22,7 +29,10 @@ not the generated temp-script folder. File → Project opening code… and root-
 Custom AviSynth code open the same resizable code dialog; each item panel ends with a Custom AviSynth
 code button, and the timeline `⌨` item-label indicator uses the same dialog with Apply/OK/Cancel
 semantics and undo checkpoints. The project buttons are hidden inside groups; Simple mode hides
-the per-item code buttons and indicator (the label drawing only) but still generates the code.
+all project/item code buttons, the project custom-code menu item and the indicator (the label
+drawing only), and guards the project-code dialog entry point, but still generates the code.
+A mode-switch regression test verifies the project Settings button stays available, existing code
+is preserved, and opening/item code still renders in Simple mode. All 299 tests pass.
 294 tests pass (CustomCodeTests + a FrameServer working-directory test).
 Project-wide inspector buttons now sit below the fades grid in a wrapping StackPanel,
 matching the bottom placement and spacing of item Custom AviSynth code buttons.
@@ -556,7 +566,8 @@ Done in M3c-b (UI): see below.
   calculated from preceding segments/transitions. Trimming, splitting, reordering,
   transitions, undo/redo, persistence and FPS rescaling use the existing segment path.
 - Generated `BlankClip` uses project size, pixel type, rational FPS and silent float
-  audio matching the project, with no source-media/plugin dependency. Text and overlays
+  audio matching the project, with no source-media dependency (the selected decoder plugin is
+  now always loaded for custom code). Text and overlays
   remain above it. `Segment.EmptyColor` (null for regular media) distinguishes it;
   empty clips do not create media-bin entries.
 - 12 new model/generator/runtime cases cover insertion, length, colour, split/move,
@@ -940,15 +951,16 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
 ## Decisions log
 
 - **Custom code has two scopes: project opening code and per-item code.** Opening code is one
-  project-wide block, emitted immediately after the decoder `LoadPlugin` (or at the same position
-  when there is no decoder line) and before generated helpers, media loads, imports and timeline
-  code. Item blocks exist on every segment/empty clip/group clip, overlay/box/blur, text and audio
+  project-wide block, emitted after the decoder `LoadPlugin` and `ProjectVideoSource` /
+  `ProjectAudioSource` definitions, before other generated helpers, media loads, imports and
+  timeline code. The selected decoder is always loaded (or autoloaded when no path is configured),
+  even for image-only groups, so opening/item code can use these portable source wrappers. Item blocks exist on every segment/empty clip/group clip, overlay/box/blur, text and audio
   item; they receive the item's prepared contribution as `last` (frame 0 = first frame of the
   trimmed contribution) and leave a clip as the result. Each block is wrapped in a generated
   `avssplice_custom_<n>` function so locals are isolated and a user `return` only leaves that
   wrapper. Opening helper functions are visible inside item wrappers and group functions;
-  opening top-level variables are not (ordinary AviSynth function scope). Empty code emits no
-  extra lines, so old projects generate exactly as before. **Implemented 2026-11.**
+  opening top-level variables are not (ordinary AviSynth function scope). Empty custom-code
+  blocks emit no per-item wrappers; the source wrappers are always present. **Implemented 2026-11.**
 - **Item code runs on the item contribution, never silently on the parent.** Segments run after
   trim/speed/loops/volume and before the parent join/transition; group clips run after the group
   function's output trim and before the parent transition; audio runs after the source trim and

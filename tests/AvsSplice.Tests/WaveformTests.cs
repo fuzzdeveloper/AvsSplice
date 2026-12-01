@@ -1,5 +1,4 @@
 using System.IO;
-using AvsSplice.App;
 using AvsSplice.App.Preview;
 using AvsSplice.Core.Generation;
 using AvsSplice.Core.Media;
@@ -115,18 +114,7 @@ public class WaveformTests
 
         // Collapsed group subscript fed with -f avisynth
         var project = AvsSplice.Core.ProjectFile.Load(groupedProject);
-        GeneratorOptions opts;
-        var savedSettings = Tools.Settings;
-        try
-        {
-            // Match app startup and generator options, including explicit user paths.
-            Tools.Settings = AppSettings.Load();
-            opts = new GeneratorOptions { Ffms2Path = Tools.Ffms2, LsmashPath = Tools.Lsmash };
-        }
-        finally
-        {
-            Tools.Settings = savedSettings;
-        }
+        var opts = TestSourceTools.Discover();
         var groupWithAudio = project.Groups.First(g => WaveformCache.GroupHasAnyAudio(project, g));
         var gen = ScriptGenerator.GenerateGroup(project, groupWithAudio, opts);
         Assert.Empty(gen.Errors);

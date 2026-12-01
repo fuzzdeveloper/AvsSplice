@@ -82,11 +82,11 @@ public class SourceLoaderTests(ITestOutputHelper output)
         var g = ScriptGenerator.Generate(p, Options);
         Assert.Empty(g.Errors);
         Assert.Contains($"LoadPlugin({AvsSyntax.Quote(Plugin)})", g.Text);
-        Assert.Contains("avssplice_video_test = LWLibavVideoSource", g.Text);
-        Assert.Contains("avssplice_overlay_test = LWLibavVideoSource", g.Text);
-        Assert.Contains("avssplice_mask_test = LWLibavVideoSource", g.Text);
-        Assert.Contains("LWLibavAudioSource(\"D:\\media\\test.mkv\", av_sync=true)", g.Text);
-        Assert.Contains("LWLibavAudioSource(\"D:\\media\\audio.wav\")", g.Text);
+        Assert.Contains("avssplice_video_test = ProjectVideoSource", g.Text);
+        Assert.Contains("avssplice_overlay_test = ProjectVideoSource", g.Text);
+        Assert.Contains("avssplice_mask_test = ProjectVideoSource", g.Text);
+        Assert.Contains("ProjectAudioSource(\"D:\\media\\test.mkv\", av_sync=true)", g.Text);
+        Assert.Contains("ProjectAudioSource(\"D:\\media\\audio.wav\")", g.Text);
         Assert.DoesNotContain("FFVideoSource", g.Text);
         Assert.DoesNotContain("FFAudioSource", g.Text);
         Assert.DoesNotContain("must-not-load", g.Text);
@@ -96,12 +96,12 @@ public class SourceLoaderTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void EmptyAndScriptOnlyProjectsDoNotLoadLsmash()
+    public void EmptyAndScriptOnlyProjectsStillLoadSelectedPlugin()
     {
         var p = Project(); Edits.AddEmptyClip(p);
-        Assert.DoesNotContain("LoadPlugin", ScriptGenerator.Generate(p, Options).Text);
+        Assert.Contains($"LoadPlugin({AvsSyntax.Quote(Plugin)})", ScriptGenerator.Generate(p, Options).Text);
         var m = Video(p); m.Path = "child.avs";
-        Assert.DoesNotContain("LSMASHSource", ScriptGenerator.GenerateMediaPreview(p, m, options: Options).Text);
+        Assert.Contains($"LoadPlugin({AvsSyntax.Quote(Plugin)})", ScriptGenerator.GenerateMediaPreview(p, m, options: Options).Text);
     }
 
     [Theory]
