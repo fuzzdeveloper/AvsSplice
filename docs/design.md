@@ -6,6 +6,14 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Waveform fix: collapsed-group extraction now explicitly sets AviSynth's working directory
+to the project folder (first media folder for unsaved projects), matching preview/export.
+Previously the temporary waveform script folder broke relative plugin/media paths in custom
+opening/item code, silently hiding group waveforms. Reproduced on `bigdemo/volcontrol-supported.avsproj`;
+all three audible top-level group waveforms extract after the fix. Added a generated-audio
+cache regression covering a project folder distinct from both media and temp folders; all
+five waveform tests pass with this PC's discovered FFmpeg as well as the bundled runtime test.
+
 Last updated: **M4 custom code (implemented)**. A project has one opening AviSynth block and
 any timeline item (segment, empty clip, group clip, overlay/box/blur, text, audio) can have its
 own code block. Opening code is emitted after the decoder `LoadPlugin` and the portable

@@ -138,7 +138,9 @@ item's lane keeps other items, and the height follows.
   background via `ffmpeg -vn -ac 1 -ar 8000 -f s16le -` (with `-f avisynth` forced for `.avs`
   sources) and cached by path + length + mtime; collapsed group clips extract from their
   `ScriptGenerator.GenerateGroup` subscript (keyed by SHA-256 of the script text, also forced
-  with `-f avisynth`), so internal group volume/fades are reflected while external volume and
+  with `-f avisynth`). The temporary group script starts with `SetWorkingDir` pointing at the
+  same project/unsaved-media folder as preview/export, so relative plugin/media paths in custom
+  code work; this base folder is included in the script hash. Internal group volume/fades are reflected while external volume and
   fade settings on the clip itself are ignored. Trims (`In`/`Out`), speed and loops map directly
   into the cached peak array.
 

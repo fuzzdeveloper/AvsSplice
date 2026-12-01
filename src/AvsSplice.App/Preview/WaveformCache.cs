@@ -21,6 +21,7 @@ internal sealed class WaveformCache : IDisposable
     private readonly Func<string?> _ffmpegPath;
     private readonly Func<GeneratorOptions> _generatorOptions;
     private readonly Action _onUpdated;
+    private readonly Func<string>? _workingDirectory;
     private readonly SemaphoreSlim _concurrency = new(2, 2);
     private readonly CancellationTokenSource _disposeCts = new();
 
@@ -34,12 +35,14 @@ internal sealed class WaveformCache : IDisposable
     private readonly Dictionary<string, string> _groupScriptHashes = new(StringComparer.Ordinal);
     private bool _disposed;
 
-    public WaveformCache(string tempDir, Func<string?> ffmpegPath, Func<GeneratorOptions> generatorOptions, Action onUpdated)
+    public WaveformCache(string tempDir, Func<string?> ffmpegPath, Func<GeneratorOptions> generatorOptions, Action onUpdated,
+        Func<string>? workingDirectory = null)
     {
         _tempDir = tempDir;
         _ffmpegPath = ffmpegPath;
         _generatorOptions = generatorOptions;
         _onUpdated = onUpdated;
+        _workingDirectory = workingDirectory;
     }
 
     /// <summary>
@@ -166,10 +169,17 @@ internal sealed class WaveformCache : IDisposable
                 nextHashes[gid] = "";
                 continue;
             }
-            string hash = "grp:" + HashText(generated.Text);
+            // ffmpeg imports this script from our temp folder. Import changes AviSynth's
+            // working directory, so explicitly restore the same base as preview/export before
+            // opening code (and item code) resolves relative plugins or media paths.
+            string workingDir = _workingDirectory?.Invoke()
+                ?? (project.Media.FirstOrDefault() is { } first ? Path.GetDirectoryName(first.Path) : null)
+                ?? Environment.CurrentDirectory;
+            string script = $"SetWorkingDir({AvsSyntax.Quote(workingDir)})\n" + generated.Text;
+            string hash = "grp:" + HashText(script);
             nextHashes[gid] = hash;
             if (!_cache.ContainsKey(hash))
-                pendingGroups.Add((gid, hash, generated.Text));
+                pendingGroups.Add((gid, hash, script));
         }
 
         lock (_groupStateLock)

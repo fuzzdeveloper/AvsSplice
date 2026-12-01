@@ -136,6 +136,61 @@ public class WaveformTests
         }
     }
 
+    [Fact]
+    public async Task Cache_ExtractsMediaAndGroupUsingProjectWorkingDirectory()
+    {
+        string? ffmpeg = AvsSplice.App.Tools.Ffmpeg;
+        if (ffmpeg == null) return;
+        string dir = Path.Combine(Path.GetTempPath(), $"avssplice-wave-cache-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string path = Path.Combine(dir, "tone.wav");
+            using (var writer = new BinaryWriter(File.Create(path)))
+            {
+                writer.Write("RIFF"u8); writer.Write(36 + 16000); writer.Write("WAVEfmt "u8);
+                writer.Write(16); writer.Write((short)1); writer.Write((short)1);
+                writer.Write(8000); writer.Write(16000); writer.Write((short)2); writer.Write((short)16);
+                writer.Write("data"u8); writer.Write(16000);
+                for (int i = 0; i < 8000; i++) writer.Write((short)(16000 * Math.Sin(i * 0.3)));
+            }
+            var project = new Project();
+            project.Settings.AudioRate = 8000;
+            project.Settings.AudioChannels = 1;
+            var media = new MediaItem { Id = "m1", Path = path, Kind = MediaKind.Audio };
+            project.Media.Add(media);
+            var updated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            string projectDir = Path.Combine(dir, "project");
+            Directory.CreateDirectory(projectDir);
+            File.WriteAllText(Path.Combine(projectDir, "relative-marker.txt"), "test");
+            using var cache = new WaveformCache(dir, () => ffmpeg, TestSourceTools.Discover,
+                () => updated.TrySetResult(), () => projectDir);
+            Assert.Null(cache.GetMediaWaveform(project, media));
+            await updated.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            var wave = cache.GetMediaWaveform(project, media);
+            Assert.NotNull(wave);
+            Assert.True(wave.HasSignal);
+            Assert.InRange(wave.DurationSeconds, 0.99, 1.01);
+
+            // Group scripts live in the temp folder, but custom code must resolve paths from
+            // the project folder (which need not be the media folder either).
+            project.OpeningCode = "Assert(Exist(\"relative-marker.txt\"), \"Wrong waveform working directory\")";
+            var group = new Group { Id = "g1" };
+            group.Content.Main.Add(new Segment { Id = "s1", EmptyColor = 0, In = 0, Out = 29 });
+            group.Content.Audio.Add(new AudioClip { Id = "a1", MediaId = media.Id, In = 0, Out = 29 });
+            project.Groups.Add(group);
+            project.Timeline.Main.Add(new Segment { Id = "s2", GroupId = group.Id, In = 0, Out = 29 });
+            var generated = ScriptGenerator.GenerateGroup(project, group, TestSourceTools.Discover());
+            Assert.Empty(generated.Errors);
+            cache.SyncTimeline(project, project.Timeline);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            while (cache.GetGroupWaveform(project, group) == null)
+                await Task.Delay(50, timeout.Token);
+            Assert.True(cache.GetGroupWaveform(project, group)!.HasSignal);
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
     private static string? FindRepoRoot()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)

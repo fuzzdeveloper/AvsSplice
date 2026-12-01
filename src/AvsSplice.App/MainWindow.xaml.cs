@@ -43,7 +43,8 @@ public partial class MainWindow : Window
             _tempDir,
             () => Tools.Ffmpeg,
             GeneratorOptions,
-            () => Dispatcher.BeginInvoke(Timeline.InvalidateVisual));
+            () => Dispatcher.BeginInvoke(Timeline.InvalidateVisual),
+            () => ProjectWorkingDirectory);
         Timeline.SetWaveformProviders(_waveforms.GetMediaWaveform, _waveforms.GetGroupWaveform);
 
         if (Enum.TryParse<PreviewMatrix>(_settings.PreviewMatrix, out var m)) Preview.Matrix = m;

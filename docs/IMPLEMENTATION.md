@@ -139,7 +139,10 @@ AvsSplice.slnx
   detects VFR, full range (`pc`/`yuvj*`), alpha, bit depth; skips attached pictures.
 - `Media/Waveform`: `WaveformData` (100 peaks/sec mono s16le downsampled envelope with a mild
   sqrt display curve, `PeakInRange`) and `WaveformExtractor` (streams `ffmpeg -vn -ac 1 -ar 8000
-  -f s16le -`, always forcing `-f avisynth` for `.avs` inputs).
+  -f s16le -`, always forcing `-f avisynth` for `.avs` inputs). `App/Preview/WaveformCache`
+  prepends `SetWorkingDir` to generated group-extraction scripts, using the main window's
+  `ProjectWorkingDirectory` callback before custom opening/item code runs. That preamble is
+  included in the cache hash so saving to a different project folder invalidates group peaks.
 
 ### Edits and undo
 
