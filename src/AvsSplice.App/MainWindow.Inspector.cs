@@ -99,7 +99,8 @@ public partial class MainWindow
             ProjectFormatText.Text = $"{s.Width}×{s.Height}, {Dialogs.ProjectSettingsDialog.FormatFps(s.Fps)} fps, {s.PixelType}\n" +
                                      $"{s.AudioRate} Hz {(s.AudioChannels == 1 ? "mono" : s.AudioChannels == 2 ? "stereo" : s.AudioChannels + " channels")}, " +
                                      $"scaling: {s.Fit.ToString().ToLowerInvariant()}";
-            ProjectPanel.Header = CurrentGroup is { } openGroup ? $"Group \"{_project.GroupLabel(openGroup)}\" (fades)" : "Project";
+            ProjectFormatText.Visibility = CurrentGroup == null ? Visibility.Visible : Visibility.Collapsed;
+            ProjectPanel.Header = CurrentGroup is { } openGroup ? $"Group ({_project.GroupLabel(openGroup)})" : "Project";
             SetTimingBox(FadeInBox, CurrentTimeline.FadeInFrames);
             SetTimingBox(FadeOutBox, CurrentTimeline.FadeOutFrames);
             SetBox(FadeColorBox, Hex(CurrentTimeline.FadeColor));

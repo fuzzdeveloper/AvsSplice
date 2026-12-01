@@ -273,7 +273,8 @@ AvsSplice.slnx
      then `avssplice_ov_N = Overlay(last.Trim(s, length=n), avssplice_ov_pic_N, x=, y=, mask=, opacity=, mode=, use444=true)`
      and `last = last.Trim(0, length=s) ++ avssplice_ov_N ++ last.Trim(e+1, …)`. Blur boxes use
      `avssplice_ov_pic_N = avssplice_ov_N.BilinearResize(w×2/strength, …, x, y, w, h).Blur(1.0).BilinearResize(w, h)`.
-     With custom code, the picture is converted to RGB32; the selected input mask is prepared as
+     With custom code, the picture is converted to RGB32; Image alpha keeps its existing alpha
+     without extracting/repacking it. Other selected input masks are prepared as
      `avssplice_ov_inmask_N` and packed with `AddAlphaPlane` (Mask=None: `ResetMask`), then the
      wrapper runs, `avssplice_ov_mask_N = <picture>.ShowAlpha(pixel_type="y")` becomes the mask,
      and fades are applied to that returned mask. Blur custom code uses opaque input alpha.
@@ -356,7 +357,9 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   swap is what makes groups editable rather than a second editor.
 - `CurrentGroup`/`GroupLevel` + `_savedViews` keep the parent playhead, zoom and scroll; undo
   entries carry the timeline context (group-id path) so undo returns to where the edit happened,
-  dropping levels whose group or clip is gone.
+  dropping levels whose group or clip is gone. `GroupNavigation` maps playheads in both
+  directions through clip position/trim/speed/loops; closing (including breadcrumbs) follows
+  the current content frame, clamped to the parent clip, rather than restoring the entry frame.
 - Preview and Script always describe the current timeline: the project, or the open group via
   `GeneratorOptions`/`GenerateGroup`. Saving regenerates the project script regardless, but only
   shows it when no group is open.

@@ -65,7 +65,8 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
 - Picking a timeline item drops the bin highlight when the item does not use that media
   (`DropMediaHighlightForTimelinePick`), so Media info describes the selection; `UpdateSourceTab`
   falls back to `_sourceMedia` so the Source tab never closes for it. The fades panel follows
-  `CurrentTimeline` and is headed `Group "X" (fades)` inside a group.
+  `CurrentTimeline` and is headed `Group (label)` inside a group. Project format information
+  is hidden inside groups and shown only on the project timeline.
 - Audio/overlay Out is calculated; editable audio Length uses `Edits.SetAudioLength` without
   moving Start/In. Static overlay heading/labels/fields collapse individually; Auto rows remove
   their space. Calculated fields are read-only, shaded, skipped by Tab and always refreshed by
@@ -101,7 +102,11 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
 - Open-group stack: `GroupLevel` saves the parent playhead, zoom and scroll; `_savedViews` caches
   each timeline's last view. `CurrentTimeline`, `OpenGroup`/`CloseGroup`/`CloseToLevel`/
   `SetGroupPath`, `RebuildBreadcrumb`; `SetGroupPath` rebuilds the stack after undo/redo,
-  dropping levels whose group or clip is gone.
+  dropping levels whose group or clip is gone. Opening and closing map the playhead through
+  the group clip's position, trim and speed (`GroupNavigation`); closing follows the current
+  content frame rather than restoring the old parent playhead. Trimmed-out frames clamp to
+  the nearest visible frame, loops retain the occurrence active on entry, and breadcrumbs
+  map through each ancestor in turn. Parent zoom/scroll are still restored.
 - Multi-select (`SetMultiSelect`, `GroupCommand`, `GroupSelection`) and `Ungroup`. The Group
   button is a two-step toggle: the first press clears the selection and enters multi-select, the
   second groups or cancels; lasso/click/Ctrl+click feed it. Grouping plans, warns about

@@ -265,6 +265,36 @@ public class SimpleModeTests
         }
     });
 
+    [Fact]
+    public void GroupInspectorHidesProjectFormatAndUsesParenthesizedLabel() => OnSta(() =>
+    {
+        var previousToolsSettings = Tools.Settings;
+        var window = new MainWindow();
+        try
+        {
+            var project = new Project();
+            project.Groups.Add(new Group { Id = "g1" });
+            project.Timeline.Main.Add(new Segment { GroupId = "g1", Label = "Clip 05 - usage", In = 0, Out = 29 });
+            typeof(MainWindow).GetField("_project", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, project);
+            ((TimelineView)window.FindName("Timeline")).Project = project;
+            foreach (string path in new[] { "", "g1", "" })
+            {
+                typeof(MainWindow).GetMethod("SetGroupPath", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [path]);
+                typeof(MainWindow).GetMethod("RefreshInspector", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+                Assert.Equal(path == "" ? Visibility.Visible : Visibility.Collapsed,
+                    ((TextBlock)window.FindName("ProjectFormatText")).Visibility);
+                Assert.Equal(path == "" ? "Project" : "Group (Clip 05 - usage)",
+                    ((GroupBox)window.FindName("ProjectPanel")).Header);
+            }
+        }
+        finally
+        {
+            Tools.Settings = previousToolsSettings;
+            ((PreviewPanel)window.FindName("Preview")).Shutdown();
+            ((IDisposable)typeof(MainWindow).GetField("_measurer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!).Dispose();
+        }
+    });
+
     /// <summary>WPF needs STA. These tests exercise properties/dialog OK, never mouse gestures.</summary>
     private static void OnSta(Action action)
     {

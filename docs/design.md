@@ -6,6 +6,21 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Custom overlay code + Image alpha: generation now preserves existing alpha directly (with
+RGB32 conversion), omitting the redundant input ShowAlpha/AddAlphaPlane round trip. Other
+mask types, returned-alpha compositing and output-mask fades are unchanged. Added generation
+and runtime regressions for preserved/modified alpha.
+
+Group inspector polish: hide the project format summary while editing a group (it remains
+visible on the project timeline); the fades box is now titled `Group (label)`, without quotes
+or a `(fades)` suffix. Added a project → group → project inspector regression test.
+
+Group navigation follow-up: closing a group now follows the current content frame back into
+its parent instead of restoring the pre-open playhead; breadcrumb jumps do this at every level.
+Opening/closing account for output trim, speed and loops, with trimmed-out content clamped to
+the nearest visible frame and the original loop occurrence retained. Parent zoom/scroll still
+restore. Added 16 mapping regression cases; visual review left to the user (no drag automation).
+
 Waveform fix: collapsed-group extraction now explicitly sets AviSynth's working directory
 to the project folder (first media folder for unsaved projects), matching preview/export.
 Previously the temporary waveform script folder broke relative plugin/media paths in custom

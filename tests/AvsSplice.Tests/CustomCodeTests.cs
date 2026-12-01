@@ -114,6 +114,56 @@ public class CustomCodeTests
     }
 
     [Fact]
+    public void OverlayCode_WithImageAlpha_DoesNotExtractAndRepackInputAlpha()
+    {
+        var p = EmptyProject(10);
+        p.Media.Add(new MediaItem { Id = "m1", Path = @"C:\media\logo.png", Kind = MediaKind.Image,
+            Info = new MediaInfo { HasVideo = true, Width = 8, Height = 8, HasAlpha = true } });
+        p.Timeline.Overlays.Add(new OverlayItem
+        {
+            Id = "o1", MediaId = "m1", Start = 0, Length = 5, Mask = OverlayMask.Alpha,
+            CustomCode = "last", FadeIn = 2, FadeOut = 2,
+        });
+
+        string text = Generate(p);
+        int convert = Index(text, "avssplice_ov_pic_1 = avssplice_ov_pic_1.ConvertToRGB32()");
+        int custom = Index(text, "avssplice_ov_pic_1 = avssplice_custom_1(avssplice_ov_pic_1)");
+        int output = Index(text, "avssplice_ov_mask_1 = avssplice_ov_pic_1.ShowAlpha(pixel_type=\"y\")");
+        int fade = Index(text, "avssplice_ov_mask_1 = avssplice_ov_mask_1.FadeIn0(2)");
+        Assert.True(convert < custom && custom < output && output < fade, text);
+        Assert.DoesNotContain("ov_inmask", text);
+        Assert.DoesNotContain(".AddAlphaPlane(", text);
+        Assert.Contains("mask=avssplice_ov_mask_1", text);
+        Assert.Contains("avssplice_ov_mask_1 = avssplice_ov_mask_1.FadeOut0(2)", text);
+    }
+
+    [Theory]
+    [InlineData("last", 128)]
+    [InlineData("AddAlphaPlane(64)", 64)]
+    public void OverlayCode_WithAlpha_PreservesInputAndUsesReturnedAlpha(string code, int expectedRed)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"avssplice-alpha-{Guid.NewGuid():N}.avs");
+        File.WriteAllText(path, "BlankClip(width=8, height=8, length=5, fps=10, pixel_type=\"RGB32\", color=$FF0000).AddAlphaPlane(128)");
+        try
+        {
+            var p = EmptyProject(5);
+            p.Media.Add(new MediaItem { Id = "m1", Path = path, Kind = MediaKind.Video,
+                FrameCount = 5, FrameCountFps = p.Settings.Fps,
+                Info = new MediaInfo { HasVideo = true, Width = 8, Height = 8, Fps = p.Settings.Fps, HasAlpha = true, PixelFormat = "bgra" } });
+            p.Timeline.Overlays.Add(new OverlayItem { Id = "o1", MediaId = "m1", Length = 5,
+                Mask = OverlayMask.Alpha, CustomCode = code });
+            using var env = new ScriptEnvironment();
+            using var clip = env.Eval(Generate(p));
+            var pixels = new byte[32 * 32 * 4];
+            clip.CopyFrameBgra(0, pixels, 32 * 4);
+            Assert.InRange(pixels[2], expectedRed - 4, expectedRed + 4);
+            Assert.InRange(pixels[0], 0, 4);
+            Assert.InRange(pixels[1], 0, 4);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void OverlayCode_WithMaskNone_SuppliesOpaqueAlphaButStillUsesOutputAlpha()
     {
         var p = EmptyProject(10);

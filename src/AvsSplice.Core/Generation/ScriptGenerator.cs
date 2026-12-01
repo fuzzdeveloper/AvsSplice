@@ -690,6 +690,10 @@ public sealed class ScriptGenerator
                 {
                     Line($"{pic} = {pic}.ConvertToRGB32().ResetMask()  # custom code: opaque input alpha");
                 }
+                else if (o.Mask == OverlayMask.Alpha)
+                {
+                    Line($"{pic} = {pic}.ConvertToRGB32()  # custom code: preserve input alpha");
+                }
                 else
                 {
                     string inMask = $"{Prefix}ov_inmask_{k}";

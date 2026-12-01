@@ -72,7 +72,7 @@ public partial class MainWindow
         SetMultiSelect(false);
         Timeline.Context = g.Content;
         _waveforms.SyncTimeline(_project, CurrentTimeline);
-        int local = Math.Clamp(parentFrame - offset, 0, Math.Max(0, g.Content.LayoutMain().Length - 1));
+        int local = GroupNavigation.ToLocal(clip, offset, parentFrame, g.Content.LayoutMain().Length);
         Timeline.Playhead = local;
         Timeline.FitAll();
         _openTimelineScript = null;
@@ -96,16 +96,22 @@ public partial class MainWindow
         {
             SaveCurrentView();
             var level = _levels[^1];
+            int localFrame = Timeline.Playhead;
             _levels.RemoveAt(_levels.Count - 1);
-            Timeline.Context = CurrentTimeline;
+            var parent = CurrentTimeline;
+            int clipIndex = parent.Main.FindIndex(s => s.GroupId == level.GroupId);
+            int parentFrame = clipIndex >= 0
+                ? GroupNavigation.ToParent(parent.Main[clipIndex], parent.LayoutMain().Starts[clipIndex], localFrame, level.Playhead)
+                : level.Playhead;
+            Timeline.Context = parent;
             if (level.PixelsPerFrame > 0)
             {
                 Timeline.PixelsPerFrame = level.PixelsPerFrame;
                 Timeline.ScrollFrames = level.Scroll;
             }
             else Timeline.FitAll(raise: false);
-            Timeline.Playhead = level.Playhead;
-            _modeFrames[PreviewMode.Timeline] = Math.Clamp(level.Playhead, 0, Math.Max(0, Timeline.Length - 1));
+            Timeline.Playhead = Math.Clamp(parentFrame, 0, Math.Max(0, Timeline.Length - 1));
+            _modeFrames[PreviewMode.Timeline] = Timeline.Playhead;
         }
         SetMultiSelect(false);
         _openTimelineScript = null;
