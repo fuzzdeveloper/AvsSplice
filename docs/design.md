@@ -1193,6 +1193,12 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
   regenerated on save, so no compatibility concern). The `.avsproj` project extension is
   unchanged. There is no migration of old `%APPDATA%\AvsEditor` settings (the app has
   not been released, so no need).
+- Group bar colours resolve the first real video recursively, and a nested group that itself
+  has no real video (only blank clips) is skipped rather than ending the search. Previously a
+  parent group whose first item was a group containing only a blank clip fell back to the teal
+  default even when later items had video (user report). The resolver returns "no colour" for
+  such a group, which is the same signal as the default-colour fallback; nothing is stored in
+  the project because the colour is derived from the media. **Implemented 2026-11.**
 - Dragging an overlay, text item or audio clip is clamped to the end of the video (moves
   and right-edge trims): the timeline stops at the end instead of letting the user push
   an item into a state that only warns, which was confusing ("small warning, details in

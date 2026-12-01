@@ -157,7 +157,9 @@ item's lane keeps other items, and the height follows.
   hash-derived saturation/value (a polynomial hash of `m1`/`m2`/… gave adjacent hues, so every
   video looked blue); images lighter/less saturated; empty clips a neutral grey bar. Group clips
   show `▣ name`, content counts and a content/trim line, filled with the colour of the first real
-  video inside them (recursing into nested groups; teal fallback when empty).
+  video inside them (recursing into nested groups; teal fallback when empty). A nested group with
+  no real video (e.g. only blank clips) is skipped, so the parent can use the next real clip
+  instead of falling back to teal just because its first item is such a group.
 - `Selection` is `TimelineSel(Kind, Index)`; `HitItem` → item + edge. The view edits `Context`
   (project or an open group's timeline): layouts, hit tests and drags use it, and
   `PixelsPerFrame` is readable/settable so opening/closing groups restores zoom. Multi-select
