@@ -25,7 +25,7 @@ public partial class MainWindow
                 var (w, h) = OverlayDisplaySize(overlay);
                 target = new PreviewDragTarget(PreviewDragTargetKind.Overlay,
                     new Rect(overlay.X, overlay.Y, w, h), new Point(overlay.X, overlay.Y),
-                    ShowAnchor: false, overlay.X, overlay.Y);
+                    ShowAnchor: false, overlay.X, overlay.Y, Resizable: true);
             }
             else if (SelectedText is { Text.Length: > 0 } text && frame >= text.Start && frame <= text.End)
             {
@@ -82,5 +82,26 @@ public partial class MainWindow
             SetStatus($"Text at ({nx}, {ny}).");
             ProjectChanged();
         }
+    }
+
+    /// <summary>
+    /// Handles a resize drag from the preview's grips. Only overlays are resizable (text scales
+    /// through its style). The size is written as explicit pixels, even for a media overlay that
+    /// was using its native size; resizing back to that size changes nothing.
+    /// </summary>
+    private void OnPreviewResizeCompleted(double x, double y, double width, double height)
+    {
+        if (SelectedOverlay is not { } overlay) return;
+        int nx = (int)Math.Round(x), ny = (int)Math.Round(y);
+        int nw = Math.Max(1, (int)Math.Round(width)), nh = Math.Max(1, (int)Math.Round(height));
+        var (cw, ch) = OverlayDisplaySize(overlay);
+        if (overlay.X == nx && overlay.Y == ny && cw == nw && ch == nh) return;
+        Checkpoint("Resize overlay");
+        overlay.X = nx;
+        overlay.Y = ny;
+        overlay.Width = nw;
+        overlay.Height = nh;
+        SetStatus($"Overlay {nw}×{nh} at ({nx}, {ny}).");
+        ProjectChanged();
     }
 }

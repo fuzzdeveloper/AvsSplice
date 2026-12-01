@@ -104,6 +104,88 @@ public class PreviewDragTests
         Assert.InRange(highBounds.Value.Y + highBounds.Value.Height - 1, 355, 359);
     }
 
+    // ---- Overlay resize grips ----------------------------------------------------------------
+
+    [Fact]
+    public void Resize_SouthEastKeepsTopLeftAndGrows()
+    {
+        var r = PreviewResize.Resize(new Rect(100, 50, 200, 100), PreviewResizeHandle.SouthEast,
+            new Point(400, 300), keepAspect: false);
+        Assert.Equal(new Rect(100, 50, 300, 250), r);
+    }
+
+    [Fact]
+    public void Resize_NorthWestKeepsBottomRightAndMovesOrigin()
+    {
+        var r = PreviewResize.Resize(new Rect(100, 50, 200, 100), PreviewResizeHandle.NorthWest,
+            new Point(150, 80), keepAspect: false);
+        Assert.Equal(new Rect(150, 80, 150, 70), r);
+    }
+
+    [Theory]
+    [InlineData(PreviewResizeHandle.North, 100, 60, 200, 90)]   // bottom fixed, top follows
+    [InlineData(PreviewResizeHandle.South, 100, 50, 200, 200)]  // top fixed
+    [InlineData(PreviewResizeHandle.West, 140, 50, 160, 100)]   // right fixed
+    [InlineData(PreviewResizeHandle.East, 100, 50, 160, 100)]   // left fixed
+    public void Resize_EdgeGripsOnlyChangeOneDimension(PreviewResizeHandle handle, double x, double y, double w, double h)
+    {
+        var start = new Rect(100, 50, 200, 100);
+        var pointer = handle switch
+        {
+            PreviewResizeHandle.North => new Point(999, 60),
+            PreviewResizeHandle.South => new Point(999, 250),
+            PreviewResizeHandle.West => new Point(140, 999),
+            _ => new Point(260, 999),
+        };
+
+        var r = PreviewResize.Resize(start, handle, pointer, keepAspect: false);
+
+        Assert.Equal(new Rect(x, y, w, h), r);
+    }
+
+    [Fact]
+    public void Resize_StopsAtMinimumSizeInsteadOfFlipping()
+    {
+        var r = PreviewResize.Resize(new Rect(100, 50, 200, 100), PreviewResizeHandle.NorthWest,
+            new Point(400, 300), keepAspect: false);
+        Assert.Equal(new Rect(299, 149, PreviewResize.MinimumSize, PreviewResize.MinimumSize), r);
+    }
+
+    [Fact]
+    public void Resize_ShiftKeepsTheStartingAspectRatio()
+    {
+        var start = new Rect(0, 0, 200, 100); // 2:1
+
+        var wide = PreviewResize.Resize(start, PreviewResizeHandle.SouthEast, new Point(300, 100), keepAspect: true);
+        var tall = PreviewResize.Resize(start, PreviewResizeHandle.SouthEast, new Point(100, 100), keepAspect: true);
+
+        Assert.Equal(new Rect(0, 0, 200, 100), wide);
+        Assert.Equal(new Rect(0, 0, 100, 50), tall);
+    }
+
+    [Fact]
+    public void Resize_ShiftFromNorthWestKeepsBottomRightFixed()
+    {
+        var r = PreviewResize.Resize(new Rect(100, 100, 200, 100), PreviewResizeHandle.NorthWest,
+            new Point(200, 100), keepAspect: true);
+        Assert.Equal(new Rect(200, 150, 100, 50), r);
+    }
+
+    [Fact]
+    public void Resize_RoundsToWholePixels()
+    {
+        var r = PreviewResize.Resize(new Rect(0, 0, 100, 100), PreviewResizeHandle.SouthEast,
+            new Point(100.6, 50.4), keepAspect: false);
+        Assert.Equal(new Rect(0, 0, 101, 50), r);
+    }
+
+    [Fact]
+    public void Resize_NoGripLeavesTheBoxAlone()
+    {
+        var start = new Rect(10, 20, 30, 40);
+        Assert.Equal(start, PreviewResize.Resize(start, PreviewResizeHandle.None, new Point(500, 500), false));
+    }
+
     [Fact]
     public void TextBounds_ExplicitDefaultAnchorWorksWithOddDimensions()
     {

@@ -53,6 +53,7 @@ public partial class MainWindow : Window
         Preview.VolumeChanged += v => _settings.Volume = v;
         Preview.FrameChanged += OnPreviewFrameChanged;
         Preview.DragCompleted += OnPreviewDragCompleted;
+        Preview.ResizeCompleted += OnPreviewResizeCompleted;
         Preview.FocusReleaseRequested += FocusTimeline;
         CenterTabs.SelectionChanged += OnCenterTabChanged;
         RebuildRecentMenu();

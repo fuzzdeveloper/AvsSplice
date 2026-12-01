@@ -6,6 +6,14 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Preview overlay resize: a selected overlay now shows eight grips on its preview selection box
+(text keeps move-only). Dragging a grip resizes with the opposite edge/corner fixed; Shift keeps
+the starting aspect ratio, Escape cancels, and the model is only touched on mouse-up (one undo
+checkpoint, "Resize overlay"). Sizes are whole project pixels, minimum 1, written as explicit
+`Width`/`Height` even for a media overlay that was using its native size (resizing back to it
+changes nothing). The math lives in `Preview/PreviewResize.cs` and is covered by 8 new unit
+cases; all 331 tests pass. Visual review of the grips/drag left to the user (no drag automation).
+
 Custom overlay code + Image alpha: generation now preserves existing alpha directly (with
 RGB32 conversion), omitting the redundant input ShowAlpha/AddAlphaPlane round trip. Other
 mask types, returned-alpha compositing and output-mask fades are unchanged. Added generation
@@ -973,6 +981,14 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
 
 ## Decisions log
 
+- **Overlays resize from the preview, text does not.** A selected overlay's preview box gets
+  eight grips; the opposite edge/corner stays fixed, Shift keeps the starting aspect ratio and
+  Escape cancels, and the model changes only on mouse-up (one undo step). Text is not resizable
+  there because its size comes from the style (font size), which the inspector already owns.
+  Resizing writes explicit whole-pixel `Width`/`Height` (min 1) – including for a media overlay
+  that was using its native size – because that is exactly what the generator emits; the grips
+  are drawn at 8 px and hit-tested with screen-space slack so fit view stays usable.
+  **Implemented 2026-11.**
 - **Custom code has two scopes: project opening code and per-item code.** Opening code is one
   project-wide block, emitted after the decoder `LoadPlugin` and `ProjectVideoSource` /
   `ProjectAudioSource` definitions, before other generated helpers, media loads, imports and

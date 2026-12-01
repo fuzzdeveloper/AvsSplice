@@ -195,6 +195,13 @@ item's lane keeps other items, and the height follows.
   marks, volume, zoom) and `Timecode.Format`. The picture has a `SelectionCanvas` in its scroll
   content: `SetDragTarget(PreviewDragTarget?)` draws the selected overlay/text box and handles
   move drags (Shift axis lock, Escape cancel), raising `DragCompleted(x, y)` only on mouse-up.
+  A `Resizable` target (overlays only – text size comes from its style) also gets eight 8 px
+  grips drawn in screen space; dragging one resizes with the opposite edge/corner fixed (Shift
+  keeps the starting aspect ratio, Escape cancels) and raises `ResizeCompleted(x, y, w, h)` on
+  mouse-up only. Sizes are whole project pixels (min 1) and are written as explicit
+  `Width`/`Height`, even for a media overlay that was showing its native size; resizing back to
+  that size is a no-op. Grip hit tests use a 6 px screen-space slack, so they stay grabbable in
+  fit view. The geometry is pure (`Preview/PreviewResize.cs`, unit-tested).
   Geometry is in project px transformed through the displayed picture rect, so it follows
   fit/100% zoom, letterboxing and scrolling; items outside the frame are clipped.
 - `TextBoundsMeasurer`: evaluates a one-frame `BlankClip(...).Subtitle(...)` in-process to

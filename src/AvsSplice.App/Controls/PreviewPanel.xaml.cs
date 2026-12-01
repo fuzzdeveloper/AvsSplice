@@ -13,10 +13,12 @@ public enum PreviewDragTargetKind { Overlay, Text }
 
 /// <summary>
 /// A selected timeline item's movable area, in project pixels. <see cref="X"/>/<see cref="Y"/> are the
-/// model values the drag starts from (overlay top-left, or text anchor).
+/// model values the drag starts from (overlay top-left, or text anchor). <see cref="Resizable"/> adds
+/// corner/edge grips that change the item's size instead of moving it.
 /// </summary>
 public sealed record PreviewDragTarget(
-    PreviewDragTargetKind Kind, Rect Bounds, Point Anchor, bool ShowAnchor, double X, double Y);
+    PreviewDragTargetKind Kind, Rect Bounds, Point Anchor, bool ShowAnchor, double X, double Y,
+    bool Resizable = false);
 
 /// <summary>Video preview + transport bound to a <see cref="PreviewEngine"/> (one host process).</summary>
 public partial class PreviewPanel : UserControl
@@ -36,6 +38,8 @@ public partial class PreviewPanel : UserControl
     private double _dragX, _dragY;
     private Rect _dragBounds;
     private Point _dragAnchor;
+    private PreviewResizeHandle _resizeHandle = PreviewResizeHandle.None;
+    private double _dragW, _dragH;
 
     private static readonly Brush DragStroke = new SolidColorBrush(Color.FromRgb(0x4E, 0xA1, 0xFF));
     private static readonly Brush DragFill = new SolidColorBrush(Color.FromArgb(0x28, 0x4E, 0xA1, 0xFF));
@@ -56,6 +60,8 @@ public partial class PreviewPanel : UserControl
     public event Action<double>? VolumeChanged;
     /// <summary>Raised when a selection drag ends (new model X/Y in project pixels).</summary>
     public event Action<double, double>? DragCompleted;
+    /// <summary>Raised when a resize drag ends (new model X/Y, width/height in project pixels).</summary>
+    public event Action<double, double, double, double>? ResizeCompleted;
     /// <summary>
     /// The transport finished with the keyboard (Enter/Escape in the frame box) and the host
     /// should take focus back, so window shortcuts keep working.
@@ -375,6 +381,8 @@ public partial class PreviewPanel : UserControl
             Canvas.SetLeft(rect, ox + bounds.X * scale);
             Canvas.SetTop(rect, oy + bounds.Y * scale);
             SelectionCanvas.Children.Add(rect);
+
+            if (target.Resizable) DrawResizeHandles(ox, oy, scale, bounds);
         }
 
         if (target.ShowAnchor)
@@ -402,7 +410,60 @@ public partial class PreviewPanel : UserControl
             SelectionCanvas.Children.Add(dot);
         }
 
-        if (_dragging) SelectionCanvas.Cursor = Cursors.SizeAll;
+        if (_dragging)
+            SelectionCanvas.Cursor = _resizeHandle != PreviewResizeHandle.None
+                ? CursorForHandle(_resizeHandle) : Cursors.SizeAll;
+    }
+
+    /// <summary>Grips are 8 px on screen whatever the zoom, so they stay grabbable in fit view.</summary>
+    private void DrawResizeHandles(double offsetX, double offsetY, double scale, Rect bounds)
+    {
+        const double half = 4;
+        foreach (var handle in PreviewResize.Handles)
+        {
+            var p = PreviewResize.HandlePoint(bounds, handle);
+            var grip = new Rectangle
+            {
+                Width = half * 2,
+                Height = half * 2,
+                Fill = AnchorFill,
+                Stroke = DragStroke,
+                StrokeThickness = 1.5,
+                IsHitTestVisible = false,
+            };
+            Canvas.SetLeft(grip, offsetX + p.X * scale - half);
+            Canvas.SetTop(grip, offsetY + p.Y * scale - half);
+            SelectionCanvas.Children.Add(grip);
+        }
+    }
+
+    private static Cursor CursorForHandle(PreviewResizeHandle handle) => handle switch
+    {
+        PreviewResizeHandle.NorthWest or PreviewResizeHandle.SouthEast => Cursors.SizeNWSE,
+        PreviewResizeHandle.NorthEast or PreviewResizeHandle.SouthWest => Cursors.SizeNESW,
+        PreviewResizeHandle.North or PreviewResizeHandle.South => Cursors.SizeNS,
+        PreviewResizeHandle.East or PreviewResizeHandle.West => Cursors.SizeWE,
+        _ => Cursors.Arrow,
+    };
+
+    /// <summary>Grip hit test in canvas (screen) pixels, so the grab area does not shrink with zoom.</summary>
+    private PreviewResizeHandle HitResizeHandle(Point canvasPoint)
+    {
+        var target = _dragging ? _dragStartTarget : _dragTarget;
+        if (target is not { Resizable: true }) return PreviewResizeHandle.None;
+        Rect bounds = _dragging ? _dragBounds : target.Bounds;
+        if (bounds.Width <= 0 || bounds.Height <= 0) return PreviewResizeHandle.None;
+        var (scale, ox, oy, _) = ViewTransform();
+        if (!(scale > 0)) scale = 1;
+        const double slack = 6;
+        foreach (var handle in PreviewResize.Handles)
+        {
+            var p = PreviewResize.HandlePoint(bounds, handle);
+            if (Math.Abs(canvasPoint.X - (ox + p.X * scale)) <= slack &&
+                Math.Abs(canvasPoint.Y - (oy + p.Y * scale)) <= slack)
+                return handle;
+        }
+        return PreviewResizeHandle.None;
     }
 
     private (double Scale, double OffsetX, double OffsetY, Rect Content) ViewTransform()
@@ -447,8 +508,10 @@ public partial class PreviewPanel : UserControl
     private void OnSelectionMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (_dragTarget is not { } target || _info == null) return;
-        var point = ToProject(e.GetPosition(SelectionCanvas));
-        if (!HitDragTarget(point)) return;
+        var canvasPoint = e.GetPosition(SelectionCanvas);
+        var point = ToProject(canvasPoint);
+        var handle = HitResizeHandle(canvasPoint);
+        if (handle == PreviewResizeHandle.None && !HitDragTarget(point)) return;
 
         _dragStartTarget = target;
         _dragMouseStart = point;
@@ -456,6 +519,9 @@ public partial class PreviewPanel : UserControl
         _dragY = target.Y;
         _dragBounds = target.Bounds;
         _dragAnchor = target.Anchor;
+        _dragW = target.Bounds.Width;
+        _dragH = target.Bounds.Height;
+        _resizeHandle = handle;
         _dragging = true;
         if (!SelectionCanvas.CaptureMouse())
         {
@@ -470,15 +536,24 @@ public partial class PreviewPanel : UserControl
 
     private void OnSelectionMouseMove(object sender, MouseEventArgs e)
     {
+        var canvasPoint = e.GetPosition(SelectionCanvas);
         if (!_dragging)
         {
-            SelectionCanvas.Cursor = HitDragTarget(ToProject(e.GetPosition(SelectionCanvas)))
-                ? Cursors.SizeAll : Cursors.Arrow;
+            var hover = HitResizeHandle(canvasPoint);
+            SelectionCanvas.Cursor = hover != PreviewResizeHandle.None
+                ? CursorForHandle(hover)
+                : HitDragTarget(ToProject(canvasPoint)) ? Cursors.SizeAll : Cursors.Arrow;
             return;
         }
         if (_dragStartTarget == null) return;
 
-        var point = ToProject(e.GetPosition(SelectionCanvas));
+        var point = ToProject(canvasPoint);
+        if (_resizeHandle != PreviewResizeHandle.None)
+        {
+            ResizeTo(point);
+            e.Handled = true;
+            return;
+        }
         double dx = point.X - _dragMouseStart.X, dy = point.Y - _dragMouseStart.Y;
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
         {
@@ -500,6 +575,27 @@ public partial class PreviewPanel : UserControl
         e.Handled = true;
     }
 
+    /// <summary>
+    /// Resizes the target from its start rect to the pointer, keeping the opposite edge/corner
+    /// fixed. Shift keeps the starting aspect ratio (corner grips). Model sizes are whole pixels.
+    /// </summary>
+    private void ResizeTo(Point point)
+    {
+        if (_dragStartTarget is not { } start) return;
+        var resized = PreviewResize.Resize(start.Bounds, _resizeHandle, point,
+            Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+        if (resized.X == _dragX && resized.Y == _dragY &&
+            resized.Width == _dragW && resized.Height == _dragH) return;
+
+        _dragX = resized.X;
+        _dragY = resized.Y;
+        _dragW = resized.Width;
+        _dragH = resized.Height;
+        _dragBounds = resized;
+        _dragAnchor = new Point(resized.X, resized.Y);
+        DrawSelection();
+    }
+
     private void OnSelectionMouseUp(object sender, MouseButtonEventArgs e)
     {
         if (!_dragging) return;
@@ -507,9 +603,22 @@ public partial class PreviewPanel : UserControl
         SelectionCanvas.ReleaseMouseCapture();
         SelectionCanvas.Cursor = Cursors.Arrow;
         var start = _dragStartTarget;
+        var handle = _resizeHandle;
+        _resizeHandle = PreviewResizeHandle.None;
         _dragStartTarget = null;
-        if (start != null && (Math.Abs(_dragX - start.X) > 0.001 || Math.Abs(_dragY - start.Y) > 0.001))
-            DragCompleted?.Invoke(_dragX, _dragY);
+        if (start != null)
+        {
+            if (handle != PreviewResizeHandle.None)
+            {
+                if (Math.Abs(_dragW - start.Bounds.Width) > 0.001 || Math.Abs(_dragH - start.Bounds.Height) > 0.001 ||
+                    Math.Abs(_dragX - start.X) > 0.001 || Math.Abs(_dragY - start.Y) > 0.001)
+                    ResizeCompleted?.Invoke(_dragX, _dragY, _dragW, _dragH);
+            }
+            else if (Math.Abs(_dragX - start.X) > 0.001 || Math.Abs(_dragY - start.Y) > 0.001)
+            {
+                DragCompleted?.Invoke(_dragX, _dragY);
+            }
+        }
         DrawSelection();
         e.Handled = true;
     }
@@ -519,6 +628,7 @@ public partial class PreviewPanel : UserControl
         if (!_dragging) return;
         _dragging = false;
         _dragStartTarget = null;
+        _resizeHandle = PreviewResizeHandle.None;
         DrawSelection();
     }
 
@@ -527,6 +637,7 @@ public partial class PreviewPanel : UserControl
         if (e.Key != Key.Escape || !_dragging) return;
         _dragging = false;
         _dragStartTarget = null;
+        _resizeHandle = PreviewResizeHandle.None;
         SelectionCanvas.ReleaseMouseCapture();
         DrawSelection();
         e.Handled = true;
