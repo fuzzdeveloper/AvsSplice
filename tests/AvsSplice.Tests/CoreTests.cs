@@ -148,6 +148,100 @@ public class CoreModelTests
     }
 
     [Fact]
+    public void MediaItem_FileStampDetectsReplacement()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "avsed-stamp-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string file = Path.Combine(dir, "clip.mp4");
+            File.WriteAllText(file, "original");
+            var m = new MediaItem { Id = "m1", Path = file, Kind = MediaKind.Video };
+            Assert.False(m.HasFileStamp);
+            Assert.False(m.FileStampMatches(file)); // no stamp yet: probe once
+
+            Assert.True(m.CaptureFileStamp(file));
+            Assert.True(m.HasFileStamp);
+            Assert.True(m.FileStampMatches(file));
+
+            // A bigger replacement file is detected by size.
+            File.WriteAllText(file, "a longer replacement");
+            Assert.False(m.FileStampMatches(file));
+
+            // Same size but a different write time is detected too.
+            File.WriteAllText(file, "original");
+            File.SetLastWriteTimeUtc(file, m.FileWriteTimeUtc!.Value.AddMinutes(1));
+            Assert.False(m.FileStampMatches(file));
+
+            // A missing file never matches.
+            File.Delete(file);
+            Assert.False(m.FileStampMatches(file));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void ProjectFile_RoundTripsMediaFileStamp()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "avsed-stamp-proj-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string media = Path.Combine(dir, "clip.mp4");
+            File.WriteAllText(media, "content");
+            string projPath = Path.Combine(dir, "stamp.avsproj");
+            var p = new Project();
+            var m = new MediaItem { Id = "m1", Path = media, Kind = MediaKind.Video };
+            Assert.True(m.CaptureFileStamp(media));
+            p.Media.Add(m);
+
+            ProjectFile.Save(p, projPath);
+            var q = ProjectFile.Load(projPath);
+
+            Assert.Equal(m.FileSize, q.Media[0].FileSize);
+            Assert.Equal(m.FileWriteTimeUtc, q.Media[0].FileWriteTimeUtc);
+            Assert.True(q.Media[0].FileStampMatches(media));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void MediaInfo_SameAsComparesAllProbedDetails()
+    {
+        var a = new MediaInfo
+        {
+            Container = "mov", DurationSeconds = 12.5, HasVideo = true, VideoCodec = "h264",
+            Width = 1920, Height = 1080, Fps = new Rational(30000, 1001), PixelFormat = "yuv420p",
+            BitDepth = 8, HasAlpha = false, ColorMatrix = "bt709",
+            HasAudio = true, AudioCodec = "aac", AudioRate = 48000, AudioChannels = 2,
+        };
+        var b = new MediaInfo
+        {
+            Container = "mov", DurationSeconds = 12.5, HasVideo = true, VideoCodec = "h264",
+            Width = 1920, Height = 1080, Fps = new Rational(30000, 1001), PixelFormat = "yuv420p",
+            BitDepth = 8, HasAlpha = false, ColorMatrix = "bt709",
+            HasAudio = true, AudioCodec = "aac", AudioRate = 48000, AudioChannels = 2,
+        };
+        Assert.True(a.SameAs(b));
+        Assert.False(a.SameAs(null));
+
+        b.Width = 1280;
+        Assert.False(a.SameAs(b));
+        b.Width = 1920;
+        b.HasAlpha = true;
+        Assert.False(a.SameAs(b));
+        b.HasAlpha = false;
+        b.AudioChannels = 6;
+        Assert.False(a.SameAs(b));
+    }
+
+    [Fact]
     public void AddOverlay_UsesTheFirstFreeLaneAndFollowsTheFrameRate()
     {
         var p = new Project();

@@ -11,6 +11,7 @@ using AvsSplice.Core;
 using AvsSplice.Core.Generation;
 using AvsSplice.Core.Media;
 using AvsSplice.Core.Model;
+using AvsSplice.FrameServer;
 
 namespace AvsSplice.App;
 
@@ -59,6 +60,11 @@ public partial class MainWindow
     private int? _markIn, _markOut;
     private bool _refreshingBin;
 
+    // Media files are re-probed when their size/last-write time differs from the stored stamp.
+    private bool _mediaFileCheckRunning;
+    private DateTime _lastMediaFileCheckUtc = DateTime.MinValue;
+    private readonly HashSet<string> _reloadingMedia = [];
+
     // ---- Project lifecycle -------------------------------------------------------------
 
     private void SetProject(Project project, string? path)
@@ -89,6 +95,8 @@ public partial class MainWindow
         Timeline.FitAll();
         ShowTimeline(0);
         MeasureUnmeasured(preserveRanges: true);
+        _lastMediaFileCheckUtc = DateTime.MinValue;
+        QueueMediaFileCheck();
     }
 
     private void RefreshAll()
@@ -446,12 +454,7 @@ public partial class MainWindow
                         SetStatus($"{Path.GetFileName(path)} must return a clip with video frames.");
                         continue;
                     }
-                    info = new MediaInfo
-                    {
-                        Container = "AviSynth", HasVideo = true, Width = avs.Width, Height = avs.Height,
-                        Fps = new Rational(avs.FpsNumerator, avs.FpsDenominator), DurationSeconds = avs.FrameCount / avs.Fps,
-                        HasAudio = avs.HasAudio, AudioRate = avs.AudioRate, AudioChannels = avs.AudioChannels,
-                    };
+                    info = MediaInfoFromScript(avs);
                     nativeFrames = avs.FrameCount;
                 }
                 else info = await prober!.ProbeAsync(path);
@@ -478,6 +481,7 @@ public partial class MainWindow
 
             Checkpoint("Import media");
             var item = new MediaItem { Id = _project.NewId("m"), Path = path, Kind = kind, Info = info };
+            item.CaptureFileStamp(path);
             _project.Media.Add(item);
             if (_matchFirstClip && kind == MediaKind.Video)
             {
@@ -502,6 +506,22 @@ public partial class MainWindow
     {
         foreach (var m in _project.Media.ToList())
             if (!m.IsMeasured(_project.Settings.Fps) && File.Exists(m.Path)) _ = MeasureAsync(m, preserveRanges);
+    }
+
+    /// <summary>Builds the persisted summary for an AviSynth script source from its measured clip.</summary>
+    private static MediaInfo MediaInfoFromScript(ScriptInfo avs) => new()
+    {
+        Container = "AviSynth", HasVideo = true, Width = avs.Width, Height = avs.Height,
+        Fps = new Rational(avs.FpsNumerator, avs.FpsDenominator), DurationSeconds = avs.FrameCount / avs.Fps,
+        HasAudio = avs.HasAudio, AudioRate = avs.AudioRate, AudioChannels = avs.AudioChannels,
+    };
+
+    /// <summary>Keep timeline ranges inside a media item's real length (after measuring or reloading).</summary>
+    private void ClampSegmentsToMedia(MediaItem item, int frameCount)
+    {
+        foreach (var tl in _project.AllTimelines().ToList())
+            foreach (var seg in tl.Main.Where(s => s.MediaId == item.Id))
+                if (seg.Out >= frameCount) seg.Out = Math.Max(seg.In, frameCount - 1);
     }
 
     private readonly Dictionary<MediaItem, Guid> _measurementRequests = [];
@@ -531,11 +551,7 @@ public partial class MainWindow
             item.FrameCountFps = fps;
 
             // Segments added from the duration estimate may run past the real end.
-            foreach (var tl in _project.AllTimelines().ToList())
-                foreach (var seg in tl.Main.Where(s => s.MediaId == item.Id && !preserveRanges))
-                {
-                    if (seg.Out >= info.FrameCount) seg.Out = Math.Max(seg.In, info.FrameCount - 1);
-                }
+            if (!preserveRanges) ClampSegmentsToMedia(item, info.FrameCount);
             RefreshAll();
             ScheduleRegenerate();
         }
@@ -553,6 +569,199 @@ public partial class MainWindow
     }
 
     private static string FirstLine(string s) => s.Split('\n', 2)[0].Trim();
+
+    // ---- Reloading media whose files changed on disk ---------------------------------------
+
+    /// <summary>
+    /// Cheap stat-based check: any media file whose size or write time differs from the stamp
+    /// taken when it was probed is read again (and re-measured when its timing changed). Called
+    /// after opening a project and when the window regains focus, so externally replaced files
+    /// eventually show their new details without reopening the project.
+    /// </summary>
+    private void QueueMediaFileCheck()
+    {
+        if (_mediaFileCheckRunning) return;
+        if (DateTime.UtcNow - _lastMediaFileCheckUtc < TimeSpan.FromSeconds(2)) return;
+        _lastMediaFileCheckUtc = DateTime.UtcNow;
+        _ = CheckMediaFilesAsync();
+    }
+
+    private async Task CheckMediaFilesAsync()
+    {
+        if (_mediaFileCheckRunning) return;
+        _mediaFileCheckRunning = true;
+        var project = _project;
+        try
+        {
+            MediaProber? prober = null;
+            var changed = new List<MediaItem>();
+            foreach (var m in _project.Media.ToList())
+            {
+                if (!ReferenceEquals(project, _project)) return;
+                if (!File.Exists(m.Path))
+                {
+                    if (_mediaStatus.GetValueOrDefault(m.Id).Text != "File not found")
+                    {
+                        _mediaStatus[m.Id] = ("File not found", true);
+                        RefreshBin();
+                    }
+                    continue;
+                }
+                if (m.HasFileStamp && m.FileStampMatches(m.Path))
+                {
+                    // A file that was missing on open may have come back unchanged.
+                    if (_mediaStatus.Remove(m.Id)) RefreshBin();
+                    continue;
+                }
+                if (!m.IsScript && prober == null)
+                {
+                    if (Tools.Ffprobe is not { } ffprobe)
+                    {
+                        _mediaStatus[m.Id] = ("ffprobe not found", true);
+                        RefreshBin();
+                        continue;
+                    }
+                    prober = new MediaProber(ffprobe);
+                }
+                if (await ReloadMediaFromDiskAsync(m, prober)) changed.Add(m);
+                if (!ReferenceEquals(project, _project)) return;
+            }
+
+            if (changed.Count == 0) return;
+            _dirty = true;
+            _openTimelineScript = null; // the file itself changed, so re-evaluate the same script text
+            RefreshAll();
+            ScheduleRegenerate();
+            if (_sourceMedia is { } source && changed.Contains(source) && _mode == PreviewMode.Source)
+                ShowSource(source, _sourceSegment, keepFrame: Preview.CurrentFrame);
+            SetStatus(changed.Count == 1
+                ? $"{changed[0].FileName}: media info updated from the file on disk."
+                : $"{changed.Count} media files updated from disk.");
+        }
+        catch (Exception ex)
+        {
+            App.Log($"Check media files: {ex}");
+        }
+        finally
+        {
+            _mediaFileCheckRunning = false;
+        }
+    }
+
+    /// <summary>
+    /// Reads one media file again and updates its info and file stamp. Returns true when the
+    /// details changed. Frame counts survive a resolution-only change; when the file's timing
+    /// changed the exact count is measured again (that also clamps ranges past the new end).
+    /// </summary>
+    private async Task<bool> ReloadMediaFromDiskAsync(MediaItem m, MediaProber? prober)
+    {
+        if (!_reloadingMedia.Add(m.Id)) return false;
+        var project = _project;
+        _mediaStatus[m.Id] = ("Reading…", false);
+        RefreshBin();
+        try
+        {
+            MediaInfo info;
+            int? scriptFrames = null;
+            if (m.IsScript)
+            {
+                var avs = await _measurer.MeasureAsync(m.Path);
+                if (!Live()) return false;
+                if (!avs.HasVideo || avs.FrameCount <= 0 || avs.Fps <= 0)
+                {
+                    _mediaStatus[m.Id] = ("Script returns no video frames", true);
+                    RefreshBin();
+                    return false;
+                }
+                info = MediaInfoFromScript(avs);
+                scriptFrames = avs.FrameCount;
+            }
+            else
+            {
+                if (prober == null) return false;
+                info = await prober.ProbeAsync(m.Path);
+                if (!Live()) return false;
+            }
+
+            var before = m.Info;
+            m.Info = info;
+            m.CaptureFileStamp(m.Path);
+            bool changed = !info.SameAs(before);
+            if (changed)
+            {
+                bool timingChanged = before == null || before.Fps != info.Fps ||
+                                     Math.Abs(before.DurationSeconds - info.DurationSeconds) > 0.001;
+                if (scriptFrames is int frames && info.Fps == _project.Settings.Fps)
+                {
+                    m.FrameCount = frames;
+                    m.FrameCountFps = info.Fps;
+                    ClampSegmentsToMedia(m, frames);
+                }
+                else if (m.Kind == MediaKind.Video &&
+                         (timingChanged || m.FrameCount == null || m.FrameCountFps != _project.Settings.Fps))
+                {
+                    m.FrameCount = null;
+                    m.FrameCountFps = null;
+                    _ = MeasureAsync(m);
+                }
+            }
+            _mediaStatus.Remove(m.Id);
+            RefreshBin();
+            return changed;
+
+            bool Live() => ReferenceEquals(project, _project) && ReferenceEquals(_project.FindMedia(m.Id), m);
+        }
+        catch (Exception ex)
+        {
+            if (!ReferenceEquals(project, _project)) return false;
+            _mediaStatus[m.Id] = ("Can't read file: " + FirstLine(ex.Message), true);
+            RefreshBin();
+            return false;
+        }
+        finally
+        {
+            _reloadingMedia.Remove(m.Id);
+        }
+    }
+
+    /// <summary>Media bin command: read the selected file's current details, even if the stamp matches.</summary>
+    private async void OnReloadMediaInfo(object sender, RoutedEventArgs e)
+    {
+        if (SelectedMedia is not { } m) return;
+        if (!File.Exists(m.Path))
+        {
+            _mediaStatus[m.Id] = ("File not found", true);
+            RefreshBin();
+            SetStatus($"{m.FileName}: file not found.");
+            return;
+        }
+        MediaProber? prober = null;
+        if (!m.IsScript)
+        {
+            if (Tools.Ffprobe is not { } ffprobe)
+            {
+                SetStatus("ffprobe.exe was not found. Set its location in File → Options.");
+                return;
+            }
+            prober = new MediaProber(ffprobe);
+        }
+        var project = _project;
+        bool changed = await ReloadMediaFromDiskAsync(m, prober);
+        if (!ReferenceEquals(project, _project)) return;
+        if (changed)
+        {
+            _dirty = true;
+            _openTimelineScript = null; // the file itself changed, so re-evaluate the same script text
+            RefreshAll();
+            ScheduleRegenerate();
+            if (_sourceMedia == m && _mode == PreviewMode.Source)
+                ShowSource(m, _sourceSegment, keepFrame: Preview.CurrentFrame);
+            SetStatus($"{m.FileName}: media info updated.");
+        }
+        else if (_mediaStatus.TryGetValue(m.Id, out var status) && status.Error)
+            SetStatus($"{m.FileName}: {status.Text}.");
+        else SetStatus($"{m.FileName}: file is unchanged.");
+    }
 
     // ---- Media bin ---------------------------------------------------------------------------------
 
@@ -690,6 +899,7 @@ public partial class MainWindow
     private void OnMediaContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         ReplaceAudioMenu.IsEnabled = !_matchFirstClip && SelectedMedia is { Kind: MediaKind.Video };
+        ReloadMediaMenu.IsEnabled = SelectedMedia is { } media && File.Exists(media.Path);
         AddToTimelineMenu.IsEnabled = AddAsAudioMenu.IsEnabled = !_matchFirstClip;
         AddAsOverlayMenu.IsEnabled = !_matchFirstClip && SelectedMedia is { Kind: MediaKind.Video or MediaKind.Image };
         AddAsAudioMenu.Visibility = SelectedMedia is { Kind: MediaKind.Video, CanProvideAudio: true } ? Visibility.Visible : Visibility.Collapsed;

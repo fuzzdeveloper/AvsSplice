@@ -94,7 +94,8 @@ AvsSplice.slnx
 - `MediaItem`: id, path, `Kind` (Video/Audio/Image), `MediaInfo` from ffprobe or the AviSynth
   host, measured `FrameCount`@`FrameCountFps`, `AudioReplacementId`. A video item with an `.avs`
   path is a script source (`IsScript`; no JSON change). `FramesAt(fps)` = measured count if
-  known, else estimate.
+  known, else estimate. `FileSize`/`FileWriteTimeUtc` remember the file when `Info` was probed;
+  `FileStampMatches` drives re-probing after an external replacement (see *Reloading media*).
 - `Timeline`: `Main` segments, `Texts`, `Audio`, `Overlays`, global fade in/out + colour. A
   segment has `MediaId`, inclusive `In`/`Out` (project frames of the normalised source),
   `Fit?`, `TransitionOut` (Cut/Dissolve/FadeThroughColor), `Label`, `Volume`, `Speed`, `Loops`,
@@ -137,6 +138,13 @@ AvsSplice.slnx
   generated unique names (`Group N`).
 - `Media/MediaProber`: `ffprobe -print_format json`; `Parse` (public for tests), `GuessKind`;
   detects VFR, full range (`pc`/`yuvj*`), alpha, bit depth; skips attached pictures.
+- Reloading media (`MainWindow.Project.cs`): files whose size or last-write time differs from
+  the saved stamp are probed again after a project opens and when the window regains focus
+  (2 s throttle), and on demand from the bin's **Reload media info**. `Info`/stamp update in
+  place; `FrameCount` is kept when fps and duration are unchanged (a resolution-only
+  replacement), otherwise it is cleared and measured again. Ranges past a shorter file are
+  clamped like any measurement, `_dirty` is set only when the details changed, and the preview
+  is forced to reopen because the generated script text can be identical.
 - `Media/Waveform`: `WaveformData` (100 peaks/sec mono s16le downsampled envelope with a mild
   sqrt display curve, `PeakInRange`) and `WaveformExtractor` (streams `ffmpeg -vn -ac 1 -ar 8000
   -f s16le -`, always forcing `-f avisynth` for `.avs` inputs). `App/Preview/WaveformCache`

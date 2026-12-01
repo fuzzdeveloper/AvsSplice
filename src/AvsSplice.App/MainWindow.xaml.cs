@@ -72,6 +72,7 @@ public partial class MainWindow : Window
 
         HookInspector();
         PreviewKeyDown += OnPreviewKeyDown;
+        Activated += (_, _) => QueueMediaFileCheck();
         Closing += OnClosing;
         Closed += OnClosed;
         Loaded += (_, _) =>

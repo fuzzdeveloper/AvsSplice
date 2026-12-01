@@ -6,6 +6,17 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Media info reload: externally replacing a media file (same path, new resolution) now updates the
+bin row and the inspector's **Media info** instead of showing the saved probe. `MediaItem`
+stores the file size and last-write time next to `Info`; a stamp mismatch re-probes after a
+project opens, when the window regains focus (2 s throttle), or via the bin's **Reload media
+info**. A resolution-only change keeps the measured frame count; a duration/fps change measures
+again and clamps ranges past the new end. The preview is forced to reopen because the generated
+script text can be unchanged. Unit tests cover stamp detection, JSON round-trip and
+`MediaInfo.SameAs`; all 334 tests pass. Verified in the app by opening a project whose media
+was replaced (1280×720 info → 320×240 file) and by replacing the open file with 640×480 and
+restoring the window; the bin row followed both times.
+
 Preview overlay resize: a selected overlay now shows eight grips on its preview selection box
 (text keeps move-only). Dragging a grip resizes with the opposite edge/corner fixed; Shift keeps
 the starting aspect ratio, Escape cancels, and the model is only touched on mouse-up (one undo

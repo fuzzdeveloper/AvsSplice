@@ -22,6 +22,62 @@ public sealed class MediaItem
     /// <summary>Result of probing the file on import (refreshed if the file changes).</summary>
     public MediaInfo? Info { get; set; }
 
+    /// <summary>File size when <see cref="Info"/> was last read; null for older projects.</summary>
+    public long? FileSize { get; set; }
+    /// <summary>File last-write time (UTC) when <see cref="Info"/> was last read; null for older projects.</summary>
+    public DateTime? FileWriteTimeUtc { get; set; }
+
+    /// <summary>True when the file was stamped at the time it was probed.</summary>
+    [JsonIgnore]
+    public bool HasFileStamp => FileSize != null && FileWriteTimeUtc != null;
+
+    /// <summary>
+    /// Records the file's current size and write time. Returns false when the file is missing,
+    /// which also clears the stamp so the next check tries again.
+    /// </summary>
+    public bool CaptureFileStamp(string path)
+    {
+        try
+        {
+            var fi = new FileInfo(path);
+            if (!fi.Exists) { FileSize = null; FileWriteTimeUtc = null; return false; }
+            FileSize = fi.Length;
+            FileWriteTimeUtc = fi.LastWriteTimeUtc;
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// True when the file exists and still has the size and write time recorded by
+    /// <see cref="CaptureFileStamp"/>. Missing stamps deliberately count as a change so files
+    /// imported by older versions are probed once.
+    /// </summary>
+    public bool FileStampMatches(string path)
+    {
+        if (FileSize is not long size || FileWriteTimeUtc is not DateTime written) return false;
+        try
+        {
+            var fi = new FileInfo(path);
+            return fi.Exists && fi.Length == size && fi.LastWriteTimeUtc == written;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     /// Exact frame count of the normalized source, measured by opening it in AviSynth
     /// (the selected decoder knows the real count; ffprobe durations are only estimates).
@@ -91,6 +147,27 @@ public sealed class MediaInfo
 
     /// <summary>Length in frames at the given rate (approximate for VFR).</summary>
     public int FramesAt(Rational fps) => Math.Max(1, fps.FramesFor(DurationSeconds));
+
+    /// <summary>True when every probed detail matches (used to decide whether a reload changed anything).</summary>
+    public bool SameAs(MediaInfo? other) =>
+        other != null &&
+        Container == other.Container &&
+        DurationSeconds.Equals(other.DurationSeconds) &&
+        HasVideo == other.HasVideo &&
+        VideoCodec == other.VideoCodec &&
+        Width == other.Width &&
+        Height == other.Height &&
+        Fps == other.Fps &&
+        IsVariableFrameRate == other.IsVariableFrameRate &&
+        PixelFormat == other.PixelFormat &&
+        BitDepth == other.BitDepth &&
+        IsFullRange == other.IsFullRange &&
+        HasAlpha == other.HasAlpha &&
+        ColorMatrix == other.ColorMatrix &&
+        HasAudio == other.HasAudio &&
+        AudioCodec == other.AudioCodec &&
+        AudioRate == other.AudioRate &&
+        AudioChannels == other.AudioChannels;
 
     public override string ToString()
     {

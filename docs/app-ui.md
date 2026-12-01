@@ -44,7 +44,11 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   media and `MediaMeasurer` for exact normalised counts; `.avs` files (drop or Ctrl+I) take
   metadata from `MediaMeasurer` and must return video. A matching fps makes the native count
   exact, otherwise the normalised source is measured. Ctrl+O and Recent only open projects;
-  self-import and saving a generated script over an input are blocked.
+  self-import and saving a generated script over an input are blocked. The bin context menu has
+  **Reload media info**; files replaced externally (same path, different size/mtime) are also
+  re-probed after opening a project and when the window regains focus, so the bin row and the
+  inspector's media info follow the new file. A resolution-only replacement keeps the measured
+  frame count; a duration/fps change measures it again.
 
 ## Inspector
 
