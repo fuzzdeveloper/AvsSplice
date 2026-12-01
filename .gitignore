@@ -4,6 +4,7 @@ obj/
 .vs/
 artifacts/
 *.user
+.pi/
 
 # local reference material (not part of this repo)
 AvsPmod/
