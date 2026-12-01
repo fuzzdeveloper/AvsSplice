@@ -6,6 +6,29 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Overlay animation, phase 1 of 3 (model + generator, no UI yet; plan and user decisions in
+`animations.md` / `animations-response.md`). `OverlayItem.Keyframes` (any keyframe = animated; no "off" state, a static overlay writes
+nothing to the project file; frame relative
+to Start, X/Y, easing Linear/EaseIn/EaseOut/Smooth for the move to the next keyframe);
+`PositionAt(localFrame)` is the single source of placement. Decisions: a start-edge trim keeps
+the motion fixed on the timeline (keyframes shift and may go hidden outside 0..Length-1, kept so
+trimming back restores them); X/Y edits on an animated overlay create/update the keyframe at the
+playhead (refused outside the overlay); toggling Animate off removes the animation (clears the
+keyframes, keeps the shown position; the user replaced the separate Remove button with this); a preview resize keeps one size for the whole
+overlay. `Edits.Keyframes.cs` has the operations; fps rescale, grouping and the timeline start-edge
+trim update keyframes. Generation: 0/1 keyframe or 1-frame overlays keep the static
+script; otherwise a per-overlay `avssplice_ov_motion_<n>` helper (unique across groups, inserted
+before group functions) is run by `Animate(ov, 0, n-1, helper, 0.0, clips…, n-1.0, clips…)`, with
+the shared `avssplice_ease` doing the same double arithmetic as `OverlayMotion.Ease`. Blur
+boxes clip, even-size and sample their region inside the helper, so the blur really moves. 18
+`AnimationTests` (rendered box position equals `PositionAt` on every frame in YV12 and RGB32;
+animated blur equals a static blur at the same spot); all 355 tests pass. Next: phase 2
+(inspector: Animate toggle, Remove animation, easing, add/delete/prev/next keyframe buttons),
+phase 3 (preview box at the animated position, motion path + nodes, timeline ◆, Simple mode).
+Phases 2 and 3 are implemented (see `app-ui.md` → Inspector "Overlay animation" and Preview);
+the timeline shows `ƒ ◆ name` only (per-keyframe marks on the item were rejected). Animation is
+complete: animating size, opacity (fades cover it) or text is out of scope by user decision.
+
 Media info reload: externally replacing a media file (same path, new resolution) now updates the
 bin row and the inspector's **Media info** instead of showing the saved probe. `MediaItem`
 stores the file size and last-write time next to `Info`; a stamp mismatch re-probes after a
@@ -805,8 +828,7 @@ relative paths from the project folder.
 - Text and audio clips are pinned to timeline frames; they don't follow main-track edits.
 - Audio-only media length is ffprobe's estimate (not measured); audio clip trims clamp to it.
 - Overlay/text placement can be changed in the inspector (X/Y/width/height) or by
-  dragging the selection box in the preview. Preview dragging is move-only (no resize
-  handles), and overlays still don't auto-scale when the project size changes (only the
+  dragging the selection box (or its resize grips) in the preview. Overlays still don't auto-scale when the project size changes (only the
   frame-rate rescale in `Edits.ApplySettings`).
 - Text and overlay lanes are set only by dragging (not in the inspector) – accepted by
   the user.

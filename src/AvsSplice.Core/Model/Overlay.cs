@@ -109,6 +109,32 @@ public sealed class OverlayItem
     /// </summary>
     public string CustomCode { get; set; } = "";
 
+    /// <summary>
+    /// Position keyframes, sorted by frame and unique (frames relative to <see cref="Start"/>).
+    /// Any keyframe means the overlay is animated; there is no "animation off" state.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public List<OverlayKeyframe> Keyframes { get; set; } = [];
+
+    /// <summary>The project file's <c>keyframes</c>: left out entirely for a static overlay.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("keyframes")]
+    public List<OverlayKeyframe>? KeyframesJson
+    {
+        get => Keyframes.Count > 0 ? Keyframes : null;
+        set => Keyframes = value ?? [];
+    }
+
+    /// <summary>True when the position comes from <see cref="Keyframes"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsAnimated => Keyframes.Count > 0;
+
+    /// <summary>
+    /// Top-left position at a frame relative to <see cref="Start"/> (the static X/Y unless
+    /// animated). Everything that places the overlay – preview box, drags, script – uses this.
+    /// </summary>
+    public (int X, int Y) PositionAt(int localFrame) =>
+        IsAnimated ? OverlayMotion.At(Keyframes, localFrame) : (X, Y);
+
     [System.Text.Json.Serialization.JsonIgnore]
     public int End => Start + Length - 1;
 

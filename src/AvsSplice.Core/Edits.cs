@@ -3,7 +3,7 @@ using AvsSplice.Core.Model;
 namespace AvsSplice.Core;
 
 /// <summary>Editing operations on a project's timelines. All frame values are project frames.</summary>
-public static class Edits
+public static partial class Edits
 {
     /// <summary>Index of the segment under a timeline frame (the later one inside a dissolve), or -1.</summary>
     public static int HitTest(Project p, int frame, Timeline? timeline = null)
@@ -404,6 +404,8 @@ public static class Edits
                 o.In = Scale(o.In);
                 o.FadeIn = Scale(o.FadeIn);
                 o.FadeOut = Scale(o.FadeOut);
+                foreach (var k in o.Keyframes) k.Frame = Scale(k.Frame);
+                NormalizeKeyframes(o);
                 // Rounding can push the in point past the rescaled source: fix it only if needed.
                 if (OverlayHasSource(p, o) && p.FindMedia(o.MediaId) is { } om &&
                     om.FramesAt(s.Fps) is int total && om.IsMeasured(s.Fps))
@@ -700,6 +702,7 @@ public static class Edits
         {
             if (OverlayHasSource(p, o)) o.In += delta;
             o.Length = Math.Max(1, o.Length - delta);
+            ShiftKeyframes(o, -delta);   // the motion stays where it was on the timeline
         }
         // Trim the tail to the group's video range too, so content never runs past its last frame.
         o.Length = Math.Min(o.Length, Math.Max(1, length - o.Start));

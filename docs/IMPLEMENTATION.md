@@ -115,7 +115,10 @@ AvsSplice.slnx
   `Lane` (stacking order, lane 0 first), `X`/`Y`, optional `Width`/`Height` stretch,
   `BoxColor`, `BlurStrength`, `Opacity`, `FadeIn`/`FadeOut`, `Mode` (blend/add/subtract/
   multiply/darken/lighten), `Mask` (None/Alpha/ColorKey/MaskClip), `KeyColor`, `KeyTolerance`,
-  `MaskMediaId`, `Label`.
+  `MaskMediaId`, `Label`, `Keyframes` (any keyframe = animated, no on/off flag; written to
+  JSON only when non-empty via `KeyframesJson`; `Model/OverlayMotion.cs`: frame relative to
+  `Start`, X/Y, `KeyframeEasing`; `PositionAt(local)` gives the placement, static X/Y unless
+  animated; operations in `Edits.Keyframes.cs`).
 - `TextItem`: text, `Start`/`Length` (timeline frames), `Lane`, font/size/colour, halo (null =
   none)/bold/italic, numpad `Align`, optional `X`/`Y`, `FadeIn`/`FadeOut`.
 - `AudioClip`: `MediaId`, `Start` (timeline frame), `In`/`Out` (source frames), `Lane`,
@@ -279,7 +282,13 @@ AvsSplice.slnx
      `Loop`-held when the media runs out), `avssplice_ov_mask_N` = the mask
      (`ShowAlpha`/`ColorKeyMask`/mask clip/white `BlankClip`, faded with `FadeIn0`/`FadeOut0`),
      then `avssplice_ov_N = Overlay(last.Trim(s, length=n), avssplice_ov_pic_N, x=, y=, mask=, opacity=, mode=, use444=true)`
-     and `last = last.Trim(0, length=s) ++ avssplice_ov_N ++ last.Trim(e+1, …)`. Blur boxes use
+     and `last = last.Trim(0, length=s) ++ avssplice_ov_N ++ last.Trim(e+1, …)`. Animated overlays
+     (≥ 2 keyframes with different positions, ≥ 2 frames) instead call
+     `Animate(avssplice_ov_N, 0, n-1, "avssplice_ov_motion_M", 0.0, pic[, mask], (n-1).0, pic[, mask])`;
+     the helper rounds `t` to the local frame, computes x/y with `avssplice_ease` (mirrors
+     `OverlayMotion.Ease` exactly) and calls `Overlay`. Helpers are numbered script-wide and
+     inserted after the custom-code wrappers. Animated blur does the clip/even/resize/blur (and
+     custom code, fades) inside its helper. Blur boxes use
      `avssplice_ov_pic_N = avssplice_ov_N.BilinearResize(w×2/strength, …, x, y, w, h).Blur(1.0).BilinearResize(w, h)`.
      With custom code, the picture is converted to RGB32; Image alpha keeps its existing alpha
      without extracting/repacking it. Other selected input masks are prepared as

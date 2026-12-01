@@ -52,6 +52,7 @@
                             SizeChanged="OnSelectionCanvasSizeChanged"
                             MouseLeftButtonDown="OnSelectionMouseDown" MouseMove="OnSelectionMouseMove"
                             MouseLeftButtonUp="OnSelectionMouseUp" MouseLeave="OnSelectionMouseLeave"
+                            MouseRightButtonDown="OnSelectionRightMouseDown"
                             LostMouseCapture="OnSelectionLostMouseCapture" KeyDown="OnSelectionKeyDown" />
                 </Grid>
             </ScrollViewer>

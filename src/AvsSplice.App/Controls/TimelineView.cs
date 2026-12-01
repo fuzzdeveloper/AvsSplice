@@ -610,6 +610,7 @@ public sealed class TimelineView : FrameworkElement
     /// <summary>Timeline label glyphs; edit these to try another character.</summary>
     private const char GroupIndicator = '▣';
     private const char CustomCodeIndicator = 'ƒ';
+    private const char AnimationIndicator = '◆';
     private static readonly Brush LassoBrush = Frozen(new SolidColorBrush(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF)));
     private static readonly Pen LassoPen = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0xD0, 0xFF, 0xE0, 0x70)), 1));
     private static readonly Pen TickPen = Frozen(new Pen(new SolidColorBrush(Color.FromRgb(0x77, 0x77, 0x77)), 1));
@@ -812,6 +813,8 @@ public sealed class TimelineView : FrameworkElement
                     : o.Kind == OverlayKind.Box ? $"box {o.Width ?? 0}×{o.Height ?? 0}"
                     : o.Kind == OverlayKind.Blur ? $"blur {o.Width ?? 0}×{o.Height ?? 0}"
                     : _project!.FindMedia(o.MediaId)?.FileName ?? "(missing media)";
+                // Right of the custom-code mark: "ƒ ◆ name".
+                if (ShowCustomCodeIndicators && o.IsAnimated) name = AnimationIndicator + " " + name;
                 if (ShowCustomCodeIndicators && !string.IsNullOrWhiteSpace(o.CustomCode)) name = CustomCodeIndicator + " " + name;
                 dc.DrawText(Text(name, 11, dpi, Brushes.White, bold: true), new Point(r.X + 4, r.Y + 1));
                 // Second line like the main track's: source range (when there is one) and
@@ -1397,7 +1400,7 @@ public sealed class TimelineView : FrameworkElement
                     startEdge, Edits.OverlayMaxLength(_project!, o), MaxItemEnd);
                 if (newStart == o.Start && newLength == o.Length) return;
                 StartEdit("Trim overlay");
-                (o.Start, o.Length) = (newStart, newLength);
+                Edits.TrimOverlayStart(o, newStart, newLength);   // keyframes stay fixed on the timeline
                 break;
             }
             case TimelineItemKind.Text:

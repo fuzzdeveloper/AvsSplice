@@ -433,8 +433,35 @@
                                 <TextBlock Grid.Row="14" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Fade out" />
                                 <TextBox Grid.Row="14" Grid.Column="3" x:Name="OverlayFadeOut" Style="{StaticResource InspectorBox}" ToolTip="Fade-out duration" />
                             </Grid>
-                            <Button HorizontalAlignment="Left" Margin="0,10,0,0" x:Name="OverlayCodeButton" Style="{StaticResource BarButton}" Content="Custom AviSynth code" Click="OnEditItemCustomCode"
-                                    ToolTip="Edit the code that runs on this item's own contribution, before it is joined or composited" />
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button x:Name="OverlayCodeButton" Style="{StaticResource BarButton}" Content="Custom AviSynth code" Click="OnEditItemCustomCode"
+                                        ToolTip="Edit the code that runs on this item's own contribution, before it is joined or composited" />
+                                <ToggleButton x:Name="OverlayAnimate" Content="Animate" Margin="0,0,4,0" Padding="8,2" Focusable="False" Click="OnOverlayAnimateClick"
+                                              ToolTip="Animate the position: while on, changing X/Y or dragging the box in the preview records a keyframe at the playhead. Turning it off removes the animation; the overlay stays where it is at the playhead." />
+                            </StackPanel>
+                            <StackPanel x:Name="OverlayAnimPanel" Margin="0,8,0,0">
+                                <TextBlock Text="Motion" FontWeight="SemiBold" Margin="0,0,0,2" />
+                                <TextBlock x:Name="OverlayAnimInfo" TextWrapping="Wrap" Margin="0,2" />
+                                <WrapPanel Margin="0,4,0,0">
+                                    <Button x:Name="OverlayPrevKey" Style="{StaticResource BarButton}" Content="◀" Click="OnOverlayPrevKeyframe" ToolTip="Go to the previous keyframe" />
+                                    <Button x:Name="OverlayAddKey" Style="{StaticResource BarButton}" Content="Add keyframe" Click="OnOverlayAddKeyframe"
+                                            ToolTip="Record the current position at the playhead (e.g. to hold still until here)" />
+                                    <Button x:Name="OverlayDeleteKey" Style="{StaticResource BarButton}" Content="Delete keyframe" Click="OnOverlayDeleteKeyframe"
+                                            ToolTip="Delete the keyframe at the playhead (also: right-click its dot in the preview)" />
+                                    <Button x:Name="OverlayNextKey" Style="{StaticResource BarButton}" Content="▶" Click="OnOverlayNextKeyframe" ToolTip="Go to the next keyframe" />
+                                </WrapPanel>
+                                <Grid Margin="0,4,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                    <TextBlock Style="{StaticResource InspectorLabel}" Text="Easing" />
+                                    <ComboBox Grid.Column="1" x:Name="OverlayEasingBox" Margin="0,3" SelectionChanged="OnOverlayEasingChanged"
+                                              ToolTip="How the move under way at the playhead (from the keyframe at or before it to the next one) speeds up and slows down">
+                                        <ComboBoxItem Content="Linear" Tag="Linear" />
+                                        <ComboBoxItem Content="Ease in (start slow)" Tag="EaseIn" />
+                                        <ComboBoxItem Content="Ease out (end slow)" Tag="EaseOut" />
+                                        <ComboBoxItem Content="Smooth (both)" Tag="Smooth" />
+                                    </ComboBox>
+                                </Grid>
+                            </StackPanel>
                             </StackPanel>
                         </GroupBox>
 

@@ -41,6 +41,8 @@ public static class ProjectFile
             throw new InvalidDataException($"Project was saved by a newer version (format {project.Version}).");
         MigrateGroupNames(project, json);
         Edits.EnsureUniqueGroupLabels(project);
+        foreach (var tl in project.AllTimelines())
+            foreach (var o in tl.Overlays) Edits.NormalizeKeyframes(o);
         string? dir = projectPath != null ? Path.GetDirectoryName(Path.GetFullPath(projectPath)) : null;
         if (dir != null)
             foreach (var m in project.Media)

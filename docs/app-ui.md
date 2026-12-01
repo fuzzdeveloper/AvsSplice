@@ -98,6 +98,19 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   `ProjectVideoSource(path)` / `ProjectAudioSource(path)` for portable decoding with the selected
   loader. These functions are defined before project code, and the selected plugin is loaded
   even for image-only group previews (see `IMPLEMENTATION.md` for parameters).
+- **Overlay animation** (`MainWindow.Animation.cs`): an `OverlayAnimate` ToggleButton right of
+  `OverlayCodeButton`, then `OverlayAnimPanel` below the buttons: info line (keyframe count,
+  keyframe/frame at the playhead, or "playhead outside"), ◀ / Add keyframe / Delete keyframe / ▶
+  (`OverlayKeyButtons`; ◀/▶ seek via `OnTimelineSeek`), an `OverlayEasingBox` for the move under
+  way at the playhead (disabled before the first / after the last keyframe). While animated, OverlayX/Y show `PositionAt(playhead − Start)` (clamped into the
+  overlay) and are refreshed on every preview frame change (`OnPreviewFrameChanged` →
+  `RefreshOverlayMotion`); committing them, a preview drag or a resize that moves the corner all
+  go through `MoveSelectedOverlay` → `Edits.SetOverlayPosition` (checkpoint "Set keyframe"),
+  refused with a status message when the playhead is outside the overlay. Width/Height stay one
+  size for the whole overlay. Toggling Animate off is Remove animation (user decision, replacing
+  the earlier separate button): every keyframe is deleted and the position shown at the playhead
+  becomes the fixed X/Y. Toggling it on starts clean from the current X/Y. Everything is
+  hidden in Simple mode because `SelectedOverlay` is null there.
 
 ## Groups
 
@@ -165,10 +178,13 @@ item's lane keeps other items, and the height follows.
   `PixelsPerFrame` is readable/settable so opening/closing groups restores zoom. Multi-select
   disables trims/moves, draws a lasso, toggles an item on click/Ctrl+click and raises
   `MultiSelectionChanged`. Double-clicking a group clip raises `ItemDoubleClicked`.
-- Items with non-empty `CustomCode` show a monochrome `⌨ ` prefix before the item name,
+- Items with non-empty `CustomCode` show an `ƒ ` prefix before the item name,
   in the same label area as a group clip's `▣ ` prefix (`ShowCustomCodeIndicators`; hidden in
   Simple mode). It is a drawing-only indicator: no hit testing, no event and no cursor change,
   so timeline clicks/drags are unchanged.
+- Animated overlays (`IsAnimated`) get a `◆ ` right of that prefix (`ƒ ◆ name`), under the
+  same flag (no per-keyframe marks on the item: the user rejected them). Also drawing-only. The overlay start-edge trim uses `Edits.TrimOverlayStart` so
+  the motion stays put on the timeline.
 - Mouse-down hit-tests before focusing, so committing a focused inspector edit cannot move the
   timeline under the click; a second click only opens an item when it is the one the first click
   selected. Drags: scrub; main-track right-edge trim (sped segments: source frames = timeline
@@ -208,6 +224,12 @@ item's lane keeps other items, and the height follows.
   `Width`/`Height`, even for a media overlay that was showing its native size; resizing back to
   that size is a no-op. Grip hit tests use a 6 px screen-space slack, so they stay grabbable in
   fit view. The geometry is pure (`Preview/PreviewResize.cs`, unit-tested).
+  An animated overlay's target also carries `Path` (box centres per frame, repeats dropped) and
+  `Nodes` (visible keyframes as `PreviewKeyframeNode(timelineFrame, centre, Current)`), drawn
+  under the box as a dotted polyline over a dark copy plus 10 px diamonds (the one at the
+  playhead filled). A left click within 8 screen px of a dot raises `KeyframeNodeClicked`
+  (seek) instead of starting a drag (grips still win); a right click raises
+  `KeyframeNodeDeleteRequested`. The cursor is a hand over dots.
   Geometry is in project px transformed through the displayed picture rect, so it follows
   fit/100% zoom, letterboxing and scrolling; items outside the frame are clipped.
 - `TextBoundsMeasurer`: evaluates a one-frame `BlankClip(...).Subtitle(...)` in-process to

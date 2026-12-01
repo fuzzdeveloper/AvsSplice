@@ -14,11 +14,15 @@ public enum PreviewDragTargetKind { Overlay, Text }
 /// <summary>
 /// A selected timeline item's movable area, in project pixels. <see cref="X"/>/<see cref="Y"/> are the
 /// model values the drag starts from (overlay top-left, or text anchor). <see cref="Resizable"/> adds
-/// corner/edge grips that change the item's size instead of moving it.
+/// corner/edge grips that change the item's size instead of moving it. An animated overlay adds
+/// its motion <see cref="Path"/> (box centres, project pixels) and keyframe <see cref="Nodes"/>.
 /// </summary>
 public sealed record PreviewDragTarget(
     PreviewDragTargetKind Kind, Rect Bounds, Point Anchor, bool ShowAnchor, double X, double Y,
-    bool Resizable = false);
+    bool Resizable = false, IReadOnlyList<Point>? Path = null, IReadOnlyList<PreviewKeyframeNode>? Nodes = null);
+
+/// <summary>A keyframe dot on the motion path: its timeline frame and the box centre there.</summary>
+public sealed record PreviewKeyframeNode(int Frame, Point Position, bool Current);
 
 /// <summary>Video preview + transport bound to a <see cref="PreviewEngine"/> (one host process).</summary>
 public partial class PreviewPanel : UserControl
@@ -45,6 +49,9 @@ public partial class PreviewPanel : UserControl
     private static readonly Brush DragFill = new SolidColorBrush(Color.FromArgb(0x28, 0x4E, 0xA1, 0xFF));
     private static readonly Brush AnchorStroke = new SolidColorBrush(Color.FromRgb(0xFF, 0xC1, 0x07));
     private static readonly Brush AnchorFill = new SolidColorBrush(Color.FromArgb(0xD0, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush PathStroke = new SolidColorBrush(Color.FromArgb(0xE0, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush PathShadow = new SolidColorBrush(Color.FromArgb(0x90, 0x00, 0x00, 0x00));
+    private static readonly Brush NodeFill = new SolidColorBrush(Color.FromRgb(0x4E, 0xA1, 0xFF));
 
     public PreviewPanel()
     {
@@ -62,6 +69,10 @@ public partial class PreviewPanel : UserControl
     public event Action<double, double>? DragCompleted;
     /// <summary>Raised when a resize drag ends (new model X/Y, width/height in project pixels).</summary>
     public event Action<double, double, double, double>? ResizeCompleted;
+    /// <summary>A keyframe dot was clicked (its timeline frame): the host seeks there.</summary>
+    public event Action<int>? KeyframeNodeClicked;
+    /// <summary>A keyframe dot was right-clicked (its timeline frame): the host deletes it.</summary>
+    public event Action<int>? KeyframeNodeDeleteRequested;
     /// <summary>
     /// The transport finished with the keyboard (Enter/Escape in the frame box) and the host
     /// should take focus back, so window shortcuts keep working.
@@ -363,6 +374,8 @@ public partial class PreviewPanel : UserControl
         var target = _dragging ? _dragStartTarget : _dragTarget;
         if (target == null) return;
 
+        DrawMotionPath(target, ox, oy, scale);
+
         Rect bounds = _dragging ? _dragBounds : target.Bounds;
         Point anchor = _dragging ? _dragAnchor : target.Anchor;
         if (bounds.Width > 0 && bounds.Height > 0)
@@ -413,6 +426,63 @@ public partial class PreviewPanel : UserControl
         if (_dragging)
             SelectionCanvas.Cursor = _resizeHandle != PreviewResizeHandle.None
                 ? CursorForHandle(_resizeHandle) : Cursors.SizeAll;
+    }
+
+    /// <summary>
+    /// The dotted motion path (a dark copy underneath keeps it visible on light pictures) and the
+    /// keyframe dots, the one at the playhead filled. Drawn under the box.
+    /// </summary>
+    private void DrawMotionPath(PreviewDragTarget target, double ox, double oy, double scale)
+    {
+        if (target.Path is { Count: > 1 } path)
+        {
+            var points = new PointCollection(path.Select(p => new Point(ox + p.X * scale, oy + p.Y * scale)));
+            SelectionCanvas.Children.Add(new Polyline { Points = points, Stroke = PathShadow, StrokeThickness = 3, IsHitTestVisible = false });
+            SelectionCanvas.Children.Add(new Polyline
+            {
+                Points = points, Stroke = PathStroke, StrokeThickness = 1.5,
+                StrokeDashArray = new DoubleCollection { 2, 2 }, IsHitTestVisible = false,
+            });
+        }
+        foreach (var node in target.Nodes ?? [])
+        {
+            const double r = 5;
+            var dot = new Rectangle
+            {
+                Width = r * 2, Height = r * 2,
+                Fill = node.Current ? NodeFill : AnchorFill, Stroke = node.Current ? AnchorFill : NodeFill,
+                StrokeThickness = 1.5, IsHitTestVisible = false,
+                RenderTransform = new RotateTransform(45, r, r),
+            };
+            Canvas.SetLeft(dot, ox + node.Position.X * scale - r);
+            Canvas.SetTop(dot, oy + node.Position.Y * scale - r);
+            SelectionCanvas.Children.Add(dot);
+        }
+    }
+
+    /// <summary>The keyframe dot under a canvas point (screen pixels, so it is easy to hit at any zoom).</summary>
+    private PreviewKeyframeNode? HitKeyframeNode(Point canvasPoint)
+    {
+        if (_dragging || _dragTarget?.Nodes is not { Count: > 0 } nodes) return null;
+        var (scale, ox, oy, _) = ViewTransform();
+        if (!(scale > 0)) scale = 1;
+        const double slack = 8;
+        PreviewKeyframeNode? best = null;
+        double bestD = slack * slack;
+        foreach (var n in nodes)
+        {
+            double dx = canvasPoint.X - (ox + n.Position.X * scale), dy = canvasPoint.Y - (oy + n.Position.Y * scale);
+            double d = dx * dx + dy * dy;
+            if (d <= bestD) { best = n; bestD = d; }
+        }
+        return best;
+    }
+
+    private void OnSelectionRightMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (HitKeyframeNode(e.GetPosition(SelectionCanvas)) is not { } node) return;
+        KeyframeNodeDeleteRequested?.Invoke(node.Frame);
+        e.Handled = true;
     }
 
     /// <summary>Grips are 8 px on screen whatever the zoom, so they stay grabbable in fit view.</summary>
@@ -509,6 +579,13 @@ public partial class PreviewPanel : UserControl
     {
         if (_dragTarget is not { } target || _info == null) return;
         var canvasPoint = e.GetPosition(SelectionCanvas);
+        // Keyframe dots sit on the box's centre: a click on one seeks rather than drags. Grips win.
+        if (HitResizeHandle(canvasPoint) == PreviewResizeHandle.None && HitKeyframeNode(canvasPoint) is { } node)
+        {
+            KeyframeNodeClicked?.Invoke(node.Frame);
+            e.Handled = true;
+            return;
+        }
         var point = ToProject(canvasPoint);
         var handle = HitResizeHandle(canvasPoint);
         if (handle == PreviewResizeHandle.None && !HitDragTarget(point)) return;
@@ -542,6 +619,7 @@ public partial class PreviewPanel : UserControl
             var hover = HitResizeHandle(canvasPoint);
             SelectionCanvas.Cursor = hover != PreviewResizeHandle.None
                 ? CursorForHandle(hover)
+                : HitKeyframeNode(canvasPoint) != null ? Cursors.Hand
                 : HitDragTarget(ToProject(canvasPoint)) ? Cursors.SizeAll : Cursors.Arrow;
             return;
         }

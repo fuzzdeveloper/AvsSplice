@@ -52,6 +52,8 @@ public partial class MainWindow : Window
         Preview.Volume = _settings.Volume;
         Preview.VolumeChanged += v => _settings.Volume = v;
         Preview.FrameChanged += OnPreviewFrameChanged;
+        Preview.KeyframeNodeClicked += OnPreviewKeyframeNodeClicked;
+        Preview.KeyframeNodeDeleteRequested += OnPreviewKeyframeNodeDelete;
         Preview.DragCompleted += OnPreviewDragCompleted;
         Preview.ResizeCompleted += OnPreviewResizeCompleted;
         Preview.FocusReleaseRequested += FocusTimeline;
@@ -235,6 +237,7 @@ public partial class MainWindow : Window
         _modeFrames[_mode] = frame;
         if (_mode == PreviewMode.Timeline) Timeline.Playhead = frame;
         RefreshPreviewDragTarget();
+        if (SelectedOverlay is { } overlay) RefreshOverlayMotion(overlay);
     }
 
     private void OnTimelineSeek(int frame)

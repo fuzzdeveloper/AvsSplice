@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using AvsSplice.Core.Model;
 using static AvsSplice.Core.Generation.AvsSyntax;
 
@@ -74,6 +74,10 @@ public sealed class ScriptGenerator
     /// <summary>Wrapper function for each item with custom code, and the code itself.</summary>
     private readonly Dictionary<object, string> _customNames = new();
     private readonly List<(string Name, string Code)> _customFunctions = [];
+    /// <summary>Overlay motion helpers, written while the timelines are emitted and inserted ahead of the group functions.</summary>
+    private readonly StringBuilder _motion = new();
+    private int _motionCount;
+    private int _motionInsertAt = -1;
 
     /// <summary>Validation result and emission plan for one timeline (the project's or a group's).</summary>
     private sealed class TimelineData
@@ -202,6 +206,7 @@ public sealed class ScriptGenerator
             .Concat(_sources.Select(x => AudioReplacement(x.Media)).OfType<MediaItem>()));
         EmitMediaLoads();
         EmitCustomFunctions();
+        _motionInsertAt = _sb.Length;
         foreach (var g in groups)
             EmitGroupFunction(data.First(d => d.Group == g));
         int frames = previewFrames;
@@ -711,21 +716,40 @@ public sealed class ScriptGenerator
                 mask = EmitOverlayMask($"{Prefix}ov_mask_{k}", o, pic, maskMedia, n, pw, ph);
             }
 
-            var args = new List<string> { pic };
-            if (o.X != 0) args.Add($"x={o.X}");
-            if (o.Y != 0) args.Add($"y={o.Y}");
-            if (mask != null) args.Add($"mask={mask}");
-            if (o.Opacity < 1) args.Add($"opacity={Float(Math.Clamp(o.Opacity, 0, 1))}");
-            if (o.Mode != OverlayMode.Blend) args.Add($"mode={Quote(o.Mode.ToString().ToLowerInvariant())}");
+            var motion = MotionKeys(o, n);
+            var (px, py) = o.PositionAt(0);
+            var extra = new List<string>();
+            if (o.Opacity < 1) extra.Add($"opacity={Float(Math.Clamp(o.Opacity, 0, 1))}");
+            if (o.Mode != OverlayMode.Blend) extra.Add($"mode={Quote(o.Mode.ToString().ToLowerInvariant())}");
             bool odd = pw % 2 != 0 || ph % 2 != 0;
-            if ((odd || hasCode) && _s.PixelType is PixelType.YV12 or PixelType.YV16) args.Add("use444=true");
+            if ((odd || hasCode) && _s.PixelType is PixelType.YV12 or PixelType.YV16) extra.Add("use444=true");
 
             string what = o.Kind == OverlayKind.Box ? "box" : "picture";
             string label = o.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
             string mode = o.Mode.ToString().ToLowerInvariant();
-            Line($"# overlay {k}{label}: {what} at frames {s}..{e} ({mode}{(mask != null ? ", masked" : "")})");
+            Line($"# overlay {k}{label}: {what} at frames {s}..{e} ({mode}{(mask != null ? ", masked" : "")}{(motion != null ? ", animated" : "")})");
             Line($"{ov} = last.Trim({s}, length={n})");
-            Line($"{ov} = Overlay({ov}, {string.Join(", ", args)})");
+            if (motion != null)
+            {
+                // The helper places the picture per frame. Animate's only interpolated argument is
+                // the frame number (0.0 .. n-1); the clips are passed through unchanged.
+                var args = new List<string> { "pic", "x=x", "y=y" };
+                if (mask != null) args.Add("mask=mask");
+                args.AddRange(extra);
+                string fn = EmitMotionFunction(o, k, motion, mask != null ? "clip pic, clip mask" : "clip pic",
+                    [$"return Overlay(c, {string.Join(", ", args)})"]);
+                string clips = mask != null ? $"{pic}, {mask}" : pic;
+                Line($"{ov} = Animate({ov}, 0, {n - 1}, \"{fn}\", 0.0, {clips}, {Float(n - 1)}, {clips})");
+            }
+            else
+            {
+                var args = new List<string> { pic };
+                if (px != 0) args.Add($"x={px}");
+                if (py != 0) args.Add($"y={py}");
+                if (mask != null) args.Add($"mask={mask}");
+                args.AddRange(extra);
+                Line($"{ov} = Overlay({ov}, {string.Join(", ", args)})");
+            }
             string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
             string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
             Line($"last = {before}{ov}{after}");
@@ -740,9 +764,15 @@ public sealed class ScriptGenerator
     /// </summary>
     private void EmitBlur(int k, OverlayItem o, int s, int e, int n, int length)
     {
+        if (MotionKeys(o, n) is { } motion)
+        {
+            EmitAnimatedBlur(k, o, s, e, n, length, motion);
+            return;
+        }
         int W = _s.Width, H = _s.Height;
-        int x0 = Math.Max(0, o.X), y0 = Math.Max(0, o.Y);
-        int x1 = Math.Min(W, o.X + (o.Width ?? 0)), y1 = Math.Min(H, o.Y + (o.Height ?? 0));
+        var (ox, oy) = o.PositionAt(0);
+        int x0 = Math.Max(0, ox), y0 = Math.Max(0, oy);
+        int x1 = Math.Min(W, ox + (o.Width ?? 0)), y1 = Math.Min(H, oy + (o.Height ?? 0));
         // Even size (grow towards the frame edge when possible) for subsampled formats.
         if ((x1 - x0) % 2 != 0) { if (x1 < W) x1++; else x0 = Math.Max(0, x0 - 1); }
         if ((y1 - y0) % 2 != 0) { if (y1 < H) y1++; else y0 = Math.Max(0, y0 - 1); }
@@ -754,8 +784,7 @@ public sealed class ScriptGenerator
             return;
         }
         int strength = Math.Clamp(o.BlurStrength, 2, 100);
-        int sw = Math.Clamp((int)Math.Round(w * 2.0 / strength / 2) * 2, 4, Math.Max(4, w));
-        int sh = Math.Clamp((int)Math.Round(h * 2.0 / strength / 2) * 2, 4, Math.Max(4, h));
+        int sw = BlurScaledSize(w, strength), sh = BlurScaledSize(h, strength);
 
         string pic = $"{Prefix}ov_pic_{k}";
         string label = o.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
@@ -786,6 +815,165 @@ public sealed class ScriptGenerator
         string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
         string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
         Line($"last = {before}{ov}{after}");
+    }
+
+    /// <summary>
+    /// The size a blur region is scaled down to: 2/strength of it, even, at least 4 and at most the
+    /// region. Halves round to even (.NET's default); the animated blur helper does the same with
+    /// integer arithmetic.
+    /// </summary>
+    private static int BlurScaledSize(int size, int strength) =>
+        Math.Clamp((int)Math.Round(size * 2.0 / strength / 2) * 2, 4, Math.Max(4, size));
+
+    /// <summary>
+    /// A moving blur box. The region has to be clipped, made even and sampled per frame, so the
+    /// whole blur (and the item's custom code and fades) runs inside the motion helper; it returns
+    /// the frame unchanged while the region is outside the picture.
+    /// </summary>
+    private void EmitAnimatedBlur(int k, OverlayItem o, int s, int e, int n, int length, List<OverlayKeyframe> motion)
+    {
+        int W = _s.Width, H = _s.Height;
+        int bw = o.Width ?? 0, bh = o.Height ?? 0;
+        int strength = Math.Clamp(o.BlurStrength, 2, 100);
+        bool hasCode = HasCode(o.CustomCode);
+        var body = new List<string>
+        {
+            "x0 = Max(0, x)",
+            "y0 = Max(0, y)",
+            $"x1 = Min({W}, x + {bw})",
+            $"y1 = Min({H}, y + {bh})",
+            "# even size (grow towards the frame edge when possible) for subsampled formats",
+            "odd_x = (x1 - x0) % 2 != 0",
+            $"x0 = odd_x && x1 >= {W} ? Max(0, x0 - 1) : x0",
+            $"x1 = odd_x && x1 < {W} ? x1 + 1 : x1",
+            "odd_y = (y1 - y0) % 2 != 0",
+            $"y0 = odd_y && y1 >= {H} ? Max(0, y0 - 1) : y0",
+            $"y1 = odd_y && y1 < {H} ? y1 + 1 : y1",
+            "w = x1 - x0",
+            "h = y1 - y0",
+            "if (w < 2 || h < 2) { return c }  # outside the frame: nothing to blur",
+            $"# scaled-down size: w/{strength} rounded half to even, times 2, at least 4 and at most the region",
+            $"sw = (2 * (w % {strength}) > {strength} || (2 * (w % {strength}) == {strength} && (w / {strength}) % 2 == 1) ? w / {strength} + 1 : w / {strength}) * 2",
+            $"sh = (2 * (h % {strength}) > {strength} || (2 * (h % {strength}) == {strength} && (h / {strength}) % 2 == 1) ? h / {strength} + 1 : h / {strength}) * 2",
+            "sw = Min(Max(4, sw), Max(4, w))",
+            "sh = Min(Max(4, sh), Max(4, h))",
+            "pic = c.BilinearResize(sw, sh, x0, y0, w, h).Blur(1.0).BilinearResize(w, h)",
+        };
+        bool masked = hasCode || o.FadeIn > 0 || o.FadeOut > 0;
+        if (hasCode)
+        {
+            body.Add($"pic = {CustomName(o)}(pic.ConvertToRGB32().ResetMask())  # custom code (opaque input alpha)");
+            body.Add("mask = pic.ShowAlpha(pixel_type=\"y\")  # custom code output alpha is the mask");
+        }
+        else if (masked)
+            body.Add("mask = BlankClip(pic, pixel_type=\"Y8\", colors=[255])  # white mask to fade");
+        if (o.FadeIn > 0) body.Add($"mask = mask.FadeIn0({Math.Min(o.FadeIn, n)})");
+        if (o.FadeOut > 0) body.Add($"mask = mask.FadeOut0({Math.Min(o.FadeOut, n)})");
+        var args = new List<string> { "pic", "x=x0", "y=y0" };
+        if (masked) args.Add("mask=mask");
+        if (o.Opacity < 1) args.Add($"opacity={Float(Math.Clamp(o.Opacity, 0, 1))}");
+        if (hasCode && _s.PixelType is PixelType.YV12 or PixelType.YV16) args.Add("use444=true");
+        body.Add($"return Overlay(c, {string.Join(", ", args)})");
+
+        string ov = $"{Prefix}ov_{k}";
+        string fn = EmitMotionFunction(o, k, motion, "", body);
+        string label = o.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
+        Line($"# overlay {k}{label}: blur {bw}x{bh}, frames {s}..{e} (strength {strength}, animated)");
+        Line($"{ov} = last.Trim({s}, length={n})");
+        Line($"{ov} = Animate({ov}, 0, {n - 1}, \"{fn}\", 0.0, {Float(n - 1)})");
+        string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
+        string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
+        Line($"last = {before}{ov}{after}");
+    }
+
+    /// <summary>
+    /// The keyframes that matter for an overlay drawn for <paramref name="n"/> frames, or null when
+    /// its position doesn't change over them (not animated, too short, or one position only): then
+    /// the static path places it at <see cref="OverlayItem.PositionAt"/>(0). Hidden keyframes
+    /// beyond the nearest one on either side of the drawn range are dropped.
+    /// </summary>
+    private static List<OverlayKeyframe>? MotionKeys(OverlayItem o, int n)
+    {
+        if (!o.IsAnimated || o.Keyframes.Count < 2 || n < 2) return null;
+        var keys = o.Keyframes;
+        int first = Math.Max(0, keys.FindLastIndex(kf => kf.Frame <= 0));
+        int last = keys.FindIndex(kf => kf.Frame >= n - 1);
+        if (last < 0) last = keys.Count - 1;
+        var used = keys.GetRange(first, last - first + 1);
+        if (used.All(kf => kf.X == used[0].X && kf.Y == used[0].Y)) return null;
+        return used;
+    }
+
+    /// <summary>
+    /// Writes a per-overlay motion helper for <c>Animate</c>: it gets the overlay's clip, the
+    /// frame number within the overlay as <c>t</c> and the extra clips, works out <c>x</c>/<c>y</c>
+    /// from the keyframes (with <c>avssplice_ease</c>) and runs <paramref name="body"/>. Helpers are
+    /// collected separately and inserted ahead of the group functions. Returns the function name.
+    /// </summary>
+    private string EmitMotionFunction(OverlayItem o, int k, List<OverlayKeyframe> keys, string clipParams, IEnumerable<string> body)
+    {
+        string name = $"{Prefix}ov_motion_{++_motionCount}";
+        string label = o.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
+        string where = _problemGroup.Length > 0 ? $" in group \"{Comment(_problemGroup)}\"" : "";
+        var m = _motion;
+        void M(string line = "") => m.Append(line).Append("\r\n");
+        M($"# overlay {k}{label}{where}: keyframes (frame within the overlay: x, y, easing to the next one)");
+        foreach (var kf in keys)
+            M($"#   {kf.Frame}: ({kf.X}, {kf.Y}){(kf == keys[^1] ? "" : " " + EasingName(kf.Easing))}");
+        M($"function {name}(clip c, float t{(clipParams.Length > 0 ? ", " + clipParams : "")}) {{");
+        M("    f = Round(t)");
+        M($"    x = {MotionExpr(keys, kf => kf.X)}");
+        M($"    y = {MotionExpr(keys, kf => kf.Y)}");
+        foreach (var line in body) M("    " + line);
+        M("}");
+        M();
+        return name;
+    }
+
+    private static string EasingName(KeyframeEasing e) => e switch
+    {
+        KeyframeEasing.EaseIn => "ease in",
+        KeyframeEasing.EaseOut => "ease out",
+        KeyframeEasing.Smooth => "smooth",
+        _ => "linear",
+    };
+
+    /// <summary>
+    /// Piecewise expression for one coordinate, mirroring <see cref="OverlayMotion.At"/>: the first
+    /// value up to the first keyframe, eased moves between keyframes, the last value after them.
+    /// </summary>
+    private static string MotionExpr(List<OverlayKeyframe> keys, Func<OverlayKeyframe, int> v)
+    {
+        var sb = new StringBuilder();
+        if (keys.All(kf => v(kf) == v(keys[0]))) return $"{v(keys[0])}";
+        sb.Append($"f <= {keys[0].Frame} ? {v(keys[0])} : ");
+        for (int i = 0; i + 1 < keys.Count; i++)
+        {
+            var (a, b) = (keys[i], keys[i + 1]);
+            string value = v(a) == v(b) ? $"{v(a)}"
+                : $"{Prefix}ease(f, {a.Frame}, {b.Frame}, {v(a)}, {v(b)}, {OverlayMotion.Code(a.Easing)})";
+            sb.Append($"f < {b.Frame} ? {value} : ");
+        }
+        sb.Append(v(keys[^1]));
+        return sb.ToString();
+    }
+
+    /// <summary>Inserts the collected motion helpers (and the shared easing function) at their place.</summary>
+    private void InsertMotionFunctions()
+    {
+        if (_motion.Length == 0 || _motionInsertAt < 0) return;
+        var h = new StringBuilder();
+        void M(string line = "") => h.Append(line).Append("\r\n");
+        M("# ---- overlay motion (keyframed positions, evaluated per frame by Animate) ----");
+        M($"function {Prefix}ease(int f, int f0, int f1, int v0, int v1, int easing) {{");
+        M("    # easing 0 linear, 1 ease in, 2 ease out, 3 smooth; the editor's preview uses the same formula");
+        M("    p = Double(f - f0) / Double(f1 - f0)");
+        M("    e = easing == 1 ? p * p : easing == 2 ? p * (2.0 - p) : easing == 3 ? p * p * (3.0 - 2.0 * p) : p");
+        M("    return v0 + Floor(Double(v1 - v0) * e + 0.5)");
+        M("}");
+        M();
+        h.Append(_motion);
+        _sb.Insert(_motionInsertAt, h.ToString());
     }
 
     /// <summary>Emits the overlay picture clip and returns its size in pixels.</summary>
@@ -1509,7 +1697,13 @@ public sealed class ScriptGenerator
     private void Warn(ScriptProblemKind kind, string variable, string text) =>
         _warnings.Add(new ScriptProblem { Kind = kind, Group = _problemGroup, Variable = variable, Text = text });
 
-    private GeneratedScript Result(int frames) => new()
+    private GeneratedScript Result(int frames)
+    {
+        InsertMotionFunctions();
+        return ResultText(frames);
+    }
+
+    private GeneratedScript ResultText(int frames) => new()
     {
         Text = _sb.ToString(),
         Errors = _errors,

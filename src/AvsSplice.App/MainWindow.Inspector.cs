@@ -211,8 +211,6 @@ public partial class MainWindow
         SetTimingBox(OverlayIn, o.In);
         SetTimingBox(OverlayOut, o.Out);
         SetBox(OverlayOpacity, Num(o.Opacity));
-        SetBox(OverlayX, Int(o.X));
-        SetBox(OverlayY, Int(o.Y));
         SetBox(OverlayWidth, o.Width is int w ? Int(w) : "");
         SetBox(OverlayHeight, o.Height is int h ? Int(h) : "");
         SetBox(OverlayColor, Hex(o.BoxColor));
@@ -254,6 +252,7 @@ public partial class MainWindow
         foreach (var m in _project.Media.Where(m => m.Kind != MediaKind.Audio))
             OverlayMaskMediaBox.Items.Add(new ComboBoxItem { Content = m.FileName, Tag = m.Id });
         SelectTag(OverlayMaskMediaBox, o.MaskMediaId ?? "");
+        RefreshOverlayMotion(o);
     }
 
     private void RefreshTextPanel(TextItem t)
@@ -496,11 +495,16 @@ public partial class MainWindow
             case nameof(OverlayOpacity) when ovl != null && Unit(out double v) && Math.Abs(v - ovl.Opacity) > 1e-9:
                 Apply("Change overlay opacity", () => ovl.Opacity = v);
                 break;
-            case nameof(OverlayX) when ovl != null && SignedInt(out int v) && v != ovl.X:
-                Apply("Move overlay", () => ovl.X = v);
-                break;
-            case nameof(OverlayY) when ovl != null && SignedInt(out int v) && v != ovl.Y:
-                Apply("Move overlay", () => ovl.Y = v);
+            // On an animated overlay X/Y are the position at the playhead and a change is a keyframe.
+            case nameof(OverlayX) or nameof(OverlayY) when ovl != null && SignedInt(out int v)
+                && ovl.PositionAt(OverlayShownFrame(ovl)) is var (cx, cy) && v != (box.Name == nameof(OverlayX) ? cx : cy):
+                _committingInspectorBox = box;
+                try
+                {
+                    if (!MoveSelectedOverlay(ovl, box.Name == nameof(OverlayX) ? v : cx, box.Name == nameof(OverlayY) ? v : cy, "Move overlay"))
+                        RefreshInspectorAfterCommit(box);
+                }
+                finally { _committingInspectorBox = null; }
                 break;
             case nameof(OverlayWidth) when ovl != null && OptInt(out int? v) && v != ovl.Width:
                 Apply("Resize overlay", () => ovl.Width = v);
