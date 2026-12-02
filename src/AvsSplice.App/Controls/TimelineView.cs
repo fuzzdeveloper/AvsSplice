@@ -38,6 +38,8 @@ public sealed class TimelineView : FrameworkElement
     private const double LaneGap = 2;
     private const double GroupGap = 6;
     private const double EdgeGrab = 6;
+    // A right-edge trim may add this many timeline seconds per second of real dragging.
+    private const double MaxTrimGrowthSecondsPerSecond = 30;
     private const double HeaderWidth = 68;
     private const double LeftPad = HeaderWidth + 6;
 
@@ -70,6 +72,8 @@ public sealed class TimelineView : FrameworkElement
     private int _origSegmentStart, _origSegmentLength;
     private List<int> _snapCandidates = [];
     private int? _snapFrame;           // guide drawn while a drag or media drop is snapped
+    private long _trimStartedAt;        // Environment.TickCount64 when the edge drag began
+    private long _trimGrowthBase;       // Out/end/length when the edge drag began
 
     public TimelineView()
     {
@@ -1283,6 +1287,7 @@ public sealed class TimelineView : FrameworkElement
             SetSelected(hit);
             _dragItem = hit;
             RememberOriginal(hit);
+            CaptureTrimGrowthBase(hit);
             _snapCandidates = BuildSnapCandidates(hit);
             _drag = edge < 0 ? DragKind.TrimIn : edge > 0 ? DragKind.TrimOut : DragKind.MovePending;
         }
@@ -1376,6 +1381,51 @@ public sealed class TimelineView : FrameworkElement
         }
     }
 
+    /// <summary>
+    /// Frames an edge trim may add <paramref name="elapsedSeconds"/> into the drag: 30 seconds of
+    /// timeline content per second of real dragging. Applying the same limit to every right-edge
+    /// trim keeps the feel consistent between media, empty clips, overlays and text, and stops the
+    /// automatic zoom-out from feeding back into the pointer→frame mapping (a short drag could
+    /// otherwise add days of content).
+    /// </summary>
+    internal static long MaxTrimGrowthFrames(double elapsedSeconds, Rational fps)
+    {
+        if (!double.IsFinite(elapsedSeconds) || elapsedSeconds <= 0) return 0;
+        double rate = elapsedSeconds * MaxTrimGrowthSecondsPerSecond * (fps.IsValid ? fps.Value : Rational.Fps30.Value);
+        return (long)Math.Floor(rate);
+    }
+
+    /// <summary>Remembers what a right-edge trim may grow from, and when the drag started.</summary>
+    private void CaptureTrimGrowthBase(TimelineSel s)
+    {
+        var tl = Context!;
+        _trimStartedAt = Environment.TickCount64;
+        _trimGrowthBase = s.Kind switch
+        {
+            TimelineItemKind.Segment => _origLoops > 1 ? tl.Main[s.Index].Length : tl.Main[s.Index].Out,
+            TimelineItemKind.Overlay => tl.Overlays[s.Index].Start + (long)tl.Overlays[s.Index].Length - 1,
+            TimelineItemKind.Text => tl.Texts[s.Index].Start + (long)tl.Texts[s.Index].Length - 1,
+            TimelineItemKind.Audio => tl.Audio[s.Index].Start + (long)tl.Audio[s.Index].Length - 1,
+            _ => 0,
+        };
+    }
+
+    /// <summary>
+    /// Highest Out/timeline length/absolute end a right-edge trim may reach right now.
+    /// <paramref name="sourceScale"/> converts timeline frames to source frames (a segment's speed);
+    /// 1 for overlays, text, audio, loops and normal-speed segments.
+    /// </summary>
+    private long TrimGrowthLimit(double sourceScale = 1)
+    {
+        long frames = MaxTrimGrowthFrames((Environment.TickCount64 - _trimStartedAt) / 1000.0, Fps);
+        if (sourceScale != 1) frames = (long)Math.Floor(frames * sourceScale);
+        return _trimGrowthBase + frames;
+    }
+
+    /// <summary>Keeps an end frame at or before the cap; returns the allowed length from <paramref name="start"/>.</summary>
+    private int RateLimitedLength(int start, int length) =>
+        (int)Math.Max(1, Math.Min((long)start + length - 1, TrimGrowthLimit()) - start + 1);
+
     /// <summary>Live trim of the dragged item by <paramref name="d"/> frames from where the drag started.</summary>
     private void Trim(bool startEdge, int d)
     {
@@ -1392,6 +1442,8 @@ public sealed class TimelineView : FrameworkElement
                     // of plays in whole steps; the source range stays as it is.
                     int per = Math.Max(1, seg.SpeedLength(seg.SourceLength));
                     int newLoops = Math.Max(1, (int)Math.Round((double)(_origLoops * per + d) / per));
+                    // Loop count has no source limit: cap the timeline length it may grow to.
+                    newLoops = (int)Math.Max(1, Math.Min(newLoops, TrimGrowthLimit() / per));
                     if (newLoops == seg.Loops) return;
                     StartEdit("Change loop count");
                     seg.Loops = newLoops;
@@ -1405,6 +1457,11 @@ public sealed class TimelineView : FrameworkElement
                     : _project!.FindMedia(seg.MediaId)?.FramesAt(Fps) is int total ? total - 1 : int.MaxValue;
                 int newIn = seg.In;
                 int newOut = Math.Clamp(_origOut + sd, _origIn, max);
+                // Cap every right-edge trim: the automatic zoom-out must not turn a short drag into
+                // a huge jump, and the same limit should apply to media, groups and empty clips.
+                // A sped-up segment's source Out moves faster than its timeline length.
+                var ratio = seg.SpeedRatio;
+                newOut = (int)Math.Min(newOut, TrimGrowthLimit((double)ratio.Num / ratio.Den));
                 // Keep at least one timeline frame (very high speeds can round a short range to 0).
                 if (seg.SpeedLength(newOut - newIn + 1) < 1) return;
                 if (newIn == seg.In && newOut == seg.Out) return;
@@ -1418,8 +1475,11 @@ public sealed class TimelineView : FrameworkElement
                 // only moves the start (the end stays put, so the length follows); the end edge
                 // only changes the length. Both are limited by the source left after the in point.
                 var o = tl.Overlays[_dragItem.Index];
+                int sourceMax = Edits.OverlayMaxLength(_project!, o);
+                int endMax = MaxItemEnd;
                 var (newStart, newLength) = Edits.TrimPinnedIn(_origStart, _origLength, d,
-                    startEdge, Edits.OverlayMaxLength(_project!, o), MaxItemEnd);
+                    startEdge, sourceMax, endMax);
+                if (!startEdge) newLength = RateLimitedLength(newStart, newLength);
                 if (newStart == o.Start && newLength == o.Length) return;
                 StartEdit("Trim overlay");
                 Edits.TrimOverlayStart(o, newStart, newLength);   // keyframes stay fixed on the timeline
@@ -1429,8 +1489,10 @@ public sealed class TimelineView : FrameworkElement
             {
                 var t = tl.Texts[_dragItem.Index];
                 // Text has no source length, so only the end of the video limits it.
+                int endMax = MaxItemEnd;
                 var (newStart, newLength) = Edits.TrimPinnedIn(_origStart, _origLength, d,
-                    startEdge, int.MaxValue, MaxItemEnd);
+                    startEdge, int.MaxValue, endMax);
+                if (!startEdge) newLength = RateLimitedLength(newStart, newLength);
                 if (newStart == t.Start && newLength == t.Length) return;
                 StartEdit("Trim text");
                 Edits.TrimOverlayStart(t, newStart, newLength);
@@ -1439,8 +1501,11 @@ public sealed class TimelineView : FrameworkElement
             case TimelineItemKind.Audio:
             {
                 var a = tl.Audio[_dragItem.Index];
+                int sourceMax = Edits.AudioMaxLength(_project!, a);
+                int endMax = MaxItemEnd;
                 var (newStart, newLength) = Edits.TrimPinnedIn(_origStart, _origLength, d,
-                    startEdge, Edits.AudioMaxLength(_project!, a), MaxItemEnd);
+                    startEdge, sourceMax, endMax);
+                if (!startEdge) newLength = RateLimitedLength(newStart, newLength);
                 int newOut = a.In + newLength - 1;
                 if (newStart == a.Start && newOut == a.Out) return;
                 StartEdit("Trim audio clip");

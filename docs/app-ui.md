@@ -285,7 +285,11 @@ item's lane keeps other items, and the height follows.
 - Ctrl+wheel zooms. No auto-fit mode: `FitAll` runs on "Zoom to fit" and project open (deferred
   via `_fitPending` until the control has a width) and `Refresh` zooms out only when the content
   end grew past the right edge while the previous end was visible (`_lastContentEnd`); shrinking
-  never rescales. `SelectAdjacentItem(dir)` (Up/Down) steps through all items in row order
+  never rescales. That zoom-out can feed back into a right-edge trim's pointer→frame mapping, so
+  every right-edge trim is growth-capped from the mouse-down: at most 30 timeline seconds per real
+  second (`MaxTrimGrowthSecondsPerSecond`, `TimelineView.MaxTrimGrowthFrames`). The same limit
+  applies to media, groups, empty clips, looped clips, overlays, text and audio; shrinking and
+  start-edge trims are not capped. `SelectAdjacentItem(dir)` (Up/Down) steps through all items in row order
   (segments, then overlay/text/audio lanes top-down by start, starting at the segment under the
   playhead) and scrolls them into view.
 - Overlay/text/audio moves and right-edge trims clamp to `MaxItemEnd` (the main track's last

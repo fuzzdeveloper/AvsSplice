@@ -6,6 +6,19 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Empty-clip trim runaway fixed (implemented). Dragging the right edge of an item with no
+source/end limit (an empty clip, a looped clip, or a still/box/text with no main track) could
+run away: `Refresh` auto-zooms out as the content passes the view, the wider view changes the
+pointer→frame mapping, and the next mouse event asks for far more frames, so a one-second drag
+could make a clip days long. Every right-edge trim (media, groups, empty clips, looped clips,
+overlays, text and audio) is now growth-capped from mouse-down at 30 timeline seconds per second
+of real dragging (the 30 s/s limit the user suggested). Bounded media therefore behaves the same
+as empty clips and can no longer jump to a distant video end in one zoomed-out event; shrinking
+and start-edge trims are not capped. `TimelineView.TrimGrowthLimit`/`MaxTrimGrowthFrames`;
+3 new `TimelineTrimRateTests`; all 449 tests pass. A fast drag in a very zoomed-out view now lags
+the pointer (use Ctrl+wheel for huge edits). The feel was not mouse-tested (no drag automation),
+left to the user.
+
 Default content length everywhere (implemented). The **Default content length** value in Project
 settings (still stored as seconds in the dialogue, as `DefaultImageFrames` in the project) now also
 sets the initial length of text, colour boxes and blur boxes (previously a hard-coded 3 s), and
