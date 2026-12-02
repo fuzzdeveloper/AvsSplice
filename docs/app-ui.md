@@ -247,6 +247,14 @@ item's lane keeps other items, and the height follows.
   reorder inside a group never moves a parent item); overlay/text/audio move (frame + lane).
   Bin drops (`"AvsSplice.MediaId"`) → `MediaDropped(id, index)` / `OverlayDropped(id, lane,
   frame)` / `AudioDropped(id, lane, frame)`.
+- **Snapping** (`Controls/TimelineSnap.cs`): drags and media drops line up with the playhead,
+  frame 0 and both edges of every visible item, within 4 screen px (`Pixels / _ppf` frames, so
+  the feel is zoom-independent). The dragged item's own edges are removed from the candidate
+  list, so it never sticks to its start (including when the playhead is there); hidden overlays
+  are not targets. Trims snap the moving edge, moves snap the nearer edge, and overlay/audio
+  drops snap their start. Looped main-track ends are skipped (the right edge changes in whole
+  playback steps), and segment reorder / playhead scrubbing do not snap. Shift while dragging
+  bypasses snapping. The active target draws as a cyan vertical line (`_snapFrame`).
 - Ctrl+wheel zooms. No auto-fit mode: `FitAll` runs on "Zoom to fit" and project open (deferred
   via `_fitPending` until the control has a width) and `Refresh` zooms out only when the content
   end grew past the right edge while the previous end was visible (`_lastContentEnd`); shrinking
@@ -270,13 +278,13 @@ item's lane keeps other items, and the height follows.
 - `PreviewPanel`: wraps `PreviewEngine` + transport (play, step, frame box, scrubber with in/out
   marks, volume, zoom) and `Timecode.Format`. The picture has a `SelectionCanvas` in its scroll
   content: `SetDragTarget(PreviewDragTarget?)` draws the selected overlay/text box and handles
-  move drags (Shift axis lock, Escape cancel), raising `DragCompleted(x, y)` only on mouse-up.
+  move drags (Ctrl axis lock, Escape cancel), raising `DragCompleted(x, y)` only on mouse-up.
   A `Resizable` target (overlays only – text size comes from its style) also gets eight 8 px
-  grips drawn in screen space; dragging one resizes with the opposite edge/corner fixed (Shift
-  keeps the starting aspect ratio, Escape cancels) and raises `ResizeCompleted(x, y, w, h)` on
-  mouse-up only. Sizes are whole project pixels (min 1) and are written as explicit
-  `Width`/`Height`, even for a media overlay that was showing its native size; resizing back to
-  that size is a no-op. Grip hit tests use a 6 px screen-space slack, so they stay grabbable in
+  grips drawn in screen space; dragging one resizes with the opposite edge/corner fixed (corner
+  grips keep the starting aspect ratio unless Shift is held; Escape cancels) and raises
+  `ResizeCompleted(x, y, w, h)` on mouse-up only. Sizes are whole project pixels (min 1) and are
+  written as explicit `Width`/`Height`, even for a media overlay that was showing its native
+  size; resizing back to that size is a no-op. Grip hit tests use a 6 px screen-space slack, so they stay grabbable in
   fit view. The geometry is pure (`Preview/PreviewResize.cs`, unit-tested).
   An animated overlay's target also carries `Path` (box centres per frame, repeats dropped) and
   `Nodes` (visible keyframes as `PreviewKeyframeNode(timelineFrame, centre, Current, CanSeek)`), drawn

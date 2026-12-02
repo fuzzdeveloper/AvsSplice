@@ -460,13 +460,16 @@ public partial class MainWindow : Window
         (SimpleMode ? "" : "Ctrl+G\t\tGroup the selected timeline items\nCtrl+Shift+G\tUngroup the selected group\nEsc\t\tClear selection / leave group\n") +
         "Up / Down\tSelect the previous / next timeline item\n" +
         "Ctrl+wheel\tZoom timeline in/out\n" +
+        "Shift+drag\tBypass timeline snapping\n" +
         "Ctrl+Z / Ctrl+Y\tUndo / redo\n\n" +
         "Timeline: drag a video-lane item's right edge to trim; edit its In point in the inspector. " +
         "Drag segments to reorder. Drag either edge of text/audio items to trim, or their bodies to move them (also to another lane). " +
-        "Drop media on an audio lane to add its audio. Double-click a segment to edit it in the source viewer. Ctrl+wheel to zoom. " +
+        "Edges snap to the playhead and other clips' starts/ends; hold Shift while dragging to bypass." +
+        " Drop media on an audio lane to add its audio. Double-click a segment to edit it in the source viewer. Ctrl+wheel to zoom. " +
         (SimpleMode ? "" : "A looped segment's right edge drag changes its loop count (not length)." +
         "\n\nOverlay items also move/trim. Drop media on an overlay lane to place a picture over the video (higher lanes draw on top; text stays above overlays). " +
-        "With an overlay or text selected at the playhead, drag its box in the preview to set X/Y (Shift locks an axis; Esc cancels)." +
+        "With an overlay or text selected at the playhead, drag its box in the preview to set X/Y (Ctrl locks an axis; Esc cancels)." +
+        " An overlay's corner grips keep the aspect ratio; hold Shift to resize freely." +
         "\n\nA group clip holds a whole scene (video, overlays, text and audio): double-click it to open the group, use Esc (or the breadcrumb) to leave."),
         "AvsSplice Help");
 

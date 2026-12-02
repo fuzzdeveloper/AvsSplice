@@ -67,6 +67,9 @@ public sealed class TimelineView : FrameworkElement
     private int _insertMarker = -1;           // main-track insertion index while moving/dropping
     private (int Lane, int Frame, int Length)? _audioDropMarker;
     private (int Lane, int Frame, int Length)? _overlayDropMarker;
+    private int _origSegmentStart, _origSegmentLength;
+    private List<int> _snapCandidates = [];
+    private int? _snapFrame;           // guide drawn while a drag or media drop is snapped
 
     public TimelineView()
     {
@@ -619,6 +622,7 @@ public sealed class TimelineView : FrameworkElement
     private static readonly Pen SegPen = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0x90, 0, 0, 0)), 1));
     private static readonly Pen InsertPen = Frozen(new Pen(Brushes.Gold, 3));
     private static readonly Pen DropPen = Frozen(new Pen(Brushes.Gold, 2));
+    private static readonly Pen SnapPen = Frozen(new Pen(new SolidColorBrush(Color.FromRgb(0x4F, 0xC3, 0xF7)), 1.5));
     private static readonly Brush DissolveBrush = Frozen(new LinearGradientBrush(
         Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF), 0));
     /// <summary>Dark bottom-anchored audio waveform silhouette drawn behind fades and labels.</summary>
@@ -674,6 +678,12 @@ public sealed class TimelineView : FrameworkElement
             dc.DrawRectangle(null, DropPen, SpanRect(dm.Frame, dm.Length, AudioTop(dm.Lane), AudioLaneHeight));
         if (_overlayDropMarker is { } om)
             dc.DrawRectangle(null, DropPen, SpanRect(om.Frame, om.Length, OverlayTop(om.Lane), OverlayLaneHeight));
+        if (_snapFrame is int snapFrame)
+        {
+            double sx = XOf(snapFrame);
+            if (sx >= LeftPad && sx <= w)
+                dc.DrawLine(SnapPen, new Point(sx, RulerHeight), new Point(sx, h));
+        }
 
         DrawHeaders(dc, h, dpi);
 
@@ -1243,6 +1253,8 @@ public sealed class TimelineView : FrameworkElement
 
         _downPos = p;
         _editStarted = false;
+        _snapCandidates.Clear();
+        _snapFrame = null;
         if (_multiSelect && p.Y >= TrackTop)
         {
             // Multi-select only feeds Group: dragging draws a lasso, a click toggles one item.
@@ -1271,6 +1283,7 @@ public sealed class TimelineView : FrameworkElement
             SetSelected(hit);
             _dragItem = hit;
             RememberOriginal(hit);
+            _snapCandidates = BuildSnapCandidates(hit);
             _drag = edge < 0 ? DragKind.TrimIn : edge > 0 ? DragKind.TrimOut : DragKind.MovePending;
         }
         CaptureMouse();
@@ -1282,7 +1295,10 @@ public sealed class TimelineView : FrameworkElement
         var tl = Context!;
         switch (s.Kind)
         {
-            case TimelineItemKind.Segment: (_origIn, _origOut, _origLoops) = (tl.Main[s.Index].In, tl.Main[s.Index].Out, tl.Main[s.Index].Loops); break;
+            case TimelineItemKind.Segment:
+                (_origIn, _origOut, _origLoops) = (tl.Main[s.Index].In, tl.Main[s.Index].Out, tl.Main[s.Index].Loops);
+                (_origSegmentStart, _origSegmentLength) = (tl.LayoutMain().Starts[s.Index], tl.Main[s.Index].Length);
+                break;
             case TimelineItemKind.Text: (_origStart, _origLength) = (tl.Texts[s.Index].Start, tl.Texts[s.Index].Length); break;
             case TimelineItemKind.Overlay:
             {
@@ -1317,8 +1333,13 @@ public sealed class TimelineView : FrameworkElement
 
             case DragKind.TrimIn:
             case DragKind.TrimOut:
-                Trim(_drag == DragKind.TrimIn, d);
+            {
+                bool startEdge = _drag == DragKind.TrimIn;
+                int snappedDelta = SnapTrimDelta(startEdge, d, out int? snapTarget);
+                Trim(startEdge, snappedDelta);
+                ApplyTrimSnap(startEdge, snapTarget);
                 break;
+            }
 
             case DragKind.MovePending:
                 if (Math.Abs(p.X - _downPos.X) > 5 || (_dragItem.Kind != TimelineItemKind.Segment && Math.Abs(p.Y - _downPos.Y) > 5))
@@ -1454,9 +1475,27 @@ public sealed class TimelineView : FrameworkElement
 
         // Don't drag an item past the end of the video. An item that is already too long, or was
         // put past the end in the inspector, can still be dragged back in but not further out.
-        int start = Math.Max(0, _origStart + d);
+        int desiredStart = _origStart + d;
+        int start = Math.Max(0, desiredStart);
+        int? snapEdge = null;
+        bool snapAtEnd = false;
+        if (!SnapDisabled && _snapCandidates.Count > 0 &&
+            TimelineSnap.TrySnapSpan(desiredStart, curLength, _snapCandidates, SnapThresholdFrames,
+                out int snappedStart, out int snappedTo))
+        {
+            start = snappedStart;
+            snapEdge = snappedTo;
+            snapAtEnd = snappedTo != snappedStart;
+        }
         long maxStart = Math.Max(_origStart, (long)MaxItemEnd - curLength + 1);
         if (start > maxStart) start = (int)Math.Max(0, maxStart);
+        if (start < 0) start = 0;
+        if (snapEdge is int edge)
+        {
+            int actual = snapAtEnd ? start + curLength : start;
+            if (actual != edge) snapEdge = null;
+        }
+        _snapFrame = snapEdge;
 
         // Lane from the mouse row within the item's own group; past the last lane = a new lane.
         int lanes = _dragItem.Kind switch
@@ -1489,7 +1528,11 @@ public sealed class TimelineView : FrameworkElement
             };
             if (othersOnLane <= 1) lane = lanes - 1;
         }
-        if (start == curStart && lane == curLane) return;
+        if (start == curStart && lane == curLane)
+        {
+            InvalidateVisual();   // the snap guide may still have changed
+            return;
+        }
 
         switch (_dragItem.Kind)
         {
@@ -1562,6 +1605,8 @@ public sealed class TimelineView : FrameworkElement
     private void EndDrag()
     {
         _insertMarker = -1;
+        _snapFrame = null;
+        _snapCandidates.Clear();
         UpdateHeight();
         InvalidateVisual();
         if (_editStarted) EditCompleted?.Invoke();
@@ -1583,6 +1628,77 @@ public sealed class TimelineView : FrameworkElement
         if (_editStarted) return;
         _editStarted = true;
         EditStarting?.Invoke(label);
+    }
+
+    private static bool SnapDisabled => Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+
+    /// <summary>Snap distance converted to frames for the current zoom.</summary>
+    private double SnapThresholdFrames => TimelineSnap.Pixels / _ppf;
+
+    private List<int> BuildSnapCandidates(TimelineSel exclude) => _project == null
+        ? []
+        : TimelineSnap.BuildCandidates(Context!, _playhead, ShowOverlays, exclude);
+
+    /// <summary>
+    /// Adjusts a trim delta so the moving edge lands on a nearby item edge (or the playhead).
+    /// The caller passes the snapped target to <see cref="ApplyTrimSnap"/> afterwards, because
+    /// source-length and end-of-video clamps can make the actual edge miss it.
+    /// </summary>
+    private int SnapTrimDelta(bool startEdge, int d, out int? snapTarget)
+    {
+        snapTarget = null;
+        if (SnapDisabled || _snapCandidates.Count == 0 || _dragItem.Kind == TimelineItemKind.None) return d;
+
+        int baseEdge;
+        switch (_dragItem.Kind)
+        {
+            case TimelineItemKind.Segment:
+                // Left-edge trims are disabled on the main track, and looped clips change the
+                // edge in whole playback steps (arbitrary frames would not line up).
+                if (startEdge || _origLoops > 1) return d;
+                baseEdge = _origSegmentStart + _origSegmentLength;
+                break;
+            case TimelineItemKind.Overlay:
+            case TimelineItemKind.Text:
+            case TimelineItemKind.Audio:
+                baseEdge = startEdge ? _origStart : _origStart + _origLength;
+                break;
+            default:
+                return d;
+        }
+
+        if (!TimelineSnap.TrySnap(baseEdge + d, _snapCandidates, SnapThresholdFrames, out int snapped)) return d;
+        snapTarget = snapped;
+        return snapped - baseEdge;
+    }
+
+    /// <summary>Shows the guide only when the applied edge really landed on the snapped frame.</summary>
+    private void ApplyTrimSnap(bool startEdge, int? target)
+    {
+        _snapFrame = null;
+        if (target is int wanted && Context is { } tl)
+        {
+            int actual = _dragItem.Kind switch
+            {
+                TimelineItemKind.Segment => tl.LayoutMain().Starts[_dragItem.Index] + tl.Main[_dragItem.Index].Length,
+                TimelineItemKind.Overlay => startEdge ? tl.Overlays[_dragItem.Index].Start : tl.Overlays[_dragItem.Index].Start + tl.Overlays[_dragItem.Index].Length,
+                TimelineItemKind.Text => startEdge ? tl.Texts[_dragItem.Index].Start : tl.Texts[_dragItem.Index].Start + tl.Texts[_dragItem.Index].Length,
+                TimelineItemKind.Audio => startEdge ? tl.Audio[_dragItem.Index].Start : tl.Audio[_dragItem.Index].Start + tl.Audio[_dragItem.Index].Length,
+                _ => -1,
+            };
+            if (actual == wanted) _snapFrame = wanted;
+        }
+        InvalidateVisual();
+    }
+
+    /// <summary>Snaps a media drop's start frame; the guide follows while the pointer is over the lane.</summary>
+    private int SnapDropFrame(int frame)
+    {
+        if (SnapDisabled || _project == null) return frame;
+        _snapCandidates = BuildSnapCandidates(TimelineSel.None);
+        if (!TimelineSnap.TrySnap(frame, _snapCandidates, SnapThresholdFrames, out int snapped)) return frame;
+        _snapFrame = snapped;
+        return snapped;
     }
 
     private void SetSelected(TimelineSel s)
@@ -1644,17 +1760,18 @@ public sealed class TimelineView : FrameworkElement
         _insertMarker = -1;
         _audioDropMarker = null;
         _overlayDropMarker = null;
+        _snapFrame = null;
         e.Effects = DragDropEffects.None;
         if (media != null && group == TimelineItemKind.Audio && media.CanProvideAudio)
         {
             int frames = media.FramesAt(Fps) ?? 1;
-            _audioDropMarker = (lane, Math.Max(0, (int)Math.Round(FrameAt(p.X))), frames);
+            _audioDropMarker = (lane, SnapDropFrame(Math.Max(0, (int)Math.Round(FrameAt(p.X)))), frames);
             e.Effects = DragDropEffects.Copy;
         }
         else if (media != null && group == TimelineItemKind.Overlay && media.Kind != MediaKind.Audio)
         {
             int frames = media.FramesAt(Fps) ?? 1;
-            _overlayDropMarker = (lane, Math.Max(0, (int)Math.Round(FrameAt(p.X))), frames);
+            _overlayDropMarker = (lane, SnapDropFrame(Math.Max(0, (int)Math.Round(FrameAt(p.X)))), frames);
             e.Effects = DragDropEffects.Copy;
         }
         else if (media != null && group is TimelineItemKind.Segment or TimelineItemKind.None && media.Kind != MediaKind.Audio && p.Y < OverlayTop(0))
@@ -1672,6 +1789,8 @@ public sealed class TimelineView : FrameworkElement
         _insertMarker = -1;
         _audioDropMarker = null;
         _overlayDropMarker = null;
+        _snapFrame = null;
+        _snapCandidates.Clear();
         InvalidateVisual();
     }
 
@@ -1684,6 +1803,8 @@ public sealed class TimelineView : FrameworkElement
         _insertMarker = -1;
         _audioDropMarker = null;
         _overlayDropMarker = null;
+        _snapFrame = null;
+        _snapCandidates.Clear();
         InvalidateVisual();
         if (e.Data.GetData(MediaDragFormat) is not string id) return;
         if (audio is { } a) AudioDropped?.Invoke(id, a.Lane, a.Frame);

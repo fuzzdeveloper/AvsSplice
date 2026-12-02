@@ -36,8 +36,8 @@ public static class PreviewResize
 
     /// <summary>
     /// Resizes <paramref name="start"/> by dragging <paramref name="handle"/> to
-    /// <paramref name="pointer"/>. <paramref name="keepAspect"/> (Shift) keeps the starting
-    /// aspect ratio and only applies to corner grips.
+    /// <paramref name="pointer"/>. <paramref name="keepAspect"/> keeps the starting aspect ratio
+    /// and only applies to corner grips; the UI passes true by default and Shift turns it off.
     /// </summary>
     public static Rect Resize(Rect start, PreviewResizeHandle handle, Point pointer, bool keepAspect)
     {

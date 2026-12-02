@@ -418,6 +418,10 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 - Every add/edit/delete path targets `CurrentTimeline` (the project timeline or the open
   group's content), and the timeline view + inspector follow the same context — that single
   swap is what makes groups editable rather than a second editor.
+- `Controls/TimelineSnap.cs` is the pure snap math behind `TimelineView` drags/drops: nearest
+  candidate within a pixel-derived threshold, either edge of a moving span, and candidate
+  building from the playhead, frame 0 and all visible item edges (the dragged item's own edges
+  are removed so it cannot stick to its start).
 - `CurrentGroup`/`GroupLevel` + `_savedViews` keep the parent playhead, zoom and scroll; undo
   entries carry the timeline context (group-id path) so undo returns to where the edit happened,
   dropping levels whose group or clip is gone. `GroupNavigation` maps playheads in both
@@ -430,7 +434,7 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   peers, status lines, dialogs and the inspector all use them.
 - Simple mode hides overlay/group UI and Script without mutating the project.
 
-## Tests (`tests/AvsSplice.Tests`, 407 tests, ~12 s)
+## Tests (`tests/AvsSplice.Tests`, 418 tests, ~12 s)
 
 - `ClipboardTests` (15): copy/paste/duplicate of every item kind, placement rules, deep group
   copies and `Foo copy`/`Foo copy2` naming, keyframes/custom code/transitions, cross-project
@@ -489,6 +493,9 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   colour/silence, concatenation/dissolve, imported video/audio joins and timed text.
 - `PreviewDragTests`: default anchors for all nine alignments, explicit X/Y fallbacks, runtime
   Subtitle bounds, implicit-vs-explicit positions.
+- `TimelineSnapTests` (11): nearest-candidate threshold behaviour, exact matches at sub-frame
+  thresholds, span snapping from either edge with start-edge tie-breaking, candidate sorting /
+  uniqueness, hidden-overlay filtering and removal of the dragged item's own edges.
 - `ProjectScaleTests` (9): overlay and text scaling on a project size change (X/Y by axis,
   font size by height, keyframes, group content, the `-1` centring sentinel, size never 0), a
   scaled project's generated script evaluating, native media overlays becoming an explicit

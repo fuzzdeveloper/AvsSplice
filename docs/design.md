@@ -6,6 +6,20 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Timeline snapping (the first item on the release shortlist, implemented). Drags and media drops now
+line up with the playhead, frame 0 and both edges of every visible timeline item within 4 screen
+pixels at the current zoom. The dragged item's own edges are removed as targets, so it never
+sticks to its starting position (even when the playhead is parked there). Trims snap the moving
+edge; overlay/text/audio moves snap whichever edge is nearer; audio/overlay drops snap their
+start; main-track end trims snap too (looped clips are excluded because their right edge changes
+in whole playback steps). Segment reorder and playhead scrubbing stay unsnapped. Shift while
+dragging bypasses snapping and a cyan guide line marks the active target. Preview overlay/text
+moves use Ctrl for axis lock; Shift disables snapping. Corner overlay resizes keep the aspect
+ratio unless Shift is held. The pure
+candidate/nearest-edge math lives in `Controls/TimelineSnap.cs`; 11 unit tests cover the
+threshold, span edges and candidate filtering, and all 418 tests pass. Visual drag review is
+left to the user (no drag automation); Help text documents the Shift bypass.
+
 The Preview (F2) and Source (F4) tab tooltips were removed at the user's request: they only
 appeared while hovering the tab you were already on (so they could not help discovery) and,
 because WPF places a tab's tooltip below its header, it landed on the timeline breadcrumb bar
@@ -113,11 +127,11 @@ was replaced (1280×720 info → 320×240 file) and by replacing the open file w
 restoring the window; the bin row followed both times.
 
 Preview overlay resize: a selected overlay now shows eight grips on its preview selection box
-(text keeps move-only). Dragging a grip resizes with the opposite edge/corner fixed; Shift keeps
-the starting aspect ratio, Escape cancels, and the model is only touched on mouse-up (one undo
-checkpoint, "Resize overlay"). Sizes are whole project pixels, minimum 1, written as explicit
-`Width`/`Height` even for a media overlay that was using its native size (resizing back to it
-changes nothing). The math lives in `Preview/PreviewResize.cs` and is covered by 8 new unit
+(text keeps move-only). Dragging a grip resizes with the opposite edge/corner fixed; corner
+grips keep the starting aspect ratio unless Shift is held; Escape cancels, and the model is only
+touched on mouse-up (one undo checkpoint, "Resize overlay"). Sizes are whole project pixels,
+minimum 1, written as explicit `Width`/`Height` even for a media overlay that was using its
+native size (resizing back to it changes nothing). The math lives in `Preview/PreviewResize.cs` and is covered by 8 new unit
 cases; all 331 tests pass. Visual review of the grips/drag left to the user (no drag automation).
 
 Custom overlay code + Image alpha: generation now preserves existing alpha directly (with
@@ -810,7 +824,7 @@ Done in M3c-b (UI): see below.
   checkpoint (`Move overlay` / `Move text`), explicit X/Y (text defaults become explicit),
   inspector/timeline refresh and the normal preview regeneration.
 - Text X/Y is the anchor; the drawing includes a visible anchor crosshair. Drag starts only
-  inside the box/anchor, Shift locks an axis and Escape cancels. Move-only; no resize handles.
+  inside the box/anchor, Ctrl locks an axis and Escape cancels. Move-only; no resize handles.
 - The selection follows fit/100% zoom, letterboxing and scrolling. Text/default anchor
   positions match Subtitle's align rules (left 8 px, right W-8, centre W/2; top 0, middle
   H/2, bottom H-2), verified against the installed runtime.
@@ -1119,9 +1133,10 @@ global block.
   items can be copied between projects; it is not the system clipboard, so cross-app-instance
   copy is not supported. **Implemented 2026-11.**
 - **Overlays resize from the preview, text does not.** A selected overlay's preview box gets
-  eight grips; the opposite edge/corner stays fixed, Shift keeps the starting aspect ratio and
-  Escape cancels, and the model changes only on mouse-up (one undo step). Text is not resizable
-  there because its size comes from the style (font size), which the inspector already owns.
+  eight grips; the opposite edge/corner stays fixed, corner grips keep the starting aspect ratio
+  unless Shift is held, and Escape cancels; the model changes only on mouse-up (one undo step).
+  Text is not resizable there because its size comes from the style (font size), which the
+  inspector already owns.
   Resizing writes explicit whole-pixel `Width`/`Height` (min 1) – including for a media overlay
   that was using its native size – because that is exactly what the generator emits; the grips
   are drawn at 8 px and hit-tested with screen-space slack so fit view stays usable.

@@ -215,7 +215,7 @@ public class PreviewDragTests
     }
 
     [Fact]
-    public void Resize_ShiftKeepsTheStartingAspectRatio()
+    public void Resize_KeepAspectKeepsTheStartingAspectRatio()
     {
         var start = new Rect(0, 0, 200, 100); // 2:1
 
@@ -227,7 +227,7 @@ public class PreviewDragTests
     }
 
     [Fact]
-    public void Resize_ShiftFromNorthWestKeepsBottomRightFixed()
+    public void Resize_KeepAspectFromNorthWestKeepsBottomRightFixed()
     {
         var r = PreviewResize.Resize(new Rect(100, 100, 200, 100), PreviewResizeHandle.NorthWest,
             new Point(200, 100), keepAspect: true);

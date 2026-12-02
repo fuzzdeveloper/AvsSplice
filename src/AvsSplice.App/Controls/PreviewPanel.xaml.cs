@@ -642,7 +642,7 @@ public partial class PreviewPanel : UserControl
             return;
         }
         double dx = point.X - _dragMouseStart.X, dy = point.Y - _dragMouseStart.Y;
-        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
         {
             if (Math.Abs(dx) >= Math.Abs(dy)) dy = 0;
             else dx = 0;
@@ -664,13 +664,14 @@ public partial class PreviewPanel : UserControl
 
     /// <summary>
     /// Resizes the target from its start rect to the pointer, keeping the opposite edge/corner
-    /// fixed. Shift keeps the starting aspect ratio (corner grips). Model sizes are whole pixels.
+    /// fixed. Corner grips keep the starting aspect ratio unless Shift is held (Shift frees it).
+    /// Model sizes are whole pixels.
     /// </summary>
     private void ResizeTo(Point point)
     {
         if (_dragStartTarget is not { } start) return;
         var resized = PreviewResize.Resize(start.Bounds, _resizeHandle, point,
-            Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+            !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
         if (resized.X == _dragX && resized.Y == _dragY &&
             resized.Width == _dragW && resized.Height == _dragH) return;
 
