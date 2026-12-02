@@ -6,6 +6,10 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Scope decisions recorded (no code change): *Non-goals* now lists what is explicitly not being
+done, copy/paste of timeline items and overlay scaling on project-size changes are TBD before
+release, and *Possible future changes* is reordered by priority (export options/codecs first).
+
 Custom-code text now renders on a local, rotation-padded RGB32 square with its alignment anchor
 at the centre, rather than a project-sized frame at the final position. Core's `TextCanvas`
 measures actual Subtitle coverage (including halo/multiline/italic overhang) at a safe local
@@ -18,8 +22,7 @@ boxes still describe unprocessed text. Twelve new runtime tests cover all nine a
 90/180-degree turns, off-screen text recovery, fractional positioning and animated rotation;
 all 380 tests pass. Visual review with the user's custom Rotate plugin is left to the user.
 
-Overlay animation, phase 1 of 3 (model + generator, no UI yet; plan and user decisions in
-`animations.md` / `animations-response.md`). `OverlayItem.Keyframes` (any keyframe = animated; no "off" state, a static overlay writes
+Overlay animation, phase 1 of 3 (model + generator, no UI yet). `OverlayItem.Keyframes` (any keyframe = animated; no "off" state, a static overlay writes
 nothing to the project file; frame relative
 to Start, X/Y, easing Linear/EaseIn/EaseOut/Smooth for the move to the next keyframe);
 `PositionAt(localFrame)` is the single source of placement. Decisions: a start-edge trim keeps
@@ -43,7 +46,8 @@ Text has the same Animate toggle, keyframe navigation/editing/easing, preview pa
 and timeline ◆ indicator. Enabling resolves empty X/Y from Subtitle's alignment defaults;
 font/style remain fixed. Generation renders text at the animated anchor per frame, including
 fades and isolated custom code. Shared `IPositionMotion` keeps edits/interpolation identical.
-Animating size or opacity (fades cover it) remains out of scope. Visual drag review is left
+Animating opacity is unnecessary (fade in/out already does exactly that); animating size is a
+future idea (see *Possible future changes*). Visual drag review is left
 to the user; no mouse-drag automation is attempted. UI duplication is removed:
 `MainWindow.Motion.cs` owns the common inspector/edits/navigation, with thin wrappers in
 `MainWindow.OverlayAnimation.cs` (renamed from `MainWindow.Animation.cs`) and
@@ -166,8 +170,8 @@ snapshot, so undoing an edit made in another timeline shows it instead of rescal
 current one. Deleting media (or a video clip inside a group) no longer drops empty
 groups: their parent clip and In/Out are kept, the group can still be opened, and the
 generator reports it as an error (no preview) until a replacement video is added.
-265 tests pass (24 group tests, 8 equivalence tests). Manual UI testing is the next step; `docs/group-tests.md` lists
-the checks and now marks which cases the automated suite already covers (`✅ auto`,
+265 tests pass (24 group tests, 8 equivalence tests). Manual UI testing is the next step; the
+manual test list marks which cases the automated suite already covers (`✅ auto`,
 still-manual remainder filled in after the check box, `◐ partial` for cases only half
 covered, plus a short list of automation gaps worth closing). An MCP server
 (`winapp-mcp`, global pi config, reached through codemode so it costs no prompt space)
@@ -184,7 +188,7 @@ group inspector fields, Open/Close with breadcrumb and badge, playhead restore, 
 refusal, the Ungroup loops refusal and confirm box, delete-asks-first plus undo, and
 right-edge drag/inspector Out clamping with one undo step per drag. Real drags are driven
 by a small `SendInput` helper because UIA cannot drag painted timeline items. Two bugs
-found and logged in `docs/group-tests.md`: window shortcuts (Esc, F1, Ctrl+Z…) stop working
+found and logged: window shortcuts (Esc, F1, Ctrl+Z…) stop working
 while keyboard focus is null after a frame-box or inspector commit, and the status bar
 keeps a stale message after deleting a clip or undoing.
 
@@ -201,7 +205,8 @@ select clips by name, the lasso selects 9 mixed items, a three-level nest (Proje
 Group 2 ▸ Group 3) keeps 652 frames and the right content at every level, breadcrumbs close the
 whole chain, a playhead parked outside the clip clamps to local 0 and restores exactly, and
 File ▸ Save project as… while three levels deep writes the whole project (all groups in the JSON,
-`group3` defined first in the `.avs`). A third pass (2026-11, ~20 more cases, all ticked in `docs/group-tests.md`) exercised the refusal
+`group3` defined first in the `.avs`). A third pass (2026-11, ~20 more cases, all ticked in the
+manual test list) exercised the refusal
 paths (non-contiguous / no video / item outside the run, all modal), cancelling a trim warning,
 single-clip groups with duplicate names, adding text/box/blur/empty inside a group, split/delete
 inside a group, the source viewer's “Update segment” editing the group's clip (checked in the
@@ -213,7 +218,7 @@ overlay ids in messages, media-delete confirm wording, help text about double-cl
 clip). The user's own pass covered Ctrl+click selection,
 double-click to open, undo/redo of group creation and ungroup, nested undo/redo jumping to the
 right timeline, the empty-clip fallback colour, reordering inside a group, Simple mode and an
-export of a grouped project; all of that is ticked in `docs/group-tests.md`. Bugs open there: none — 2b was a
+export of a grouped project; all of that is ticked in the manual test list. Bugs open there: none — 2b was a
 tooling blind spot, and the rest were fixed in a fourth pass (2026-11) together with the
 design change below. **A group clip's label is now its name**: `Group.Name` is gone, old
 files migrate `groups[].name` into the referencing clip's label on load, grouping seeds a free
@@ -243,7 +248,7 @@ the projects' generated `.avs` files and again with the exported `.mp4`s; audio 
 the AAC tracks extracted from those exports in an audio editor (silence = identical).
 Everything matched in length and content. That is the first real coverage of a grouped
 preview/export matching a flat one, of a dissolve into a group, and of `MainVolume` ducking
-inside a group (`docs/group-tests.md` → *Equivalence pass*, 4 more cases ticked).
+inside a group (*Equivalence pass*, 4 more cases ticked).
 The same comparison is now in the suite: `GroupEquivalenceTests` generates the scripts and
 compares decoded frames and audio samples (no overlays, no audio editor), using those saved
 projects and `.mp4` exports when present and a built-in flat/grouped/nested build otherwise,
@@ -278,7 +283,8 @@ guarded; imports (including images/audio into the bin) stay allowed. 224 tests p
 Per-user Inno Setup installer and `installer-extras` packaging added earlier (213 tests).
 M3c (speed, loop, crop, blur box + UI feedback round) done and tested by
 the user; preview overlay/text dragging added. The app was renamed
-**AvsSplice** (see the decisions log). Next: M4 (custom code), to be planned.
+**AvsSplice** (see the decisions log). M4 (custom code) and M5 (polish) followed; see the
+current milestone table further down.
 
 | Milestone | State | Commits |
 |---|---|---|
@@ -292,7 +298,8 @@ the user; preview overlay/text dragging added. The app was renamed
 | M3b Overlay UI | ✅ done, tested by user | `cce34ae` + in-point rework |
 | M3c-a Speed/loop/crop/blur model + generator | ✅ done, tested by user | `a5bd089` |
 | M3c-b Speed/loop/crop/blur UI, "Add ▾" menu | ✅ done, tested by user | `9c5e3fe` … `02e033a` |
-| M4 custom code, M5 polish | planned | |
+| M4 custom code | ✅ opening + per-item code (custom source, post-process, plugin management not built) | |
+| M5 polish | ✅ waveforms, shortcuts (thumbnails, autosave deferred) | |
 
 166 tests pass, clean build, 0 warnings. Removed `DetectsFdkEncoderSupport`, which
 assumed the local deps ffmpeg had FDK support; added 12 empty-clip cases. Export now offers native ffmpeg AAC,
@@ -848,9 +855,10 @@ Done in M3c-b (UI): see below.
   shortcuts created/removed, HKCU association keys created/removed. The setup EXE is
   currently unsigned, so SmartScreen may warn external users.
 
-### M4 custom code (implemented)
+### M4 custom code (partly implemented)
 
-See the progress section and [`../custom-code-plan.md`](../custom-code-plan.md). The contract is
+Opening code and per-item code are built (see the progress section); the other two insertion
+points (custom source, post-process) are not. The contract is
 recorded in the decisions log: opening code after the decoder load; item wrappers with `last`;
 per-occurrence post-trim/pre-transition processing; overlay alpha-in/alpha-out; isolated text
 contribution; audio before positioning/mixing; no custom-output length/format reconciliation;
@@ -861,13 +869,12 @@ relative paths from the project folder.
 - Text and audio clips are pinned to timeline frames; they don't follow main-track edits.
 - Audio-only media length is ffprobe's estimate (not measured); audio clip trims clamp to it.
 - Overlay/text placement can be changed in the inspector (X/Y/width/height) or by
-  dragging the selection box (or its resize grips) in the preview. Overlays still don't auto-scale when the project size changes (only the
-  frame-rate rescale in `Edits.ApplySettings`).
+  dragging the selection box (or its resize grips) in the preview. Overlays don't
+  auto-scale when the project size changes (TBD before release; only the frame-rate
+  rescale in `Edits.ApplySettings` runs).
 - Text and overlay lanes are set only by dragging (not in the inspector) – accepted by
   the user.
 - The audio drop ghost shows the lane under the mouse even if the clip ends up on a lower free lane.
-- Main-audio level changes under audio clips are abrupt (as in the user's scripts);
-  short ramps could be added.
 - Play/pause latency (fixed): pausing was instant but unpausing took ~½ s because
   `Play()` created a new WASAPI output on the UI thread and `WasapiOut.Init` costs
   ~250–350 ms. The device is now prepared once in the background and kept across
@@ -881,10 +888,6 @@ relative paths from the project folder.
   queueing). The paused preview now also re-uses the frame that is already on screen
   (`_shown`): pausing, pressing play again and seeking to the same frame no longer
   decode it a second time, and a pause no longer re-serves the last drag target.
-- Generated helper variable names (`d`, `aN`, `tN`, `sN`, `mN`) may need namespacing
-  when custom code arrives (M4).
-- Per-clip "convert to CFR with ffmpeg first" fallback for problem VFR files is planned
-  but not built (FFMS2 fps conversion has worked on all test files).
 - Default ffmpeg resolution picks `ffmpeg.exe` from PATH (a 2018 build); the user's
   `ffmpeg-built.exe` can be set in Options. Both support AviSynth input + libx264.
 
@@ -911,11 +914,14 @@ AvsPmod and VirtualDub2 (GPLv2) are **reference only** – no code is copied.
 - Accurate preview via AviSynth+ itself (what you see = what gets encoded).
 - Windows x64 only, AviSynth+ 3.7.4+ (C API interface 11), .NET 10 + WPF.
 
-## Non-goals (for now)
+## Non-goals
 
-- Parsing/round-tripping arbitrary hand-written `.avs` into a timeline.
-  (Existing scripts can be used as a source via `Import()`.)
-- 32-bit, Linux, GPU effects, multicam, keyframe curves beyond linear ramps.
+Explicitly not doing: reusable named text styles (copy/paste of timeline items will give
+repeatable styling instead), per-item built-in effect stacks (custom code and animations cover this),
+per-media loader/fps overrides (clips of different frame rates can't be combined anyway),
+VFR→CFR pre-conversion (loading VFR at the project fps already works), SRT/ASS subtitles
+(subtitles ship as separate files), 32-bit/Linux/GPU/multicam, and keyframe curves beyond
+linear/eased ramps.
 
 ## Solution layout
 
@@ -925,7 +931,7 @@ AvsPmod and VirtualDub2 (GPLv2) are **reference only** – no code is copied.
 | `AvsSplice.Core` | class lib (M1) | Project model, JSON (de)serialization, script generator. No UI, no native code. Unit-tested. |
 | `AvsSplice.Avs` | class lib | P/Invoke wrapper over the AviSynth **C API** (dynamic load of `AviSynth.dll`). |
 | `AvsSplice.Host` | console exe | Out-of-process frame server: loads a script, serves frames/audio over a named pipe + shared memory. A crashing plugin kills the host, not the editor. |
-| `AvsSplice.App` | WPF exe | UI: media bin, timeline, inspector, preview, script view, code editor (AvalonEdit), export. |
+| `AvsSplice.App` | WPF exe | UI: media bin, timeline, inspector, preview, script view, plain-text code editor, export. |
 | `AvsSplice.Tests` | xUnit | Generator snapshot tests (+ optional runtime tests when AviSynth is present). |
 
 ## Project model (JSON, `*.avsproj`)
@@ -937,21 +943,19 @@ Project
                Chosen in a New Project dialog
                (defaults 1920x1080, 30 fps, YV12, 48 kHz stereo) with a
                "match first clip" option; editable later.
-  Media[]      id, path, kind (video|audio|image|avs|blank|custom), loader options
-               (fps override for images/VFR, audio-from-other-file, etc.).
+  Media[]      id, path, kind (video|audio|image; `.avs` files are video), audio
+               replacement from another file.
                Probed on import: has video? has audio? size, fps, length.
                Videos without audio are fine (silence is generated).
-  TextStyles[] name, font, size, colour, halo, align, x/y (absolute or fraction of height)
   CustomCode   global block (functions, LoadPlugin, etc.) inserted near the top
   Timeline
-    MainTrack  ordered Segments: media ref, in/out (source frames), speed mode
-               (AssumeFPS / ChangeFPS / ConvertFPS), effects[], transition to next
-               (cut | dissolve N | fade-through-colour N)
-    Overlay tracks  items at timeline frames: media/box/colour, x/y, optional
+    MainTrack  ordered Segments: media ref, in/out (source frames), speed, loops,
+               crop, transition to next (cut | dissolve N | fade-through-colour N)
+    Overlay tracks  items at timeline frames: media/box/blur/colour, x/y, optional
                size, opacity, fade-in/out frames, blend mode
                (blend|add|multiply|…), transparency source (none | image
-               alpha | colour key | separate mask clip), effects[]
-    Text track items: text, style, start, length
+               alpha | colour key | separate mask clip), keyframes
+    Text track items: text and its style fields, start, length, keyframes
     Audio tracks items: media ref, source in/out, timeline start, gain, fade in/out,
                mode (mix with main audio | replace main audio)
     Global     fade in/out (+ colour), final custom code ("post-process")
@@ -960,20 +964,20 @@ Project
 Times are stored as **frames at the project fps** (matching how you already
 think in scripts); the UI shows frames and timecode.
 
-### Built-in effects (initial set)
+### Built-in effects
 
 Crop, Resize/fit (letterbox/pad), Blur box (region + frame range + strength),
-Freeze frame (pause N frames, optional mute), Speed, Amplify/gain, Fade in/out,
-**Custom effect** (code snippet taking `last`). Rotate deferred (plugin; use
-custom code meanwhile).
+Freeze frame (loop one frame), Speed, Amplify/gain, Fade in/out, and overlay/text
+animation. Anything else is **custom code** (a snippet taking `last`) rather than an
+effect stack with inspector parameters. Rotate is deferred (plugin; use custom code).
 
 ### Custom code – four insertion points
 
 1. **Global block** – functions/plugins, emitted after `LoadPlugin`s.
 2. **Custom source** – any expression returning a clip (e.g. `wowText()`),
    usable on any track like a media file.
-3. **Custom effect** – snippet applied to a segment/item, with `last` = the clip;
-   may expose named parameters editable in the inspector.
+3. **Custom effect** – snippet applied to a segment/item, with `last` = the clip.
+   Code boxes are plain text: no parameters, highlighting or completion.
 4. **Post-process** – appended before `return`.
 
 ## Script generation
@@ -1024,26 +1028,51 @@ prefers qaac, then FDK, then native when picking a default.
 |---|---|
 | M0 ✅ | Solution skeleton, C API wrapper, host process, **open any `.avs` and scrub/play it** (replaces MPC-HC preview immediately). |
 | M1 ✅ | Project model + generator, main track (sources, trims, dissolve/fade), script view, export. Split: **M1a ✅** Core model/generator/probing + tests; **M1b ✅** UI (media bin, source viewer, timeline, inspector, script view, undo); **M1c ✅** export (ffmpeg → qaac → x264, as encode64.bat; direct export of standalone `.avs` was later replaced by import-to-timeline). |
-| M2 | Split: **M2a ✅** model + generator + runtime tests; **M2b** UI (text/audio lanes, inspectors, media audio replacement). Text track using core `Subtitle()` only (font/size/colour/position/fade; no SRT/ASS – subtitles ship as separate files). Audio tracks: place/trim clips (e.g. narration), per-clip gain + fades, mixer ratios between tracks and the main-track audio, and **replace audio** of a main-track segment with an external file of the same length (`AudioDub`, for pre-processed audio). Borrow features from `examples/volcontrol64fix.avs` (user's most complex script). Test media: `vids/mono.wav` (48 kHz mono s16, 29.9 s), `vids/audio-only.m4a`. |
+| M2 | Split: **M2a ✅** model + generator + runtime tests; **M2b** UI (text/audio lanes, inspectors, media audio replacement). Text track using core `Subtitle()` only (font/size/colour/position/fade). Audio tracks: place/trim clips (e.g. narration), per-clip gain + fades, mixer ratios between tracks and the main-track audio, and **replace audio** of a main-track segment with an external file of the same length (`AudioDub`, for pre-processed audio). Borrow features from `examples/volcontrol64fix.avs` (user's most complex script). Test media: `vids/mono.wav` (48 kHz mono s16, 29.9 s), `vids/audio-only.m4a`. |
 | M3 | Split: **M3a ✅** overlay model + generator + runtime tests; **M3b** overlay UI (lanes, drag, media-bin drop, inspector); **M3c** remaining effects: speed + loop (freeze = split + loop) segment properties, crop (resize = the existing fit modes), blur box as an overlay kind; split into **M3c-a ✅** model/generator and **M3c-b** UI. Overlay tracks: media/box items, x/y, optional size, opacity, fades, blend modes (blend/add/subtract/multiply/darken/lighten), transparency (none/alpha/colour key/mask clip). |
-| M4 | Custom code (all four insertion points), plugin management. Code boxes are plain text for now (see *Possible future changes*). |
-| M5 | Polish: thumbnails, waveforms, shortcuts, autosave. |
+| M4 | Custom code. ✅ Opening code and per-item code; custom source, post-process code and plugin management not built. Effect parameters are not planned; code boxes are plain text. |
+| M5 | Polish: ✅ waveforms, shortcuts. Thumbnails and autosave moved to *Possible future changes*. |
+
+## TBD before release
+
+- **Copy/paste of timeline items.** Not built (no Ctrl+C/Ctrl+V or duplicate command).
+  It is also the way to reuse a text style: copy a text item and change its text.
+- **Overlays scaling with project size changes.** Today only the frame-rate rescale in
+  `Edits.ApplySettings` runs, so changing the project size leaves overlay X/Y/W/H alone.
 
 ## Possible future changes
 
-Ideas that are not scheduled in any milestone (decide later whether to do them).
+Ideas that are not scheduled in any milestone, highest priority first.
 
-- **AVS syntax highlighting / autocomplete in the code boxes** (moved out of M4 by
-  the user: too much complexity for short snippets). Effort levels, as discussed:
-  - read-only highlighting of the generated Script tab: easy, no library needed;
-  - highlighting in editable boxes: small with AvalonEdit (one MIT NuGet package that
-    also brings line numbers, undo, search); clunky without a library (`RichTextBox`);
-  - filter-name completion: moderate (1–2 days) – the host can list the functions
-    AviSynth knows, incl. plugins and the user's own functions;
-  - parameter hints / variables in scope / live error squiggles: large (needs a real
-    AviSynth parser and filter signatures).
-  Long code can meanwhile be written in an external editor and `Import()`ed in the
-  global block.
+1. **Configurable/custom export arguments and more codecs.** Free-form ffmpeg arguments,
+   plus x265, AV1, VP9, Opus and Vorbis and an MKV container offered directly in the export
+   dialog, driven by what the selected ffmpeg build advertises.
+2. **Animating size.** Opacity is already covered exactly by fade in/out; size
+   (width/height over time) is the part that isn't.
+3. **Thumbnails** (media bin and/or timeline).
+4. **Autosave** (crash recovery).
+5. **Parsing arbitrary `.avs` into a timeline** (`.avs` → `.avsproj`). This was done once
+   by hand with an AI assistant and the AviSynth docs; a purely code-driven equivalent would
+   need real AviSynth parsing/semantics, so it may not be worth it.
+6. **Speed mode** (`AssumeFPS` / `ChangeFPS` / `ConvertFPS` instead of the current speed
+   scalar).
+7. **Ramping main-volume changes** under audio clips (levels step abruptly today, as in the
+   user's own scripts).
+
+### AVS syntax highlighting / autocomplete in the code boxes
+
+(moved out of M4 by the user: too much complexity for short snippets). Effort levels:
+
+- read-only highlighting of the generated Script tab: easy, no library needed;
+- highlighting in editable boxes: small with AvalonEdit (one MIT NuGet package that
+  also brings line numbers, undo, search); clunky without a library (`RichTextBox`);
+- filter-name completion: moderate (1–2 days) – the host can list the functions
+  AviSynth knows, incl. plugins and the user's own functions;
+- parameter hints / variables in scope / live error squiggles: large (needs a real
+  AviSynth parser and filter signatures).
+
+Long code can meanwhile be written in an external editor and `Import()`ed in the
+global block.
 
 ## Decisions log
 
@@ -1113,8 +1142,7 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
   the equivalence tests keep group edges as hard cuts and assert this behaviour on its own.
   **Implemented 2026-11**, asserted in both directions by
   `GroupEquivalenceTests.TransitionOnAGroupClip_…` (caption brightness 255 → 69 inside the fade
-  window) and `…TransitionIntoAGroupClip_…` (255 → 96 on the fade-in side); see bug 12 in
-  `docs/group-tests.md`.
+  window) and `…TransitionIntoAGroupClip_…` (255 → 96 on the fade-in side); bug 12.
 
 - **A group clip's label is the group's name.** There is no separate definition name: a group
   is never shared (copy/paste will duplicate it), so `Group.Name` is redundant next to the
@@ -1128,8 +1156,8 @@ Ideas that are not scheduled in any milestone (decide later whether to do them).
 - Units: frames at project fps, UI also shows timecode. Mixed-fps sources are
   converted to project fps.
 - New-project dialog asks for format; defaults 30 fps, YV12, 48 kHz stereo.
-- Loader: project-wide FFMS2 (backward/default) or L-SMASH Works; per-media overrides
-  deferred. The last Advanced-settings loader choice is an app setting and seeds new
+- Loader: project-wide FFMS2 (backward/default) or L-SMASH Works. The last
+  Advanced-settings loader choice is an app setting and seeds new
   projects while its plugin is available; Simple mode preserves it. Sources may lack
   audio. L-SMASH uses the LWLibav source pair for general
   container support; video audio uses `av_sync=true`. Plugin paths are app options.

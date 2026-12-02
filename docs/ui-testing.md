@@ -1,7 +1,7 @@
 # Driving the app from an AI session (UI Automation + shell)
 
-`docs/group-tests.md` marks which manual checks the automated suite already covers. This doc
-says how an AI session runs the rest of that list on the real desktop.
+This doc says how an AI session drives the real app on the real desktop, and what UI
+Automation can and cannot reach.
 
 ## Setup (already done)
 
@@ -51,7 +51,7 @@ winapp covers reading, clicking, typing and screenshots. The shell covers the re
 5. Read state back with `get_all_values` (e.g. `[Edit] TextStart = "351"`), `read_element`
    (`SegProjectRange` → “Position: 351–472 · Length: 122/4s”), `StatusText`, the Script
    tab, or the `.avsproj` file — not pixels.
-6. Tick the case in `docs/group-tests.md`, note bugs in its bug log.
+6. Note any bugs found.
 
 Notes that cost time if missed:
 

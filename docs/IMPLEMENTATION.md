@@ -2,8 +2,8 @@
 
 How the code is put together. Goals, agreed behaviour, the decisions log and progress live in
 [`design.md`](design.md); main-window details (layout, drawing/dragging, preview internals,
-theming) in [`app-ui.md`](app-ui.md); manual UI checks in [`ui-testing.md`](ui-testing.md) and
-[`group-tests.md`](group-tests.md). Update the relevant file when the structure changes.
+theming) in [`app-ui.md`](app-ui.md); manual UI checks in [`ui-testing.md`](ui-testing.md).
+Update the relevant file when the structure changes.
 
 **Contents:** [Build/run/test](#build-run-test) · [Layout](#repository-layout) ·
 [Avs](#avsspliceavs) · [Preview host](#avsspliceframeserver--avssplicehost) ·
@@ -135,7 +135,8 @@ AvsSplice.slnx
 - Every item that can have custom code carries `string CustomCode` (empty = none): `Segment`
   (ordinary, empty and group clips), `OverlayItem` (media/box/blur), `TextItem`, `AudioClip`.
   `Edits.SplitAt` copies it to both halves (each half's local frame numbering restarts at 0).
-  Opening code is `Project.OpeningCode`.
+  Opening code is `Project.OpeningCode`. There is no custom-source media kind and no project
+  post-process block: those two M4 insertion points are not built.
 
 ### File and probing
 
@@ -278,7 +279,7 @@ AvsSplice.slnx
      `<avssplice_group_...(...)>.FadeOut0(n, …)` and fades that function's whole output
      (overlays, text and mixed audio included), while a transition between ordinary clips only
      fades the main track — items 7–9 composite on top of it. That is intended; see the decisions
-     log in `docs/design.md` and bug 12 in `docs/group-tests.md`.
+     log in `docs/design.md` (bug 12).
   6. main-audio levels: `avssplice_duck = last`, then spliced
      `avssplice_duck.Trim(..).Amplify(level)` pieces.
   7. audio clips:
@@ -404,7 +405,7 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   peers, status lines, dialogs and the inspector all use them.
 - Simple mode hides overlay/group UI and Script without mutating the project.
 
-## Tests (`tests/AvsSplice.Tests`, 294 tests, ~10 s)
+## Tests (`tests/AvsSplice.Tests`, 380 tests, ~12 s)
 
 - `SourceLoaderTests` (38): loader defaults/persistence/fallback, measurement invalidation,
   unchanged edits, chooser position/label/hidden value, availability enable/fix, new-project
