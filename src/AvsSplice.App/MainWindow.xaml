@@ -216,7 +216,11 @@
                                 <MenuItem x:Name="AddToTimelineMenu" Header="Add to timeline" Click="OnAddSelectedMedia" />
                                 <MenuItem x:Name="AddAsAudioMenu" Header="Add audio only (at playhead)" Click="OnAddSelectedMediaAudio" />
                                 <MenuItem x:Name="AddAsOverlayMenu" Header="Add as overlay (at playhead)" Click="OnAddSelectedMediaOverlay" />
-                                <MenuItem x:Name="ReloadMediaMenu" Header="Reload media info" Click="OnReloadMediaInfo" />
+                                <MenuItem x:Name="MediaFileMenu" Header="Media file">
+                                    <MenuItem x:Name="ReloadMediaMenu" Header="Reload media info" Click="OnReloadMediaInfo" />
+                                    <MenuItem x:Name="RelinkMediaMenu" Header="Replace file…" Click="OnLocateMedia" />
+                                    <MenuItem x:Name="LocateMissingMediaMenu" Header="Locate all missing media…" Click="OnLocateMissingMedia" Visibility="Collapsed" />
+                                </MenuItem>
                                 <MenuItem x:Name="ReplaceAudioMenu" Header="Replace audio with" SubmenuOpened="OnReplaceAudioMenuOpened">
                                     <MenuItem Header="(none)" />
                                 </MenuItem>

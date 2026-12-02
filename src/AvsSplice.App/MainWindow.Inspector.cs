@@ -336,6 +336,8 @@ public partial class MainWindow
         if (m == null) return;
         var i = m.Info;
         var lines = new List<string> { m.FileName, m.Path };
+        if (!System.IO.File.Exists(m.Path))
+            lines.Add("File not found – right-click the bin row → Media file → Locate file…");
         if (i != null)
         {
             if (i.HasVideo)

@@ -126,6 +126,28 @@ public static partial class Edits
         PruneGroups(p);
     }
 
+    /// <summary>
+    /// Points a media item at another file (locating media that moved, or replacing a clip with a
+    /// newer encode). Everything uses media ids, so clips, overlays, masks, audio clips and audio
+    /// replacements follow automatically. <see cref="MediaItem.Info"/> and the file stamp describe
+    /// the old file, so they are cleared; the caller stores the details of the new file and lets
+    /// the normal measurement clamp ranges to the new length. <see cref="MediaItem.Kind"/> is kept,
+    /// so only a file of the same kind may be passed in.
+    /// </summary>
+    public static void RelinkMedia(Project p, MediaItem m, string newPath)
+    {
+        if (string.IsNullOrWhiteSpace(newPath))
+            throw new ArgumentException("A media file path is required.", nameof(newPath));
+        if (!p.Media.Contains(m))
+            throw new ArgumentException("The media item is not part of the project.", nameof(m));
+        m.Path = newPath;
+        m.Info = null;
+        m.FileSize = null;
+        m.FileWriteTimeUtc = null;
+        m.FrameCount = null;
+        m.FrameCountFps = null;
+    }
+
     /// <summary>Removes group definitions no longer referenced by any group clip.</summary>
     public static void PruneGroups(Project p)
     {

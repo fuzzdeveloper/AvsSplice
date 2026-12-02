@@ -51,11 +51,33 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   media and `MediaMeasurer` for exact normalised counts; `.avs` files (drop or Ctrl+I) take
   metadata from `MediaMeasurer` and must return video. A matching fps makes the native count
   exact, otherwise the normalised source is measured. Ctrl+O and Recent only open projects;
-  self-import and saving a generated script over an input are blocked. The bin context menu has
-  **Reload media info**; files replaced externally (same path, different size/mtime) are also
-  re-probed after opening a project and when the window regains focus, so the bin row and the
-  inspector's media info follow the new file. A resolution-only replacement keeps the measured
-  frame count; a duration/fps change measures it again.
+  self-import and saving a generated script over an input are blocked. The bin context menu's
+  **Media file ▸** submenu holds **Reload media info** and one relink entry: **Locate file…**
+  when the row's file is missing, **Replace file…** when it exists (same dialog, same code).
+  Files replaced externally (same path, different size/mtime) are also re-probed after opening a
+  project and when the window regains focus, so the bin row and the inspector's media info
+  follow the new file. A resolution-only replacement keeps the measured frame count; a
+  duration/fps change measures it again.
+- Relinking keeps the media row and everything that uses it: clips, overlays, masks, audio clips
+  and audio replacements all reference the item by id, so only its path and details change. The
+  file dialog opens on the old folder (or the project's) with the old file name filled in and
+  uses the import filter. A file of another kind (audio-only for a video row, a still for a video
+  row), an `.avsi` library, the project's own generated `.avs`, a path another row already uses,
+  and the row's current file are refused with a status line and no undo step; nothing changes
+  until a usable file is probed. A successful locate/replace is one undo step and ends with
+  `“name” now points at <full path>.`; the exact frame count is measured afterwards and ranges
+  past the new end are clamped.
+- The same submenu holds the bin's whole-project repair, **Locate all missing media (3)…**.
+  It appears only while two or more files are missing: with a single one the row command above
+  already does the job, so the menu never offers two versions of it. It asks for one folder,
+  matches the still-missing rows by exact file name (no recursion; a name another row already
+  uses is skipped) and asks once whether to relink the matches (`Found 2 of 3 missing file(s) in …`).
+  The same matcher is offered after a single manual locate when the chosen folder holds other
+  missing files (`Also locate 2 other missing files found in …?`). The batch is one undo step
+  (`Locate missing media`), measures in the background and names any file it had to skip.
+  Double-clicking a bin row whose file is gone opens the same locate dialog instead of the
+  source viewer, and the inspector's Media info shows
+  `File not found – right-click the bin row → Media file → Locate file…` for such an item.
 
 ## Copy/paste
 

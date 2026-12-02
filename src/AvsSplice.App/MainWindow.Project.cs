@@ -324,7 +324,9 @@ public partial class MainWindow
             _settings.Save();
             RebuildRecentMenu();
             int missing = FlagMissingMedia();
-            SetStatus(missing > 0 ? $"Opened {Path.GetFileName(path)} – {missing} media file(s) missing." : $"Opened {Path.GetFileName(path)}.");
+            SetStatus(missing > 0
+                ? $"Opened {Path.GetFileName(path)} – {missing} media file(s) missing (right-click a red bin row → Locate file…)."
+                : $"Opened {Path.GetFileName(path)}.");
         }
         catch (Exception ex)
         {
@@ -420,12 +422,16 @@ public partial class MainWindow
 
     // ---- Importing media ----------------------------------------------------------------------
 
+    /// <summary>The file types Import media offers; the bin's Locate / Replace file dialog uses it too.</summary>
+    internal const string MediaFileFilter =
+        "Video, audio, images and AviSynth scripts|*.avs;*.mp4;*.mkv;*.avi;*.mov;*.webm;*.m4v;*.ts;*.mts;*.m2ts;*.wmv;*.flv;*.mpg;*.mpeg;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.wav;*.mp3;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.wma;*.ac3|All files (*.*)|*.*";
+
     private void OnImport(object sender, ExecutedRoutedEventArgs e)
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
             Multiselect = true,
-            Filter = "Video, audio, images and AviSynth scripts|*.avs;*.mp4;*.mkv;*.avi;*.mov;*.webm;*.m4v;*.ts;*.mts;*.m2ts;*.wmv;*.flv;*.mpg;*.mpeg;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.wav;*.mp3;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.wma;*.ac3|All files (*.*)|*.*",
+            Filter = MediaFileFilter,
         };
         if (dlg.ShowDialog(this) == true) ImportMedia(dlg.FileNames);
     }
@@ -683,6 +689,7 @@ public partial class MainWindow
     {
         if (!_reloadingMedia.Add(m.Id)) return false;
         var project = _project;
+        string sourcePath = m.Path; // a relink while this runs must win over the old file's details
         _mediaStatus[m.Id] = ("Reading…", false);
         RefreshBin();
         try
@@ -735,11 +742,11 @@ public partial class MainWindow
             RefreshBin();
             return changed;
 
-            bool Live() => ReferenceEquals(project, _project) && ReferenceEquals(_project.FindMedia(m.Id), m);
+            bool Live() => ReferenceEquals(project, _project) && ReferenceEquals(_project.FindMedia(m.Id), m) && m.Path == sourcePath;
         }
         catch (Exception ex)
         {
-            if (!ReferenceEquals(project, _project)) return false;
+            if (!ReferenceEquals(project, _project) || m.Path != sourcePath) return false;
             _mediaStatus[m.Id] = ("Can't read file: " + FirstLine(ex.Message), true);
             RefreshBin();
             return false;
@@ -900,7 +907,10 @@ public partial class MainWindow
 
     private void OnMediaDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (SelectedMedia is { } m) ShowSource(m, null);
+        if (SelectedMedia is not { } m) return;
+        // A row whose file is gone has nothing to show, so double-click offers to locate it.
+        if (File.Exists(m.Path)) ShowSource(m, null);
+        else _ = LocateMediaAsync(promptSiblings: true);
     }
 
     // ---- Audio replacement (media bin context menu) ----
@@ -924,11 +934,22 @@ public partial class MainWindow
 
     private void OnMediaContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
-        ReplaceAudioMenu.IsEnabled = !_matchFirstClip && SelectedMedia is { Kind: MediaKind.Video };
-        ReloadMediaMenu.IsEnabled = SelectedMedia is { } media && File.Exists(media.Path);
+        var selected = SelectedMedia;
+        ReplaceAudioMenu.IsEnabled = !_matchFirstClip && selected is { Kind: MediaKind.Video };
+        // Media file ▸: Reload reads the same file again; the next entry relinks this row and
+        // renames itself; the last one (only when several files are missing, so it is never a
+        // duplicate of the row command) relinks the whole bin from one folder.
+        int missing = _project.Media.Count(m => !File.Exists(m.Path));
+        bool batch = missing > 1;
+        MediaFileMenu.IsEnabled = selected != null || batch;
+        ReloadMediaMenu.IsEnabled = selected is { } media && File.Exists(media.Path);
+        RelinkMediaMenu.IsEnabled = selected != null;
+        RelinkMediaMenu.Header = selected is { } relink && !File.Exists(relink.Path) ? "Locate file…" : "Replace file…";
+        LocateMissingMediaMenu.Visibility = batch ? Visibility.Visible : Visibility.Collapsed;
+        LocateMissingMediaMenu.Header = $"Locate all missing media ({missing})…";
         AddToTimelineMenu.IsEnabled = AddAsAudioMenu.IsEnabled = !_matchFirstClip;
-        AddAsOverlayMenu.IsEnabled = !_matchFirstClip && SelectedMedia is { Kind: MediaKind.Video or MediaKind.Image };
-        AddAsAudioMenu.Visibility = SelectedMedia is { Kind: MediaKind.Video, CanProvideAudio: true } ? Visibility.Visible : Visibility.Collapsed;
+        AddAsOverlayMenu.IsEnabled = !_matchFirstClip && selected is { Kind: MediaKind.Video or MediaKind.Image };
+        AddAsAudioMenu.Visibility = selected is { Kind: MediaKind.Video, CanProvideAudio: true } ? Visibility.Visible : Visibility.Collapsed;
         // Keep the submenu arrow: it is filled when opened.
         if (ReplaceAudioMenu.Items.Count == 0) ReplaceAudioMenu.Items.Add(new MenuItem { Header = "(none)" });
     }

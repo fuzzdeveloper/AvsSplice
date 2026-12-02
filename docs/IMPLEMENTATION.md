@@ -156,11 +156,23 @@ AvsSplice.slnx
   detects VFR, full range (`pc`/`yuvj*`), alpha, bit depth; skips attached pictures.
 - Reloading media (`MainWindow.Project.cs`): files whose size or last-write time differs from
   the saved stamp are probed again after a project opens and when the window regains focus
-  (2 s throttle), and on demand from the bin's **Reload media info**. `Info`/stamp update in
-  place; `FrameCount` is kept when fps and duration are unchanged (a resolution-only
-  replacement), otherwise it is cleared and measured again. Ranges past a shorter file are
-  clamped like any measurement, `_dirty` is set only when the details changed, and the preview
-  is forced to reopen because the generated script text can be identical.
+  (2 s throttle), and on demand from the bin's **Reload media info** (inside **Media file ▸**).
+  `Info`/stamp update in place; `FrameCount` is kept when fps and duration are unchanged (a
+  resolution-only replacement), otherwise it is cleared and measured again. Ranges past a
+  shorter file are clamped like any measurement, `_dirty` is set only when the details changed,
+  and the preview is forced to reopen because the generated script text can be identical.
+- Relinking (`MainWindow.Relink.cs`, `Edits.RelinkMedia`): every reference is a media id, so a
+  locate/replace only swaps `MediaItem.Path` and clears the details of the old file (`Info`, the
+  size/write-time stamp, `FrameCount`/`FrameCountFps`). The app probes the chosen file the same
+  way an import does (ffprobe for media, `MediaMeasurer` for `.avs`), refuses a different kind
+  of media, a path another bin row already uses, `.avsi` libraries and the project's own
+  generated script, then stores the new `Info` and lets `MeasureAsync` clamp ranges to the new
+  length. One undo step per locate/replace (`Locate media` / `Replace media`).
+  `MissingWithFileInFolder` matches still-missing items by exact file name in one folder (no
+  recursion, and a name another row already uses is skipped) for the batch **Locate missing
+  media** command and for the sibling offer after a manual locate; the batch is one undo step
+  (`Locate missing media`) and skips kind mismatches and unreadable files, naming them in the
+  summary.
 - `Autosave`: crash-recovery files (see the App table). `FileNameFor(projectPath)` =
   `<lower-case sanitized project name>-<8 hex of SHA-256 of the upper-case full path>.avsautosave`
   (`untitled-<pid>.avsautosave` when there is no path yet); `Write`/`WriteJson` serialize the
@@ -195,6 +207,10 @@ AvsSplice.slnx
   the user can open it and add a replacement. `PruneGroups` removes unreachable definitions
   only; `DeleteSegment` removes a clip and prunes (deleting the group clip removes the
   definition).
+- `RelinkMedia` points an item at another file and clears what described the old one (`Info`,
+  stamp, measured count); `Id` and `Kind` are kept and no timeline data is touched, so clips,
+  overlays, masks, audio clips and audio replacements follow automatically. Probing and the
+  frame-count measurement are the app's job (see *File and probing*).
 - Groups: `PlanGroup` validates a contiguous video run, rejects items wholly outside it and
   returns warnings for head/tail trims; `ApplyGroup` moves the selection into a new `Group`
   (rebases overlays/text/audio, trims tails to the run, moves the last transition onto the group
@@ -415,6 +431,7 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 | --- | --- |
 | `MainWindow.xaml(.cs)` | layout, tabs, timeline regeneration (250 ms debounce to `%TEMP%\AvsSplice\<pid>\timeline.avs`), keyboard shortcuts (Ctrl+C/V/X/D forward to `MainWindow.Clipboard.cs`) |
 | `MainWindow.Project.cs` | new/open/save (`<name>.avs` beside the `.avsproj`), import, media bin, source viewer, add/split/delete, undo/redo |
+| `MainWindow.Relink.cs` | Locate/Replace file for one bin item, batch Locate missing media, relink probing/apply |
 | `MainWindow.Clipboard.cs` | copy/paste/cut/duplicate of the selected item, Edit-menu enable state; in-process clipboard kept across projects |
 | `MainWindow.Inspector.cs` | item/project/media-info panels and their commit rules |
 | `MainWindow.Motion.cs` | shared overlay/text motion inspector, editing, keyframe navigation and easing through `IPositionMotion` |
@@ -459,7 +476,7 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   peers, status lines, dialogs and the inspector all use them.
 - Simple mode hides overlay/group UI and Script without mutating the project.
 
-## Tests (`tests/AvsSplice.Tests`, 436 tests, ~12 s)
+## Tests (`tests/AvsSplice.Tests`, 444 tests, ~12 s)
 
 - `ClipboardTests` (15): copy/paste/duplicate of every item kind, placement rules, deep group
   copies and `Foo copy`/`Foo copy2` naming, keyframes/custom code/transitions, cross-project
@@ -529,6 +546,13 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 - `TimelineSnapTests` (11): nearest-candidate threshold behaviour, exact matches at sub-frame
   thresholds, span snapping from either edge with start-edge tie-breaking, candidate sorting /
   uniqueness, hidden-overlay filtering and removal of the dragged item's own edges.
+- `RelinkTests` (5): path swap, old details cleared (info, stamp, measured count), id/kind kept,
+  every id-based reference and audio replacement still resolves, generated script uses the new
+  file, misuse throws, new path saved relative to the project. `RelinkAppTests` (3, STA):
+  relink updates the bin row and project as one `Locate media` undo step (undo restores the old
+  path), kind mismatch and an already-used file are refused without an undo step, and
+  `MissingWithFileInFolder` matches only missing rows by exact file name (present rows and a
+  name another row already uses are skipped).
 - `ProjectScaleTests` (9): overlay and text scaling on a project size change (X/Y by axis,
   font size by height, keyframes, group content, the `-1` centring sentinel, size never 0), a
   scaled project's generated script evaluating, native media overlays becoming an explicit

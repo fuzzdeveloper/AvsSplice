@@ -6,6 +6,35 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Relink / replace missing media (item 3 of `nle-gaps.md`, implemented). Because everything
+references media by id, pointing a bin item at another file changes only that item: clips,
+overlays, masks, audio clips and audio replacements follow automatically. The bin's new
+**Media file ▸** submenu holds **Reload media info** and one relink entry that renames itself to
+**Locate file…** for a row whose file is missing and **Replace file…** for a present one; so a
+healthy project's menu has the same seven top-level lines as before. The dialog starts in the
+old folder with the old file name filled in and uses the import filter. The chosen file is
+probed like an import (ffprobe, or the measurer for `.avs`) and refused without an undo step when
+it is a different kind of media (an audio-only file for a video row, a still for a video row),
+an `.avsi` library, the project's own generated script, a path another bin row already uses, or
+the row's current file; the status line says which. A usable file swaps `Path` and the details
+that described the old file (`Info`, size/write-time stamp, measured frame count), then the exact
+count is measured again and ranges past the new end are clamped like any measurement. One undo
+step per locate or replace (`Locate media` / `Replace media`), and the source viewer reopens when
+it was showing that item.
+The same submenu holds the bin-wide **Locate all missing media (3)…**, shown only while two or
+more files are missing (a single missing file is the row command, so the menu never lists both
+for the same job). It asks for the folder that now holds the files, and every still-missing
+row with a same-named file there is matched (exact names, no recursion, skipping names another
+row already uses), confirmed once with the list of matches, and relinked as one undo step; skipped
+files are named in the summary. The same matcher is offered after a single manual locate when the
+chosen folder also holds files for other missing rows, and double-clicking a red row opens the
+locate dialog instead of the source viewer. The inspector's Media info adds
+`File not found – right-click the bin row → Media file → Locate file…` for a missing item, and
+the status line after opening such a project points at the fix. New `Core/Edits.RelinkMedia`,
+`MainWindow.Relink.cs`, 5 `RelinkTests` and 3 STA `RelinkAppTests`; all 444 tests pass. The
+dialogs, the two confirmation prompts and the batch flow were not driven automatically (file
+pickers and message boxes): left for the user to review.
+
 Autosave and crash recovery (item 2 of `nle-gaps.md`, implemented). A timer (default 60 s,
 `AppSettings.AutosaveSeconds`, `0` = off, set in File → Options) writes the project while it has
 unsaved changes to `%APPDATA%\AvsSplice\autosave`: one `*.avsautosave` file per project, named
