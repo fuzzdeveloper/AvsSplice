@@ -21,8 +21,9 @@ public sealed record PreviewDragTarget(
     PreviewDragTargetKind Kind, Rect Bounds, Point Anchor, bool ShowAnchor, double X, double Y,
     bool Resizable = false, IReadOnlyList<Point>? Path = null, IReadOnlyList<PreviewKeyframeNode>? Nodes = null);
 
-/// <summary>A keyframe dot on the motion path: its timeline frame and the box centre there.</summary>
-public sealed record PreviewKeyframeNode(int Frame, Point Position, bool Current);
+/// <summary>A keyframe dot at an overlay centre or text anchor. CanSeek is false at the item's
+/// current position so a left-click there starts a move; right-click deletion remains available.</summary>
+public sealed record PreviewKeyframeNode(int Frame, Point Position, bool Current, bool CanSeek = true);
 
 /// <summary>Video preview + transport bound to a <see cref="PreviewEngine"/> (one host process).</summary>
 public partial class PreviewPanel : UserControl
@@ -461,16 +462,24 @@ public partial class PreviewPanel : UserControl
     }
 
     /// <summary>The keyframe dot under a canvas point (screen pixels, so it is easy to hit at any zoom).</summary>
-    private PreviewKeyframeNode? HitKeyframeNode(Point canvasPoint)
+    private PreviewKeyframeNode? HitKeyframeNode(Point canvasPoint, bool forSeek = true)
     {
         if (_dragging || _dragTarget?.Nodes is not { Count: > 0 } nodes) return null;
         var (scale, ox, oy, _) = ViewTransform();
+        return FindKeyframeNode(nodes, canvasPoint, scale, ox, oy, forSeek);
+    }
+
+    /// <summary>Screen-space node hit testing, shared by seeking/hover and right-click deletion.</summary>
+    internal static PreviewKeyframeNode? FindKeyframeNode(IReadOnlyList<PreviewKeyframeNode> nodes,
+        Point canvasPoint, double scale, double ox, double oy, bool forSeek)
+    {
         if (!(scale > 0)) scale = 1;
         const double slack = 8;
         PreviewKeyframeNode? best = null;
         double bestD = slack * slack;
         foreach (var n in nodes)
         {
+            if (forSeek && !n.CanSeek) continue;
             double dx = canvasPoint.X - (ox + n.Position.X * scale), dy = canvasPoint.Y - (oy + n.Position.Y * scale);
             double d = dx * dx + dy * dy;
             if (d <= bestD) { best = n; bestD = d; }
@@ -480,7 +489,7 @@ public partial class PreviewPanel : UserControl
 
     private void OnSelectionRightMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (HitKeyframeNode(e.GetPosition(SelectionCanvas)) is not { } node) return;
+        if (HitKeyframeNode(e.GetPosition(SelectionCanvas), forSeek: false) is not { } node) return;
         KeyframeNodeDeleteRequested?.Invoke(node.Frame);
         e.Handled = true;
     }
@@ -579,7 +588,7 @@ public partial class PreviewPanel : UserControl
     {
         if (_dragTarget is not { } target || _info == null) return;
         var canvasPoint = e.GetPosition(SelectionCanvas);
-        // Keyframe dots sit on the box's centre: a click on one seeks rather than drags. Grips win.
+        // Grips win. Only nodes away from the item's current position can steal a move click.
         if (HitResizeHandle(canvasPoint) == PreviewResizeHandle.None && HitKeyframeNode(canvasPoint) is { } node)
         {
             KeyframeNodeClicked?.Invoke(node.Frame);

@@ -245,11 +245,16 @@ item's lane keeps other items, and the height follows.
   that size is a no-op. Grip hit tests use a 6 px screen-space slack, so they stay grabbable in
   fit view. The geometry is pure (`Preview/PreviewResize.cs`, unit-tested).
   An animated overlay's target also carries `Path` (box centres per frame, repeats dropped) and
-  `Nodes` (visible keyframes as `PreviewKeyframeNode(timelineFrame, centre, Current)`), drawn
+  `Nodes` (visible keyframes as `PreviewKeyframeNode(timelineFrame, centre, Current, CanSeek)`), drawn
   under the box as a dotted polyline over a dark copy plus 10 px diamonds (the one at the
-  playhead filled). A left click within 8 screen px of a dot raises `KeyframeNodeClicked`
-  (seek) instead of starting a drag (grips still win); a right click raises
-  `KeyframeNodeDeleteRequested`. The cursor is a hand over dots.
+  playhead filled). A left click within 8 screen px of a seekable dot raises
+  `KeyframeNodeClicked` instead of starting a drag (grips still win). For both overlays and
+  text, nodes whose X/Y exactly match `PositionAt` at the current frame have `CanSeek=false`:
+  left-clicks pass through to moving the item, even when the marker belongs to another frame
+  (e.g. holding after the last keyframe). All coincident nodes follow this rule; diamonds stay
+  visible, right-click deletion stays available, and inspector previous/next still navigate
+  to them. The hand cursor only appears over seekable dots. Text uses its anchor, overlays
+  their centres; comparison uses model X/Y, not zoom-dependent screen proximity.
   Geometry is in project px transformed through the displayed picture rect, so it follows
   fit/100% zoom, letterboxing and scrolling; items outside the frame are clipped.
 - `TextBoundsMeasurer`: evaluates a one-frame `BlankClip(...).Subtitle(...)` in-process to

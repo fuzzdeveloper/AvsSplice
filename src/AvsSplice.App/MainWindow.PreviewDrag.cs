@@ -46,8 +46,8 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// An animated overlay's path through its frames (box centres, consecutive repeats dropped)
-    /// and its visible keyframes as dots, or nulls when it doesn't move.
+    /// Motion through the item's frames (overlay centres or text anchors, repeats dropped).
+    /// A node at the current position remains visible/deletable but cannot steal a move click.
     /// </summary>
     private static (List<Point>? Path, List<PreviewKeyframeNode>? Nodes) MotionPath(IPositionMotion o, int frame, int w, int h)
     {
@@ -61,8 +61,10 @@ public partial class MainWindow
             path.Add(new Point(p.X + w / 2.0, p.Y + h / 2.0));
             last = p;
         }
+        var current = o.PositionAt(frame - o.Start);
         var nodes = Edits.VisibleKeyframes(o)
-            .Select(k => new PreviewKeyframeNode(o.Start + k.Frame, new Point(k.X + w / 2.0, k.Y + h / 2.0), o.Start + k.Frame == frame))
+            .Select(k => new PreviewKeyframeNode(o.Start + k.Frame, new Point(k.X + w / 2.0, k.Y + h / 2.0),
+                o.Start + k.Frame == frame, CanSeek: (k.X, k.Y) != current))
             .ToList();
         return (path.Count > 1 ? path : null, nodes);
     }

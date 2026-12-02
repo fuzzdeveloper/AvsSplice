@@ -1,4 +1,7 @@
+using System.Reflection;
 using System.Windows;
+using AvsSplice.App;
+using AvsSplice.App.Controls;
 using AvsSplice.App.Preview;
 using AvsSplice.Core.Model;
 
@@ -102,6 +105,66 @@ public class PreviewDragTests
         Assert.InRange(wideBounds.Value.X + wideBounds.Value.Width - 1, 635, 639);
         Assert.NotNull(highBounds);
         Assert.InRange(highBounds.Value.Y + highBounds.Value.Height - 1, 355, 359);
+    }
+
+    // ---- Motion node click priority (no mouse simulation) ---------------------------------------
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MotionNodesAtCurrentPositionCannotSeekEvenOnAnotherFrame(bool text)
+    {
+        IPositionMotion item = text ? new TextItem() : new OverlayItem();
+        item.Start = 100; item.Length = 30;
+        item.Keyframes =
+        [
+            new OverlayKeyframe { Frame = 0, X = 10, Y = 20 },
+            new OverlayKeyframe { Frame = 10, X = 110, Y = 70 },
+            new OverlayKeyframe { Frame = 20, X = 110, Y = 70 },
+        ];
+        var method = typeof(MainWindow).GetMethod("MotionPath", BindingFlags.Static | BindingFlags.NonPublic)!;
+        List<PreviewKeyframeNode> Nodes(int frame)
+        {
+            var result = ((List<Point>? Path, List<PreviewKeyframeNode>? Nodes))
+                method.Invoke(null, [item, frame, text ? 0 : 40, text ? 0 : 30])!;
+            return result.Nodes!;
+        }
+
+        // Holding after the final keyframe: both coincident markers are pass-through.
+        var held = Nodes(125);
+        Assert.True(held[0].CanSeek);
+        Assert.False(held[1].CanSeek);
+        Assert.False(held[2].CanSeek);
+        Assert.All(held, node => Assert.False(node.Current));
+        Assert.Null(PreviewPanel.FindKeyframeNode(held, held[2].Position, 1, 0, 0, forSeek: true));
+        Assert.NotNull(PreviewPanel.FindKeyframeNode(held, held[2].Position, 1, 0, 0, forSeek: false));
+
+        // The same rule applies at an actual keyframe, and to the initial automatic seed.
+        var atKey = Nodes(110);
+        Assert.True(atKey[1].Current);
+        Assert.False(atKey[1].CanSeek);
+        Assert.False(atKey[2].CanSeek);
+        Assert.False(Nodes(100)[0].CanSeek);
+
+        // While moving between distinct positions, their markers remain navigation targets.
+        Assert.All(Nodes(105), node => Assert.True(node.CanSeek));
+    }
+
+    [Theory]
+    [InlineData(0.25)]
+    [InlineData(1.0)]
+    [InlineData(2.0)]
+    public void NodeHitTestingKeepsDeleteAndOtherNodesAvailableAtEveryZoom(double scale)
+    {
+        var stationary = new PreviewKeyframeNode(10, new Point(100, 100), false, CanSeek: false);
+        var other = new PreviewKeyframeNode(20, new Point(200, 200), false);
+        var nodes = new[] { stationary, other };
+        const double ox = 13, oy = 27;
+        Point Screen(Point p) => new(ox + p.X * scale + 3, oy + p.Y * scale);
+        Assert.Null(PreviewPanel.FindKeyframeNode(nodes, Screen(stationary.Position), scale, ox, oy, forSeek: true));
+        Assert.Same(stationary, PreviewPanel.FindKeyframeNode(nodes, Screen(stationary.Position), scale, ox, oy, forSeek: false));
+        Assert.Same(other, PreviewPanel.FindKeyframeNode(nodes, Screen(other.Position), scale, ox, oy, forSeek: true));
+        Assert.Same(other, PreviewPanel.FindKeyframeNode(nodes, Screen(other.Position), scale, ox, oy, forSeek: false));
     }
 
     // ---- Overlay resize grips ----------------------------------------------------------------

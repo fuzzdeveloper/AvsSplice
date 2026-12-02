@@ -43,6 +43,12 @@ and overlays, including hidden keyframes). An untouched automatic initial keyfra
 Cancel leaves the motion/project/undo history unchanged and restores the toggle to on.
 The STA inspector regressions cover exempt removal, edited-seed/multiple-keyframe cancellation
 and confirmed removal; visual review of the actual dialog is left to the user.
+Preview motion nodes at the item's current X/Y no longer intercept left-clicks or show a
+hand cursor: clicks there can start a move, even if that node is a different frame. Applies
+to overlays/text and all coincident keyframes. Diamonds remain visible; right-click deletion
+and inspector navigation remain available. Five non-gesture regressions cover initial/current
+keys, holds after the last key, coincident nodes, moving positions and zoom-independent hits.
+Build succeeds; all 368 tests pass. Visual drag review remains with the user.
 
 Media info reload: externally replacing a media file (same path, new resolution) now updates the
 bin row and the inspector's **Media info** instead of showing the saved probe. `MediaItem`
