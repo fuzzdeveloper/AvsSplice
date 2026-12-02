@@ -69,6 +69,9 @@ public partial class MainWindow
 
     private void SetProject(Project project, string? path)
     {
+        // The outgoing project's recovery copy describes a project that is being replaced: its
+        // changes were just saved or deliberately dropped (recovery adopts the file again after).
+        DiscardAutosave();
         _project = project;
         _projectPath = path;
         _dirty = false;
@@ -248,7 +251,14 @@ public partial class MainWindow
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
-        if (!ConfirmDiscard()) e.Cancel = true;
+        if (ConfirmDiscard())
+        {
+            DiscardAutosave();
+            return;
+        }
+        // Staying open after Cancel: keep the recovery copy current in case of a crash.
+        AutosaveNow();
+        e.Cancel = true;
     }
 
     private void OnNew(object sender, ExecutedRoutedEventArgs e)
@@ -291,6 +301,18 @@ public partial class MainWindow
         return false;
     }
 
+    /// <summary>
+    /// Marks bin rows whose files are not on disk (after opening or recovering a project).
+    /// Returns how many there were.
+    /// </summary>
+    private int FlagMissingMedia()
+    {
+        var missing = _project.Media.Where(m => !File.Exists(m.Path)).ToList();
+        foreach (var m in missing) _mediaStatus[m.Id] = ("File not found", true);
+        if (missing.Count > 0) RefreshBin();
+        return missing.Count;
+    }
+
     private void OpenProject(string path)
     {
         if (!ConfirmDiscard()) return;
@@ -301,10 +323,8 @@ public partial class MainWindow
             _settings.AddRecent(_projectPath!);
             _settings.Save();
             RebuildRecentMenu();
-            var missing = p.Media.Where(m => !File.Exists(m.Path)).ToList();
-            foreach (var m in missing) _mediaStatus[m.Id] = ("File not found", true);
-            if (missing.Count > 0) RefreshBin();
-            SetStatus(missing.Count > 0 ? $"Opened {Path.GetFileName(path)} – {missing.Count} media file(s) missing." : $"Opened {Path.GetFileName(path)}.");
+            int missing = FlagMissingMedia();
+            SetStatus(missing > 0 ? $"Opened {Path.GetFileName(path)} – {missing} media file(s) missing." : $"Opened {Path.GetFileName(path)}.");
         }
         catch (Exception ex)
         {
@@ -342,6 +362,7 @@ public partial class MainWindow
             var g = ScriptGenerator.Generate(_project, GeneratorOptions());
             File.WriteAllText(avs, g.Text);
             _dirty = false;
+            DiscardAutosave();
             _settings.AddRecent(_projectPath);
             _settings.Save();
             RebuildRecentMenu();

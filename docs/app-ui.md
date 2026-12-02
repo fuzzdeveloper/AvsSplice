@@ -29,7 +29,12 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   preview drag). An empty generated timeline shows the first generator error in the preview
   placeholder.
 - Files: New/Open/Save (also writes `<name>.avs` beside the `.avsproj`), import, source viewer
-  (in/out marks, add / update segment), split/delete, undo/redo. File → Project settings… and
+  (in/out marks, add / update segment), split/delete, undo/redo. Autosave (crash recovery) runs
+  on its own: while the project is dirty a timer (File → Options, 60 s by default, 0 = off)
+  writes `%APPDATA%\AvsSplice\autosave\*.avsautosave`; saving, New/Open and a clean close
+  delete that copy, and a start after a crash offers it in a Yes/No message box (see
+  `IMPLEMENTATION.md` → `MainWindow.Autosave.cs`). The title bar has no extra indicator — the
+  `*` still means "not saved to the `.avsproj`". File → Project settings… and
   File → Project custom code… are the two project-wide dialogs (the root inspector has both
   buttons; inside a group both are hidden). All add/edit/delete paths
   target `CurrentTimeline`; group clips cannot be split and open the group instead; deleting a
@@ -358,7 +363,8 @@ item's lane keeps other items, and the height follows.
   source loader/colour format/audio/Resizer/default content length rows, and OK preserves hidden
   settings (rescaling default duration from its original precision when fps changes).
   `ModeChoiceDialog` explains the modes on first run. `OptionsDialog`: tool paths with detected
-  hints. `ExportDialog`: output, CRF slider, separate preset/tune rows with selection-dependent
+  hints, plus an **Autosave every … seconds** box (whole number 0–3600, `0` = off; accepted with
+  OK/Cancel like the paths, and a non-number is refused with a message box). `ExportDialog`: output, CRF slider, separate preset/tune rows with selection-dependent
   grey hints, native AAC / FDK AAC / qaac with unavailable choices disabled, progress/ETA, log,
   Play / Show in folder; Simple mode collapses tune/audio rows and uses no tune/native AAC,
   without probing optional encoders or replacing saved Advanced preferences. `CustomCodeDialog`

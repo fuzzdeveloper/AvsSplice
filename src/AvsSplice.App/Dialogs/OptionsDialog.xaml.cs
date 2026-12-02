@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -19,6 +20,7 @@ public partial class OptionsDialog : Window
         AddRow("qaac (AAC)", settings.QaacPath, v => settings.QaacPath = v, "qaac (*.exe)|*.exe", () => Detect(s => s.QaacPath = "", () => Tools.Qaac));
         AddRow("ffms2.dll", settings.Ffms2Path, v => settings.Ffms2Path = v, "ffms2.dll|ffms2.dll", () => Detect(s => s.Ffms2Path = "", () => Tools.Ffms2) ?? "(plugin autoload)");
         AddRow("LSMASHSource.dll", settings.LsmashPath, v => settings.LsmashPath = v, "LSMASHSource.dll|LSMASHSource.dll", () => Detect(s => s.LsmashPath = "", () => Tools.Lsmash) ?? "(plugin autoload)");
+        AutosaveSecondsBox.Text = settings.AutosaveSeconds.ToString(CultureInfo.InvariantCulture);
     }
 
     /// <summary>What auto-detection would find if the setting were cleared.</summary>
@@ -68,6 +70,14 @@ public partial class OptionsDialog : Window
 
     private void OnOk(object sender, RoutedEventArgs e)
     {
+        if (!int.TryParse(AutosaveSecondsBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int autosave)
+            || autosave is < 0 or > 3600)
+        {
+            MessageBox.Show(this, "Autosave must be a whole number of seconds between 0 (off) and 3600.",
+                "Options", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AutosaveSecondsBox.Focus();
+            return;
+        }
         foreach (var (box, set) in _rows)
         {
             string v = box.Text.Trim().Trim('"');
@@ -79,6 +89,7 @@ public partial class OptionsDialog : Window
             }
         }
         foreach (var (box, set) in _rows) set(box.Text.Trim().Trim('"'));
+        _settings.AutosaveSeconds = autosave;
         _settings.Save();
         DialogResult = true;
     }

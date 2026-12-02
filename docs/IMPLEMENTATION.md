@@ -36,8 +36,9 @@ Update the relevant file when the structure changes.
   FFmpeg, FFprobe, both plugins) and points at File → Options. AviSynth is probed with
   `ScriptEnvironment` (same loader/interface as preview, no evaluation); tools and plugin DLLs
   use normal discovery. qaac is optional.
-- Errors → `%APPDATA%\AvsSplice\error.log`, settings → `%APPDATA%\AvsSplice\settings.json`
-  (`AppSettings.Load` reads only that path; no migration from the pre-rename `AvsEditor`).
+- Errors → `%APPDATA%\AvsSplice\error.log`, settings → `%APPDATA%\AvsSplice\settings.json`,
+  autosaves → `%APPDATA%\AvsSplice\autosave\*.avsautosave` (`AppSettings.DataFolder`;
+  `AppSettings.Load` reads only the settings path; no migration from the pre-rename `AvsEditor`).
 - `installer/AvsSplice.iss`: per-user install to `%LOCALAPPDATA%\Programs\AvsSplice`
   (`PrivilegesRequired=lowest`), Start Menu + optional desktop shortcut, `.avsproj` registered as
   an *available* handler (`OpenWithProgids`, `RegisteredApplications`/`Capabilities`) without
@@ -160,6 +161,15 @@ AvsSplice.slnx
   replacement), otherwise it is cleared and measured again. Ranges past a shorter file are
   clamped like any measurement, `_dirty` is set only when the details changed, and the preview
   is forced to reopen because the generated script text can be identical.
+- `Autosave`: crash-recovery files (see the App table). `FileNameFor(projectPath)` =
+  `<lower-case sanitized project name>-<8 hex of SHA-256 of the upper-case full path>.avsautosave`
+  (`untitled-<pid>.avsautosave` when there is no path yet); `Write`/`WriteJson` serialize the
+  project with `ProjectFile.Serialize(project, null)` (**absolute** media paths, unlike a normal
+  save), wrap it as `{ autosave: { originalPath, title, savedUtc }, project: { … } }` and write
+  atomically (`.tmp` + move, `WriteTo` for one specific file); `Read`/`LoadAll` (newest first, corrupt files skipped) deserialize
+  the inner project through `ProjectFile.Deserialize` so migrations apply; `Discard(file)`,
+  `DiscardFor(folder, projectPath)`; `Prune(folder, maxAge = 14 days, maxFiles = 10)` drops old
+  and excess copies plus stale `.tmp` files. Nothing here touches WPF.
 - `Media/Waveform`: `WaveformData` (100 peaks/sec mono s16le downsampled envelope with a mild
   sqrt display curve, `PeakInRange`) and `WaveformExtractor` (streams `ffmpeg -vn -ac 1 -ar 8000
   -f s16le -`, always forcing `-f avisynth` for `.avs` inputs). `App/Preview/WaveformCache`
@@ -412,6 +422,7 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 | `MainWindow.CustomCode.cs` | project opening code and per-item code targets, dialog entry points and Apply/OK/Cancel commits |
 | `MainWindow.Groups.cs` | open-group stack and breadcrumb, multi-select, group/ungroup |
 | `MainWindow.Export.cs` | `ExportSource` + `ExportDialog` |
+| `MainWindow.Autosave.cs` | autosave timer/write/delete (`Core/Autosave.cs` files) and the startup recovery prompt |
 | `MainWindow.SimpleMode.cs` | mode choice, persisted flag, visibility switching |
 | `MainWindow.Theme.cs` | dark native title bar |
 
@@ -430,11 +441,25 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 - Preview and Script always describe the current timeline: the project, or the open group via
   `GeneratorOptions`/`GenerateGroup`. Saving regenerates the project script regardless, but only
   shows it when no group is open.
+- Autosave (`MainWindow.Autosave.cs`): `InitAutosave` in the constructor starts a
+  `DispatcherTimer` at `AppSettings.AutosaveSeconds` (60 by default, `0` = off; File → Options
+  re-times it after OK). `AutosaveNow` returns early when `_dirty` is false or the serialized
+  project equals `_autosavedJson` while the file still exists, otherwise it writes (failures are
+  logged and reported once). `SetProject` discards the outgoing copy, `SaveProject` discards it
+  after a successful save, and `OnClosing` discards it when the changes were saved or declined
+  but flushes one when the user cancels the prompt. `ContentRendered` (once, then unsubscribed -
+  a dialog opened from `Loaded` leaves the unpainted window white behind it) calls `OfferRecovery`: prune,
+  load pending copies, `ChooseRecovery` (the open project's own copy, else the newest), Yes →
+  `ApplyRecovery` (`SetProject` + `_dirty`, adopt the file via `AdoptAutosave`, `FlagMissingMedia`,
+  title/status) and No → delete that file only. Writes always go to the adopted file when there
+  is one (an untitled project's name carries a process id, so recomputing it would orphan the
+  recovered copy). `_autosaveDir` is a field so tests can redirect
+  it. Recovery deliberately restores only the project, not playhead/zoom/open group.
 - Suppliers of user-facing names are `Project.ClipName`/`GroupLabel`; the timeline automation
   peers, status lines, dialogs and the inspector all use them.
 - Simple mode hides overlay/group UI and Script without mutating the project.
 
-## Tests (`tests/AvsSplice.Tests`, 418 tests, ~12 s)
+## Tests (`tests/AvsSplice.Tests`, 436 tests, ~12 s)
 
 - `ClipboardTests` (15): copy/paste/duplicate of every item kind, placement rules, deep group
   copies and `Foo copy`/`Foo copy2` naming, keyframes/custom code/transitions, cross-project
@@ -493,6 +518,14 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   colour/silence, concatenation/dissolve, imported video/audio joins and timed text.
 - `PreviewDragTests`: default anchors for all nine alignments, explicit X/Y fallbacks, runtime
   Subtitle bounds, implicit-vs-explicit positions.
+- `AutosaveTests` (11): project/origin round trip, absolute media paths in the file, atomic
+  overwrite with no `.tmp` left, one file per project (case/separator insensitive) and separate
+  untitled copies, newest-first loading, corrupt files skipped, missing folder, `Discard` /
+  `DiscardFor` scope, prune by age and count, stale temp cleanup. `AutosaveAppTests` (7, STA):
+  dirty writes / clean and unchanged skips (file mtime untouched), discarding leaves other
+  projects' copies, `ApplyRecovery` restores project+path+dirty+title and rewrites the copy the
+  project switch dropped, a recovered untitled project keeps updating the adopted file instead of
+  starting a second one, `ChooseRecovery` preference, interval 0/15 s behaviour, 60 s default.
 - `TimelineSnapTests` (11): nearest-candidate threshold behaviour, exact matches at sub-frame
   thresholds, span snapping from either edge with start-edge tie-breaking, candidate sorting /
   uniqueness, hidden-overlay filtering and removal of the dragged item's own edges.

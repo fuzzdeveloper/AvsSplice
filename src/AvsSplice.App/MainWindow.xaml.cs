@@ -38,6 +38,7 @@ public partial class MainWindow : Window
 
         _regenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _regenTimer.Tick += (_, _) => { _regenTimer.Stop(); RegenerateTimeline(); };
+        InitAutosave();
 
         _waveforms = new WaveformCache(
             _tempDir,
@@ -77,6 +78,8 @@ public partial class MainWindow : Window
         Activated += (_, _) => QueueMediaFileCheck();
         Closing += OnClosing;
         Closed += OnClosed;
+        // Recovery is asked about here, after the first paint, not in Loaded (blank window behind it).
+        ContentRendered += OnFirstContentRendered;
         Loaded += (_, _) =>
         {
             if (StartupRequirements.Check() is { } warning)
@@ -89,7 +92,7 @@ public partial class MainWindow : Window
                 if (IsProjectPath(args[1])) OpenProject(args[1]);
                 else ImportMedia([args[1]]);
             }
-        };
+        }; // Recovery waits for ContentRendered, so a command-line open has happened by then.
     }
 
     // ---- Preview modes ---------------------------------------------------------------
@@ -412,6 +415,7 @@ public partial class MainWindow : Window
     {
         if (new Dialogs.OptionsDialog(_settings) { Owner = this }.ShowDialog() == true)
         {
+            ApplyAutosaveInterval();
             _openTimelineScript = null;
             _waveforms.Clear();
             _waveforms.SyncTimeline(_project, CurrentTimeline);
@@ -462,6 +466,8 @@ public partial class MainWindow : Window
         "Ctrl+wheel\tZoom timeline in/out\n" +
         "Shift+drag\tBypass timeline snapping\n" +
         "Ctrl+Z / Ctrl+Y\tUndo / redo\n\n" +
+        "While the project has unsaved changes it is autosaved (File → Options to change how often or turn " +
+        "it off); if AvsSplice ever closes unexpectedly the last autosave is offered for recovery on the next start.\n\n" +
         "Timeline: drag a video-lane item's right edge to trim; edit its In point in the inspector. " +
         "Drag segments to reorder. Drag either edge of text/audio items to trim, or their bodies to move them (also to another lane). " +
         "Edges snap to the playhead and other clips' starts/ends; hold Shift while dragging to bypass." +
@@ -493,6 +499,7 @@ public partial class MainWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        _autosaveTimer.Stop();
         _settings.Save();
         Preview.Shutdown();
         _textBounds.Dispose();

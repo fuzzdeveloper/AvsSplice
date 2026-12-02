@@ -26,8 +26,14 @@ internal sealed class AppSettings
     /// <summary>Last-used export options (output path is chosen per export).</summary>
     public AvsSplice.Core.Export.ExportSettings Export { get; set; } = new();
 
-    private static string FilePath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AvsSplice", "settings.json");
+    /// <summary>Crash-recovery autosave interval in seconds; 0 turns autosave off.</summary>
+    public int AutosaveSeconds { get; set; } = 60;
+
+    /// <summary>%APPDATA%\AvsSplice — settings, the error log and the autosave folder.</summary>
+    internal static string DataFolder => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AvsSplice");
+
+    private static string FilePath => Path.Combine(DataFolder, "settings.json");
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 

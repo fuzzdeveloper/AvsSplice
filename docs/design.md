@@ -6,6 +6,31 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Autosave and crash recovery (item 2 of `nle-gaps.md`, implemented). A timer (default 60 s,
+`AppSettings.AutosaveSeconds`, `0` = off, set in File → Options) writes the project while it has
+unsaved changes to `%APPDATA%\AvsSplice\autosave`: one `*.avsautosave` file per project, named
+from the project file name plus a hash of its full path (`untitled-<pid>` for a never-saved
+project), holding a small header (original path, title, UTC time) plus the project JSON with
+**absolute** media paths, written atomically (temp + move). A tick whose serialized project
+matches the last one writes nothing, so idle and playhead-only sessions never touch the disk;
+a failed write is logged, reported once in the status line and retried on a later tick. The copy
+is deleted when the project is saved (`Ctrl+S`), when New/Open replaces the project (its changes
+were saved or explicitly dropped) and when the window closes cleanly; cancelling the save prompt
+on close flushes one immediately.
+
+The next start (after a command-line file is opened, and from `ContentRendered` rather than
+`Loaded` so the window has painted behind the message box instead of staying blank white) offers
+the pending copy for the open project, else the newest: “Recover the unsaved changes to “X” from <time>?” Yes loads it as an
+unsaved project with its original path, adopts the file so later edits keep updating it, and
+flags missing media like a normal open; No deletes only that file. Copies older than 14 days or
+beyond the 10 newest are pruned at startup, together with temp files a crash left behind;
+declining one of several leaves the others and says where they are. Playhead, zoom and the open
+group are not restored (the project file does not store them). A recovered session keeps writing
+the file it adopted, so an untitled project's copy (named after the crashed process) is updated in
+place rather than duplicated. New `Core/Autosave.cs` (11 tests) and
+`MainWindow.Autosave.cs` (7 STA tests); all 436 tests pass. The real crash recipe (edit →
+`taskkill //F` → relaunch) and the prompt's look are left for the user to review.
+
 Timeline snapping (the first item on the release shortlist, implemented). Drags and media drops now
 line up with the playhead, frame 0 and both edges of every visible timeline item within 4 screen
 pixels at the current zoom. The dragged item's own edges are removed as targets, so it never
@@ -1080,7 +1105,7 @@ prefers qaac, then FDK, then native when picking a default.
 | M2 ✅ | Split: **M2a ✅** model + generator + runtime tests; **M2b** UI (text/audio lanes, inspectors, media audio replacement). Text track using core `Subtitle()` only (font/size/colour/position/fade). Audio tracks: place/trim clips (e.g. narration), per-clip gain + fades, mixer ratios between tracks and the main-track audio, and **replace audio** of a main-track segment with an external file of the same length (`AudioDub`, for pre-processed audio). Borrow features from `examples/volcontrol64fix.avs` (user's most complex script). Test media: `vids/mono.wav` (48 kHz mono s16, 29.9 s), `vids/audio-only.m4a`. |
 | M3 ✅ | Split: **M3a ✅** overlay model + generator + runtime tests; **M3b** overlay UI (lanes, drag, media-bin drop, inspector); **M3c** remaining effects: speed + loop (freeze = split + loop) segment properties, crop (resize = the existing fit modes), blur box as an overlay kind; split into **M3c-a ✅** model/generator and **M3c-b** UI. Overlay tracks: media/box items, x/y, optional size, opacity, fades, blend modes (blend/add/subtract/multiply/darken/lighten), transparency (none/alpha/colour key/mask clip). |
 | M4 ✅ | Custom code. ✅ Opening code and per-item code; custom source, post-process code and plugin management not built. Effect parameters are not planned; code boxes are plain text. |
-| M5 ✅ | Polish: ✅ waveforms, shortcuts. Thumbnails and autosave moved to *Possible future changes*. |
+| M5 ✅ | Polish: ✅ waveforms, shortcuts. Thumbnails moved to *Possible future changes*; autosave added later (see Progress). |
 
 ## Possible future changes
 
@@ -1092,13 +1117,12 @@ Ideas that are not scheduled in any milestone, highest priority first.
 2. **Animating size.** Opacity is already covered exactly by fade in/out; size
    (width/height over time) is the part that isn't.
 3. **Thumbnails** (media bin and/or timeline).
-4. **Autosave** (crash recovery).
-5. **Parsing arbitrary `.avs` into a timeline** (`.avs` → `.avsproj`). This was done once
+4. **Parsing arbitrary `.avs` into a timeline** (`.avs` → `.avsproj`). This was done once
    by hand with an AI assistant and the AviSynth docs; a purely code-driven equivalent would
    need real AviSynth parsing/semantics, so it may not be worth it.
-6. **Speed mode** (`AssumeFPS` / `ChangeFPS` / `ConvertFPS` instead of the current speed
+5. **Speed mode** (`AssumeFPS` / `ChangeFPS` / `ConvertFPS` instead of the current speed
    scalar).
-7. **Ramping main-volume changes** under audio clips (levels step abruptly today, as in the
+6. **Ramping main-volume changes** under audio clips (levels step abruptly today, as in the
    user's own scripts).
 
 ### AVS syntax highlighting / autocomplete in the code boxes
@@ -1118,6 +1142,22 @@ global block.
 
 ## Decisions log
 
+- **Autosave is one file per project in `%APPDATA%\AvsSplice\autosave`, deleted as soon as the
+  project is safe.** Writing next to the project (`<project>.autosave`) was rejected: it leaves
+  stray files in the user's folders, fails in read-only/network folders, and has nowhere to go
+  for a never-saved project. The file carries the original path, title and write time plus the
+  project JSON with absolute media paths, so it reads back no matter where the .avsproj lives
+  (normal saves relativize paths; the recovery copy must not). The name is derived from the path
+  (never-saved projects: the process id), so repeated crashes on one project overwrite one file.
+  The interval is 60 s and dirty-only — a change is skipped when the serialized project equals
+  the last written one. Saving, replacing the project (New/Open, where the changes were saved or
+  explicitly discarded) and a clean close all delete the copy; cancelling the close prompt
+  flushes one. On startup the copy for the project that is open wins over a newer unrelated one;
+  **No** deletes only the offered file (the others are pruned after 14 days or beyond the 10
+  newest), and a recovery keeps writing over the file it recovered until the project is saved.
+  View state (playhead, zoom, open group) is not part of recovery. Additional limit: a second
+  instance editing the same saved project shares its recovery file (last writer wins), like
+  `settings.json`. **Implemented 2026-02.**
 - **Copy/paste is an in-process clipboard with path-resolved media, not the Windows clipboard.**
   Ctrl+C/Ctrl+V copy and paste the single selected timeline item; Ctrl+X cuts it (copy + the
   existing delete path, including the group confirmation) and Ctrl+D duplicates it immediately

@@ -151,6 +151,7 @@ Measured on the real app (2026-11, `vids/testproject.avsproj`, 132 elements, 39 
   Both dialogs expose `CodeBox`, `ApplyButton`, and by-name `OK`/`Cancel`. The timeline `⌨`
   code indicator is painted as part of the item label and is not an automation element; use the
   inspector button to open the editor.
+- Options exposes `AutosaveSecondsBox` (seconds; `0` = off).
 - Dialogs and message boxes as their own window (`AvsSplice Help` → `OK` = id `2`).
 
 ## Blind spots
@@ -191,6 +192,22 @@ Verified 2026-11: text clip dragged 60 px right → `TextStart` `351 → 388`, s
 “Moved text”, `Ctrl+Z` back to `351`. Group-clip right edge (grab within 6 px of it): 120 px
 left → `SegLength` 652→577, `SegOut` 651→576, total 802→727; 400 px right → clamped back to
 652/651; each drag is exactly one Ctrl+Z step.
+
+## Autosave / crash recovery
+
+Manual recipe (needs a real edit and a hard kill, so it is not automated):
+
+1. Launch, open a project, make one edit (any inspector field + Enter is enough).
+2. Wait for the interval (60 s by default; set it to 10 s in File → Options first to save time).
+3. Check `%APPDATA%\AvsSplice\autosave\` — one `*.avsautosave` for the project, and saving
+   (`Ctrl+S`) or a normal close removes it again.
+4. With the file present, `taskkill //F //IM AvsSplice.App.exe` and relaunch. A
+   "Recover autosaved project" message box offers the copy; **Yes** opens it with a `*` title
+   (and `Ctrl+S` replaces the project file), **No** deletes just that copy.
+5. Force-killing the app while it is clean (nothing unsaved) leaves no file behind.
+
+The prompt and the Options row are visual checks; the file side is covered by
+`AutosaveTests`/`AutosaveAppTests`.
 
 ## Known gaps worth fixing for better automation
 
