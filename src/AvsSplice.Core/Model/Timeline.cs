@@ -170,7 +170,7 @@ public sealed record CropRect
 }
 
 /// <summary>Text drawn with AviSynth's core Subtitle() over a range of the timeline.</summary>
-public sealed class TextItem
+public sealed class TextItem : IPositionMotion
 {
     public string Id { get; set; } = "";
     /// <summary>Text; line breaks are allowed.</summary>
@@ -195,6 +195,47 @@ public sealed class TextItem
     /// <summary>Anchor position in pixels; null = Subtitle's default for the alignment (frame edge/centre).</summary>
     public double? X { get; set; }
     public double? Y { get; set; }
+
+    [JsonIgnore]
+    public List<OverlayKeyframe> Keyframes { get; set; } = [];
+
+    [JsonPropertyName("keyframes")]
+    public List<OverlayKeyframe>? KeyframesJson
+    {
+        get => Keyframes.Count > 0 ? Keyframes : null;
+        set => Keyframes = value ?? [];
+    }
+
+    [JsonIgnore]
+    public bool IsAnimated => Keyframes.Count > 0;
+
+    public void SetStaticPosition(int x, int y) => (X, Y) = (x, y);
+
+    public (int X, int Y) PositionAt(int localFrame) =>
+        IsAnimated ? OverlayMotion.At(Keyframes, localFrame) : ((int)Math.Round(X ?? 0), (int)Math.Round(Y ?? 0));
+
+    /// <summary>Subtitle's default anchor, resolved before enabling animation.</summary>
+    public (double X, double Y) DefaultAnchor(int width, int height)
+    {
+        int align = Math.Clamp(Align, 1, 9);
+        double x = ((align - 1) % 3) switch { 0 => 8, 1 => width / 2.0, _ => width - 8 };
+        double y = ((align - 1) / 3) switch { 0 => height - 2, 1 => height / 2.0, _ => 0 };
+        // Subtitle uses -1 as a centering sentinel, not a literal coordinate.
+        return (X == -1 ? width / 2.0 : X ?? x, Y == -1 ? height / 2.0 : Y ?? y);
+    }
+
+    public TextItem AtFrame(int localFrame)
+    {
+        var copy = (TextItem)MemberwiseClone();
+        if (IsAnimated)
+        {
+            var p = PositionAt(localFrame);
+            // Avoid Subtitle's -1 centering sentinel, matching the generated motion helper.
+            copy.X = p.X == -1 ? -1.00001 : p.X;
+            copy.Y = p.Y == -1 ? -1.00001 : p.Y;
+        }
+        return copy;
+    }
 
     public int FadeIn { get; set; }
     public int FadeOut { get; set; }

@@ -26,8 +26,18 @@ animated blur equals a static blur at the same spot); all 355 tests pass. Next: 
 (inspector: Animate toggle, Remove animation, easing, add/delete/prev/next keyframe buttons),
 phase 3 (preview box at the animated position, motion path + nodes, timeline ◆, Simple mode).
 Phases 2 and 3 are implemented (see `app-ui.md` → Inspector "Overlay animation" and Preview);
-the timeline shows `ƒ ◆ name` only (per-keyframe marks on the item were rejected). Animation is
-complete: animating size, opacity (fades cover it) or text is out of scope by user decision.
+the timeline shows `ƒ ◆ name` only (per-keyframe marks on the item were rejected). Animation now also applies to text anchors (the user extended the original overlay-only scope).
+Text has the same Animate toggle, keyframe navigation/editing/easing, preview path and nodes,
+and timeline ◆ indicator. Enabling resolves empty X/Y from Subtitle's alignment defaults;
+font/style remain fixed. Generation renders text at the animated anchor per frame, including
+fades and isolated custom code. Shared `IPositionMotion` keeps edits/interpolation identical.
+Animating size or opacity (fades cover it) remains out of scope. Visual drag review is left
+to the user; no mouse-drag automation is attempted. UI duplication is removed:
+`MainWindow.Motion.cs` owns the common inspector/edits/navigation, with thin wrappers in
+`MainWindow.OverlayAnimation.cs` (renamed from `MainWindow.Animation.cs`) and
+`MainWindow.TextAnimation.cs`. Build succeeds; all 363 tests pass (six text-animation cases
+for edits/JSON, grouping/fps and rendered RGB32/YV12 comparisons with fades/custom code;
+two STA inspector cases cover both wrappers' toggling, moves, add/delete and easing).
 
 Media info reload: externally replacing a media file (same path, new resolution) now updates the
 bin row and the inspector's **Media info** instead of showing the saved probe. `MediaItem`

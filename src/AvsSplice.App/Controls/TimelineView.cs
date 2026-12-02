@@ -850,6 +850,7 @@ public sealed class TimelineView : FrameworkElement
             {
                 dc.PushClip(new RectangleGeometry(new Rect(r.X + 2, r.Y, r.Width - 4, r.Height)));
                 string first = t.Text.Replace("\r", "").Split('\n')[0];
+                if (ShowCustomCodeIndicators && t.IsAnimated) first = AnimationIndicator + " " + first;
                 if (ShowCustomCodeIndicators && !string.IsNullOrWhiteSpace(t.CustomCode))
                     first = CustomCodeIndicator + " " + (first.Length > 0 ? first : "(empty)");
                 dc.DrawText(Text(first.Length > 0 ? first : "(empty)", 11, dpi, Brushes.White), new Point(r.X + 4, r.Y + 4));
@@ -1411,7 +1412,7 @@ public sealed class TimelineView : FrameworkElement
                     startEdge, int.MaxValue, MaxItemEnd);
                 if (newStart == t.Start && newLength == t.Length) return;
                 StartEdit("Trim text");
-                (t.Start, t.Length) = (newStart, newLength);
+                Edits.TrimOverlayStart(t, newStart, newLength);
                 break;
             }
             case TimelineItemKind.Audio:

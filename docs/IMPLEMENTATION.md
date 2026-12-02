@@ -120,7 +120,14 @@ AvsSplice.slnx
   `Start`, X/Y, `KeyframeEasing`; `PositionAt(local)` gives the placement, static X/Y unless
   animated; operations in `Edits.Keyframes.cs`).
 - `TextItem`: text, `Start`/`Length` (timeline frames), `Lane`, font/size/colour, halo (null =
-  none)/bold/italic, numpad `Align`, optional `X`/`Y`, `FadeIn`/`FadeOut`.
+  none)/bold/italic, numpad `Align`, optional `X`/`Y`, `FadeIn`/`FadeOut`, `Keyframes` (same
+  optional JSON and easing as overlays, coordinates are text anchors). Both implement
+  `IPositionMotion`; `Edits.Keyframes.cs` accepts that shared contract. `DefaultAnchor` resolves
+  alignment defaults when enabling text animation; `AtFrame` supplies a positioned copy to
+  preview bounds measurement. Text keyframes rescale with fps and shift on start trims/grouping.
+  Animated text uses `avssplice_txt_motion_<n>` helpers before group functions: Subtitle runs
+  at the computed anchor; custom-code text/coverage are rendered inside the helper before
+  processing and masking, preserving the whole item length and its fades.
 - `AudioClip`: `MediaId`, `Start` (timeline frame), `In`/`Out` (source frames), `Lane`,
   `Volume`, `FadeIn`/`FadeOut`, `MainVolume` (main-track level while it plays: 1 unchanged,
   0.2 ducked, 0 replaced, >1 boosted), `Label`.
@@ -363,6 +370,8 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 | `MainWindow.xaml(.cs)` | layout, tabs, timeline regeneration (250 ms debounce to `%TEMP%\AvsSplice\<pid>\timeline.avs`), keyboard shortcuts |
 | `MainWindow.Project.cs` | new/open/save (`<name>.avs` beside the `.avsproj`), import, media bin, source viewer, add/split/delete, undo/redo |
 | `MainWindow.Inspector.cs` | item/project/media-info panels and their commit rules |
+| `MainWindow.Motion.cs` | shared overlay/text motion inspector, editing, keyframe navigation and easing through `IPositionMotion` |
+| `MainWindow.OverlayAnimation.cs` / `MainWindow.TextAnimation.cs` | thin control/selection bindings and event wrappers for the shared motion logic |
 | `MainWindow.CustomCode.cs` | project opening code and per-item code targets, dialog entry points and Apply/OK/Cancel commits |
 | `MainWindow.Groups.cs` | open-group stack and breadcrumb, multi-select, group/ungroup |
 | `MainWindow.Export.cs` | `ExportSource` + `ExportDialog` |

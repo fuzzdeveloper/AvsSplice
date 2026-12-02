@@ -892,7 +892,7 @@ public sealed class ScriptGenerator
     /// the static path places it at <see cref="OverlayItem.PositionAt"/>(0). Hidden keyframes
     /// beyond the nearest one on either side of the drawn range are dropped.
     /// </summary>
-    private static List<OverlayKeyframe>? MotionKeys(OverlayItem o, int n)
+    private static List<OverlayKeyframe>? MotionKeys(IPositionMotion o, int n)
     {
         if (!o.IsAnimated || o.Keyframes.Count < 2 || n < 2) return null;
         var keys = o.Keyframes;
@@ -910,14 +910,16 @@ public sealed class ScriptGenerator
     /// from the keyframes (with <c>avssplice_ease</c>) and runs <paramref name="body"/>. Helpers are
     /// collected separately and inserted ahead of the group functions. Returns the function name.
     /// </summary>
-    private string EmitMotionFunction(OverlayItem o, int k, List<OverlayKeyframe> keys, string clipParams, IEnumerable<string> body)
+    private string EmitMotionFunction(IPositionMotion o, int k, List<OverlayKeyframe> keys, string clipParams, IEnumerable<string> body)
     {
-        string name = $"{Prefix}ov_motion_{++_motionCount}";
-        string label = o.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
+        bool textMotion = o is TextItem;
+        string kind = textMotion ? "text" : "overlay";
+        string name = $"{Prefix}{(textMotion ? "txt" : "ov")}_motion_{++_motionCount}";
+        string label = o is OverlayItem { Label.Length: > 0 } overlay ? $" \"{Comment(overlay.Label)}\"" : "";
         string where = _problemGroup.Length > 0 ? $" in group \"{Comment(_problemGroup)}\"" : "";
         var m = _motion;
         void M(string line = "") => m.Append(line).Append("\r\n");
-        M($"# overlay {k}{label}{where}: keyframes (frame within the overlay: x, y, easing to the next one)");
+        M($"# {kind} {k}{label}{where}: keyframes (local frame: x, y, easing to the next one)");
         foreach (var kf in keys)
             M($"#   {kf.Frame}: ({kf.X}, {kf.Y}){(kf == keys[^1] ? "" : " " + EasingName(kf.Easing))}");
         M($"function {name}(clip c, float t{(clipParams.Length > 0 ? ", " + clipParams : "")}) {{");
@@ -964,7 +966,7 @@ public sealed class ScriptGenerator
         if (_motion.Length == 0 || _motionInsertAt < 0) return;
         var h = new StringBuilder();
         void M(string line = "") => h.Append(line).Append("\r\n");
-        M("# ---- overlay motion (keyframed positions, evaluated per frame by Animate) ----");
+        M("# ---- overlay/text motion (keyframed positions, evaluated per frame by Animate) ----");
         M($"function {Prefix}ease(int f, int f0, int f1, int v0, int v1, int easing) {{");
         M("    # easing 0 linear, 1 ease in, 2 ease out, 3 smooth; the editor's preview uses the same formula");
         M("    p = Double(f - f0) / Double(f1 - f0)");
@@ -1226,6 +1228,11 @@ public sealed class ScriptGenerator
             int s = t.Start, e = Math.Min(t.End, length - 1);
             if (e < t.End)
                 Warn(ScriptProblemKind.Text, textVar, $"Text \"{Shorten(t.Text)}\" is cut off at the end of the video ({t.End - e} frames).");
+            if (t.IsAnimated)
+            {
+                EmitAnimatedText(k, t, s, e, length);
+                continue;
+            }
             if (HasCode(t.CustomCode))
             {
                 EmitCustomText(k, t, s, e, length);
@@ -1282,13 +1289,52 @@ public sealed class ScriptGenerator
         Line($"last = {before}{pic}{after}");
     }
 
-    private static string SubtitleCall(TextItem t, int first, int last, bool asMask = false)
+    private void EmitAnimatedText(int k, TextItem t, int s, int e, int length)
+    {
+        int n = e - s + 1;
+        var keys = MotionKeys(t, n) ?? [new OverlayKeyframe { Frame = 0, X = t.PositionAt(0).X, Y = t.PositionAt(0).Y }];
+        var body = new List<string>();
+        if (HasCode(t.CustomCode))
+        {
+            string blank = $"BlankClip(c, length={n}, width={_s.Width}, height={_s.Height}, pixel_type=\"RGB32\", color=$000000)";
+            body.Add($"pic = {blank}.{SubtitleCall(t, 0, n - 1, motion: true)}");
+            body.Add($"cover = {blank}.{SubtitleCall(t, 0, n - 1, asMask: true, motion: true)}");
+            body.Add("mask = cover.ShowRed(pixel_type=\"y\")");
+            body.Add($"pic = {CustomName(t)}(pic.ResetMask().AddAlphaPlane(mask))");
+            body.Add("mask = pic.ShowAlpha(pixel_type=\"y\")");
+            if (t.FadeIn > 0) body.Add($"mask = mask.FadeIn0({Math.Min(t.FadeIn, n)})");
+            if (t.FadeOut > 0) body.Add($"mask = mask.FadeOut0({Math.Min(t.FadeOut, n)})");
+            body.Add($"return Overlay(c, pic, mask=mask{(_s.PixelType is PixelType.YV12 or PixelType.YV16 ? ", use444=true" : "")})");
+        }
+        else
+        {
+            body.Add($"pic = c.{SubtitleCall(t, 0, n - 1, motion: true)}");
+            int fi = Math.Min(t.FadeIn, n), fo = Math.Min(t.FadeOut, n);
+            if (fi > 0) body.Add($"pic = Animate(c, -1, {fi - 1}, \"Merge\", pic, 0.0, pic, 1.0)");
+            if (fo > 0) body.Add($"pic = Animate(pic, {n - 1 - fo}, {n}, \"Merge\", c, 0.0, c, 1.0)");
+            body.Add("return pic");
+        }
+        string fn = EmitMotionFunction(t, k, keys, "", body);
+        string tv = $"{Prefix}txt_{k}";
+        Line($"# text {k}: frames {s}..{e} (animated anchor)");
+        Line($"{tv} = last.Trim({s}, length={n})");
+        Line(n > 1 ? $"{tv} = Animate({tv}, 0, {n - 1}, \"{fn}\", 0.0, {Float(n - 1)})" : $"{tv} = {fn}({tv}, 0.0)");
+        string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
+        string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
+        Line($"last = {before}{tv}{after}");
+    }
+
+    private static string SubtitleCall(TextItem t, int first, int last, bool asMask = false, bool motion = false)
     {
         string text = t.Text.Replace("\r\n", "\n").Replace('\r', '\n');
         bool multiline = text.Contains('\n');
         var args = new List<string> { QuoteAny(text.Replace("\n", "\\n")) };
-        if (t.X is double x) args.Add($"x={Float(x)}");
-        if (t.Y is double y) args.Add($"y={Float(y)}");
+        if (motion) { args.Add("x=x == -1 ? -1.00001 : Float(x)"); args.Add("y=y == -1 ? -1.00001 : Float(y)"); }
+        else
+        {
+            if (t.X is double x) args.Add($"x={Float(x)}");
+            if (t.Y is double y) args.Add($"y={Float(y)}");
+        }
         args.Add($"first_frame={first}");
         args.Add($"last_frame={last}");
         args.Add($"font={QuoteAny(t.Font)}");

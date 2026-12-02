@@ -41,7 +41,7 @@ public enum OverlayMode
 /// A picture placed over the main track (<c>Overlay</c>). Overlays are drawn in lane order
 /// (lane 0 first, so higher lanes are on top) and always underneath the text track.
 /// </summary>
-public sealed class OverlayItem
+public sealed class OverlayItem : IPositionMotion
 {
     public string Id { get; set; } = "";
     public OverlayKind Kind { get; set; } = OverlayKind.Media;
@@ -132,6 +132,8 @@ public sealed class OverlayItem
     /// Top-left position at a frame relative to <see cref="Start"/> (the static X/Y unless
     /// animated). Everything that places the overlay – preview box, drags, script – uses this.
     /// </summary>
+    public void SetStaticPosition(int x, int y) => (X, Y) = (x, y);
+
     public (int X, int Y) PositionAt(int localFrame) =>
         IsAnimated ? OverlayMotion.At(Keyframes, localFrame) : (X, Y);
 

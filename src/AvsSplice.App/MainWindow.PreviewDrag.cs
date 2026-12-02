@@ -32,11 +32,13 @@ public partial class MainWindow
             }
             else if (SelectedText is { Text.Length: > 0 } text && frame >= text.Start && frame <= text.End)
             {
-                var anchor = TextBounds.DefaultAnchor(text, _project.Settings.Width, _project.Settings.Height);
-                var bounds = _textBounds.Measure(text, _project.Settings.Width, _project.Settings.Height)
+                var shown = text.AtFrame(frame - text.Start);
+                var anchor = TextBounds.DefaultAnchor(shown, _project.Settings.Width, _project.Settings.Height);
+                var (path, nodes) = SimpleMode ? (null, null) : MotionPath(text, frame, 0, 0);
+                var bounds = _textBounds.Measure(shown, _project.Settings.Width, _project.Settings.Height)
                              ?? new Rect(anchor.X, anchor.Y, 0, 0);
                 target = new PreviewDragTarget(PreviewDragTargetKind.Text,
-                    bounds, anchor, ShowAnchor: true, anchor.X, anchor.Y);
+                    bounds, anchor, ShowAnchor: true, anchor.X, anchor.Y, Resizable: false, path, nodes);
             }
         }
 
@@ -47,7 +49,7 @@ public partial class MainWindow
     /// An animated overlay's path through its frames (box centres, consecutive repeats dropped)
     /// and its visible keyframes as dots, or nulls when it doesn't move.
     /// </summary>
-    private static (List<Point>? Path, List<PreviewKeyframeNode>? Nodes) MotionPath(OverlayItem o, int frame, int w, int h)
+    private static (List<Point>? Path, List<PreviewKeyframeNode>? Nodes) MotionPath(IPositionMotion o, int frame, int w, int h)
     {
         if (!o.IsAnimated) return (null, null);
         var path = new List<Point>();
@@ -70,6 +72,7 @@ public partial class MainWindow
     private void OnPreviewKeyframeNodeDelete(int frame)
     {
         if (SelectedOverlay is { IsAnimated: true } o) DeleteOverlayKeyframe(o, frame - o.Start);
+        else if (SelectedText is { IsAnimated: true } t) DeleteTextKeyframe(t, frame - t.Start);
     }
 
     /// <summary>The overlay picture's displayed size, matching the generator (native size unless stretched).</summary>
@@ -98,6 +101,11 @@ public partial class MainWindow
 
         if (SelectedText is { } text)
         {
+            if (text.IsAnimated)
+            {
+                MoveSelectedText(text, (int)Math.Round(x), (int)Math.Round(y), "Move text");
+                return;
+            }
             double nx = Math.Round(x), ny = Math.Round(y);
             if (text.X is double tx && text.Y is double ty &&
                 Math.Abs(tx - nx) < 0.001 && Math.Abs(ty - ny) < 0.001)
@@ -122,7 +130,7 @@ public partial class MainWindow
         int nx = (int)Math.Round(x), ny = (int)Math.Round(y);
         int nw = Math.Max(1, (int)Math.Round(width)), nh = Math.Max(1, (int)Math.Round(height));
         var (cw, ch) = OverlayDisplaySize(overlay);
-        int local = OverlayLocalFrame(overlay);
+        int local = MotionLocalFrame(overlay);
         var (cx, cy) = overlay.PositionAt(local);
         if (cx == nx && cy == ny && cw == nw && ch == nh) return;
         bool moved = cx != nx || cy != ny;

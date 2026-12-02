@@ -384,6 +384,8 @@ public static partial class Edits
                 t.Length = Math.Max(1, Scale(t.Length));
                 t.FadeIn = Scale(t.FadeIn);
                 t.FadeOut = Scale(t.FadeOut);
+                foreach (var k in t.Keyframes) k.Frame = Scale(k.Frame);
+                NormalizeKeyframes(t);
             }
             foreach (var a in tl.Audio)
             {
@@ -713,6 +715,7 @@ public static partial class Edits
     private static void RebaseText(TextItem t, int start, int length)
     {
         int delta = Math.Max(0, start - t.Start);
+        ShiftKeyframes(t, -delta);
         t.Start = Math.Max(0, t.Start - start);
         if (delta > 0) t.Length = Math.Max(1, t.Length - delta);
         t.Length = Math.Min(t.Length, Math.Max(1, length - t.Start));

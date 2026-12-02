@@ -98,7 +98,7 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   `ProjectVideoSource(path)` / `ProjectAudioSource(path)` for portable decoding with the selected
   loader. These functions are defined before project code, and the selected plugin is loaded
   even for image-only group previews (see `IMPLEMENTATION.md` for parameters).
-- **Overlay animation** (`MainWindow.Animation.cs`): an `OverlayAnimate` ToggleButton right of
+- **Overlay animation** (`MainWindow.OverlayAnimation.cs`): an `OverlayAnimate` ToggleButton right of
   `OverlayCodeButton`, then `OverlayAnimPanel` below the buttons: info line (keyframe count,
   keyframe/frame at the playhead, or "playhead outside"), ◀ / Add keyframe / Delete keyframe / ▶
   (`OverlayKeyButtons`; ◀/▶ seek via `OnTimelineSeek`), an `OverlayEasingBox` for the move under
@@ -111,6 +111,21 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   the earlier separate button): every keyframe is deleted and the position shown at the playhead
   becomes the fixed X/Y. Toggling it on starts clean from the current X/Y. Everything is
   hidden in Simple mode because `SelectedOverlay` is null there.
+- **Text animation** (`MainWindow.TextAnimation.cs`): identical controls below the text
+  properties (`TextAnimate`, `TextAnimPanel`, keyframe buttons and easing). X/Y represent
+  the animated alignment anchor; empty static coordinates are resolved to the alignment
+  defaults on enabling. Animated X/Y must be numeric; blank fields do not reset motion.
+  Font, size and alignment remain whole-item properties. Preview measures the text at the
+  current animated position, draws the path/nodes at the anchor, and supports move/keyframe
+  selection/deletion (no resize). Text motion controls/path indicators are hidden in Simple
+  mode, but existing motion still renders. Text start-edge trims preserve timeline motion
+  just like overlays; moving the item moves the whole animation.
+- `MainWindow.Motion.cs` owns the shared motion inspector refresh, frame calculations,
+  position edits, Animate toggle, keyframe add/delete/navigation and easing commits, using
+  `IPositionMotion` and a `MotionControls` bundle. `MainWindow.OverlayAnimation.cs` and
+  `MainWindow.TextAnimation.cs` only bind their controls/selections and forward events.
+  The common logic preserves static text's nullable/fractional X/Y and resolves its default
+  anchor when enabling animation; there is no duplicated keyframe UI implementation.
 
 ## Groups
 
@@ -182,7 +197,7 @@ item's lane keeps other items, and the height follows.
   in the same label area as a group clip's `▣ ` prefix (`ShowCustomCodeIndicators`; hidden in
   Simple mode). It is a drawing-only indicator: no hit testing, no event and no cursor change,
   so timeline clicks/drags are unchanged.
-- Animated overlays (`IsAnimated`) get a `◆ ` right of that prefix (`ƒ ◆ name`), under the
+- Animated overlays and text (`IsAnimated`) get a `◆ ` right of that prefix (`ƒ ◆ name`), under the
   same flag (no per-keyframe marks on the item: the user rejected them). Also drawing-only. The overlay start-edge trim uses `Edits.TrimOverlayStart` so
   the motion stays put on the timeline.
 - Mouse-down hit-tests before focusing, so committing a focused inspector edit cannot move the

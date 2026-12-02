@@ -273,6 +273,7 @@ public partial class MainWindow
         SetBox(TextY, t.Y is double y ? Num(y) : "");
         SetTimingBox(TextFadeIn, t.FadeIn);
         SetTimingBox(TextFadeOut, t.FadeOut);
+        RefreshTextMotion(t);
     }
 
     private void RefreshAudioPanel(AudioClip a)
@@ -497,7 +498,7 @@ public partial class MainWindow
                 break;
             // On an animated overlay X/Y are the position at the playhead and a change is a keyframe.
             case nameof(OverlayX) or nameof(OverlayY) when ovl != null && SignedInt(out int v)
-                && ovl.PositionAt(OverlayShownFrame(ovl)) is var (cx, cy) && v != (box.Name == nameof(OverlayX) ? cx : cy):
+                && ovl.PositionAt(MotionShownFrame(ovl)) is var (cx, cy) && v != (box.Name == nameof(OverlayX) ? cx : cy):
                 _committingInspectorBox = box;
                 try
                 {
@@ -556,10 +557,16 @@ public partial class MainWindow
             case nameof(TextHalo) when txt != null && OptColor(out int? c) && c != txt.HaloColor:
                 Apply("Change outline", () => txt.HaloColor = c);
                 break;
-            case nameof(TextX) when txt != null && OptNumber(out double? v) && v != txt.X:
+            case nameof(TextX) when txt is { IsAnimated: true } && Number(out double v):
+                MoveSelectedText(txt, (int)Math.Round(v), txt.PositionAt(MotionShownFrame(txt)).Y, "Move text");
+                break;
+            case nameof(TextY) when txt is { IsAnimated: true } && Number(out double v):
+                MoveSelectedText(txt, txt.PositionAt(MotionShownFrame(txt)).X, (int)Math.Round(v), "Move text");
+                break;
+            case nameof(TextX) when txt is { IsAnimated: false } && OptNumber(out double? v) && v != txt.X:
                 Apply("Change text position", () => txt.X = v);
                 break;
-            case nameof(TextY) when txt != null && OptNumber(out double? v) && v != txt.Y:
+            case nameof(TextY) when txt is { IsAnimated: false } && OptNumber(out double? v) && v != txt.Y:
                 Apply("Change text position", () => txt.Y = v);
                 break;
             case nameof(TextFadeIn) when txt != null && Int(out int v) && v != txt.FadeIn:

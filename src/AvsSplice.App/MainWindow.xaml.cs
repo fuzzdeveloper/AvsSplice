@@ -238,6 +238,7 @@ public partial class MainWindow : Window
         if (_mode == PreviewMode.Timeline) Timeline.Playhead = frame;
         RefreshPreviewDragTarget();
         if (SelectedOverlay is { } overlay) RefreshOverlayMotion(overlay);
+        if (SelectedText is { } text) RefreshTextMotion(text);
     }
 
     private void OnTimelineSeek(int frame)

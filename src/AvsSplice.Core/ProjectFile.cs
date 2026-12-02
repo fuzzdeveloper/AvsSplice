@@ -43,6 +43,8 @@ public static class ProjectFile
         Edits.EnsureUniqueGroupLabels(project);
         foreach (var tl in project.AllTimelines())
             foreach (var o in tl.Overlays) Edits.NormalizeKeyframes(o);
+        foreach (var tl in project.AllTimelines())
+            foreach (var t in tl.Texts) Edits.NormalizeKeyframes(t);
         string? dir = projectPath != null ? Path.GetDirectoryName(Path.GetFullPath(projectPath)) : null;
         if (dir != null)
             foreach (var m in project.Media)
