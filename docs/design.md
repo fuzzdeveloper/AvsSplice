@@ -6,6 +6,18 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Custom-code text now renders on a local, rotation-padded RGB32 square with its alignment anchor
+at the centre, rather than a project-sized frame at the final position. Core's `TextCanvas`
+measures actual Subtitle coverage (including halo/multiline/italic overhang) at a safe local
+anchor, with a bounded native measurement canvas and a style/pixel-phase cache. Custom code
+runs before screen placement, including for animated anchors; returned dimensions are centred
+back on the anchor. Ordinary no-code text is unchanged. Existing code that assumed project-sized
+input/screen coordinates changes behaviour intentionally. Alpha preservation is still the
+plugin's responsibility; large blur/zoom/translation effects may need extra padding. Preview
+boxes still describe unprocessed text. Twelve new runtime tests cover all nine alignments with
+90/180-degree turns, off-screen text recovery, fractional positioning and animated rotation;
+all 380 tests pass. Visual review with the user's custom Rotate plugin is left to the user.
+
 Overlay animation, phase 1 of 3 (model + generator, no UI yet; plan and user decisions in
 `animations.md` / `animations-response.md`). `OverlayItem.Keyframes` (any keyframe = animated; no "off" state, a static overlay writes
 nothing to the project file; frame relative

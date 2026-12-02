@@ -94,6 +94,10 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   hidden in Simple mode and for multi-selection. Simple mode also hides the project custom-code
   button and File menu item (the project Settings button remains); the project-code entry point
   is guarded too. Existing project/item code is preserved and still runs in preview/export.
+  The text-code hint explains its padded square canvas: the alignment anchor is at its centre,
+  screen position and fades apply after code, alpha must be preserved, and large effects can
+  require more transparent padding. The preview selection box still measures the original text
+  (not custom-code output); its drag/anchor semantics are unchanged.
   Every code dialog's hint mentions
   `ProjectVideoSource(path)` / `ProjectAudioSource(path)` for portable decoding with the selected
   loader. These functions are defined before project code, and the selected plugin is loaded

@@ -138,7 +138,9 @@ public partial class MainWindow
                 if (first.Length > 40) first = first[..40] + "…";
                 return ($"Custom AviSynth code — text \"{(first.Length > 0 ? first : "(empty)")}\"",
                     "Runs on this text item's isolated rendered picture, before it is composited over the video; it never filters the " +
-                    "underlying video. `last` is the text picture with its coverage in the alpha channel; leave a clip as the result. " +
+                    "underlying video. `last` is a padded square picture with the alignment anchor at its centre and coverage in " +
+                    "the alpha channel. Screen position and fades are applied afterwards, so rotations pivot around the text anchor. " +
+                    "Leave a clip as the result; preserve alpha. Large blurs/zooms may need extra transparent padding. " +
                     "Fades are applied after the code. Relative paths resolve from the project folder.");
             }
 

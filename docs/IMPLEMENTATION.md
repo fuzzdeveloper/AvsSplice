@@ -126,8 +126,8 @@ AvsSplice.slnx
   alignment defaults when enabling text animation; `AtFrame` supplies a positioned copy to
   preview bounds measurement. Text keyframes rescale with fps and shift on start trims/grouping.
   Animated text uses `avssplice_txt_motion_<n>` helpers before group functions: Subtitle runs
-  at the computed anchor; custom-code text/coverage are rendered inside the helper before
-  processing and masking, preserving the whole item length and its fades.
+  at the computed anchor; custom-code text/coverage are rendered at a fixed local anchor inside
+  the helper, processed/masked and then positioned, preserving the whole item length and fades.
 - `AudioClip`: `MediaId`, `Start` (timeline frame), `In`/`Out` (source frames), `Lane`,
   `Volume`, `FadeIn`/`FadeOut`, `MainVolume` (main-track level while it plays: 1 unchanged,
   0.2 ducked, 0 replaced, >1 boosted), `Label`.
@@ -306,7 +306,18 @@ AvsSplice.slnx
      With custom code the item is isolated instead: a black RGB32 canvas of the item length gets
      `Subtitle` (picture) and a second white rendering (`avssplice_txt_cover_N`) supplies coverage
      via `ShowRed(...)`; that goes into alpha, the wrapper runs, the returned alpha is faded and
-     the picture is `Overlay`ed back over `last.Trim(s, length=n)`.
+     the picture is `Overlay`ed back over `last.Trim(s, length=n)` at the screen anchor minus
+     the returned canvas centre. `Generation/TextCanvas.cs` measures white Subtitle pixels through
+     `AvsSplice.Avs` (Core now references Avs), independently of screen position. It grows a centred
+     measurement canvas from 257 to 4097 pixels until coverage clears the edges, then sizes an odd
+     square to twice the furthest pixel's radius about the alignment anchor, plus 8 px padding on
+     every side. This allows rotations without text clipping. A locked 64-entry style/pixel-phase
+     cache avoids remeasurement on position/keyframe/code edits; each miss owns/disposes its native
+     environment. Measurement failures become generator errors, not silently clipped fallback text.
+     Static fractional anchors keep their pixel phase in Subtitle; Overlay uses integer placement.
+     Animated text renders at the fixed local anchor and positions the processed result per frame.
+     Dimension-changing code is re-centred by returned width/height; asymmetric crops/translations
+     remain the user's responsibility. No-code text keeps its original direct Subtitle path.
   10. global `FadeIn0`/`FadeOut0`; `return last`.
 
 ### Portable source functions (also available in custom code)
@@ -479,6 +490,9 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 - Text with custom code uses two Subtitle renders (colour picture + white coverage mask) on an
   isolated RGB32 canvas. `Subtitle` preserves alpha in 3.7.4, so the coverage mask must be built
   explicitly; arbitrary filters may still discard/overwrite alpha (user responsibility).
+  The canvas is now anchor-centred and rotation-padded, not project-sized: custom code that relied
+  on screen coordinates or project dimensions must be adjusted. Large blurs/zooms/translations
+  can need extra transparent padding beyond the rotation safety margin.
 - All user text and paths go through `Quote`/`QuoteAny`; comments through `Comment`.
 - Group functions must take every media clip they use as `clip` parameters (top-level variables
   are invisible inside functions, and globals would leak into scripts that `Import()` the file);

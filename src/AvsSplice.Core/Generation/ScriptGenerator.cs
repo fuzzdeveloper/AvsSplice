@@ -1228,14 +1228,29 @@ public sealed class ScriptGenerator
             int s = t.Start, e = Math.Min(t.End, length - 1);
             if (e < t.End)
                 Warn(ScriptProblemKind.Text, textVar, $"Text \"{Shorten(t.Text)}\" is cut off at the end of the video ({t.End - e} frames).");
+            int radius = 0;
+            if (HasCode(t.CustomCode))
+            {
+                var anchor = t.DefaultAnchor(_s.Width, _s.Height);
+                try
+                {
+                    radius = TextCanvas.Radius(t, t.IsAnimated ? 0 : anchor.X - Math.Floor(anchor.X),
+                        t.IsAnimated ? 0 : anchor.Y - Math.Floor(anchor.Y));
+                }
+                catch (Exception ex)
+                {
+                    Error(ScriptProblemKind.Text, textVar, $"Cannot measure custom-code text: {ex.Message}");
+                    continue;
+                }
+            }
             if (t.IsAnimated)
             {
-                EmitAnimatedText(k, t, s, e, length);
+                EmitAnimatedText(k, t, s, e, length, radius);
                 continue;
             }
             if (HasCode(t.CustomCode))
             {
-                EmitCustomText(k, t, s, e, length);
+                EmitCustomText(k, t, s, e, length, radius);
                 continue;
             }
             string call = SubtitleCall(t, s, e);
@@ -1263,25 +1278,29 @@ public sealed class ScriptGenerator
     /// arbitrary colours (and halo) keep their coverage. No-code text keeps the direct
     /// <c>Subtitle(last, …)</c> path.
     /// </summary>
-    private void EmitCustomText(int k, TextItem t, int s, int e, int length)
+    private void EmitCustomText(int k, TextItem t, int s, int e, int length, int radius)
     {
         int n = e - s + 1;
         string pic = $"{Prefix}txt_{k}";
         string cover = $"{Prefix}txt_cover_{k}";
         string mask = $"{Prefix}txt_mask_{k}";
-        string blank = $"BlankClip(last, length={n}, width={_s.Width}, height={_s.Height}, pixel_type=\"RGB32\", color=$000000)";
-        Line($"# text {k}: frames {s}..{e} (custom code)");
+        var anchor = t.DefaultAnchor(_s.Width, _s.Height);
+        double localX = radius + anchor.X - Math.Floor(anchor.X);
+        double localY = radius + anchor.Y - Math.Floor(anchor.Y);
+        string blank = $"BlankClip(last, length={n}, width={radius * 2 + 1}, height={radius * 2 + 1}, pixel_type=\"RGB32\", color=$000000)";
+        Line($"# text {k}: frames {s}..{e} (custom code, padded anchor-centred canvas)");
         Line($"{pic} = {blank}");
-        Line($"{pic} = {pic}.{SubtitleCall(t, 0, n - 1)}");
+        Line($"{pic} = {pic}.{SubtitleCall(t, 0, n - 1, localX: localX, localY: localY)}");
         Line($"{cover} = {blank}");
-        Line($"{cover} = {cover}.{SubtitleCall(t, 0, n - 1, asMask: true)}");
+        Line($"{cover} = {cover}.{SubtitleCall(t, 0, n - 1, asMask: true, localX: localX, localY: localY)}");
         Line($"{mask} = {cover}.ShowRed(pixel_type=\"y\")  # white text rendering = coverage");
         Line($"{pic} = {pic}.ResetMask().AddAlphaPlane({mask})");
         Line($"{pic} = {CustomName(t)}({pic})  # custom code");
         Line($"{mask} = {pic}.ShowAlpha(pixel_type=\"y\")  # custom code output alpha is the mask");
         ApplyMaskFades(mask, t.FadeIn, t.FadeOut, n);
 
-        string args = $"{pic}, mask={mask}";
+        // Keep the returned canvas centre at the anchor even if custom code changes dimensions.
+        string args = $"{pic}, mask={mask}, x=Int({Float(Math.Floor(anchor.X))}) - Int(({pic}.Width()-1)/2), y=Int({Float(Math.Floor(anchor.Y))}) - Int(({pic}.Height()-1)/2)";
         if (_s.PixelType is PixelType.YV12 or PixelType.YV16) args += ", use444=true";
         Line($"{pic} = Overlay(last.Trim({s}, length={n}), {args})");
         string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
@@ -1289,22 +1308,22 @@ public sealed class ScriptGenerator
         Line($"last = {before}{pic}{after}");
     }
 
-    private void EmitAnimatedText(int k, TextItem t, int s, int e, int length)
+    private void EmitAnimatedText(int k, TextItem t, int s, int e, int length, int radius)
     {
         int n = e - s + 1;
         var keys = MotionKeys(t, n) ?? [new OverlayKeyframe { Frame = 0, X = t.PositionAt(0).X, Y = t.PositionAt(0).Y }];
         var body = new List<string>();
         if (HasCode(t.CustomCode))
         {
-            string blank = $"BlankClip(c, length={n}, width={_s.Width}, height={_s.Height}, pixel_type=\"RGB32\", color=$000000)";
-            body.Add($"pic = {blank}.{SubtitleCall(t, 0, n - 1, motion: true)}");
-            body.Add($"cover = {blank}.{SubtitleCall(t, 0, n - 1, asMask: true, motion: true)}");
+            string blank = $"BlankClip(c, length={n}, width={radius * 2 + 1}, height={radius * 2 + 1}, pixel_type=\"RGB32\", color=$000000)";
+            body.Add($"pic = {blank}.{SubtitleCall(t, 0, n - 1, localX: radius, localY: radius)}");
+            body.Add($"cover = {blank}.{SubtitleCall(t, 0, n - 1, asMask: true, localX: radius, localY: radius)}");
             body.Add("mask = cover.ShowRed(pixel_type=\"y\")");
             body.Add($"pic = {CustomName(t)}(pic.ResetMask().AddAlphaPlane(mask))");
             body.Add("mask = pic.ShowAlpha(pixel_type=\"y\")");
             if (t.FadeIn > 0) body.Add($"mask = mask.FadeIn0({Math.Min(t.FadeIn, n)})");
             if (t.FadeOut > 0) body.Add($"mask = mask.FadeOut0({Math.Min(t.FadeOut, n)})");
-            body.Add($"return Overlay(c, pic, mask=mask{(_s.PixelType is PixelType.YV12 or PixelType.YV16 ? ", use444=true" : "")})");
+            body.Add($"return Overlay(c, pic, x=x - Int((pic.Width()-1)/2), y=y - Int((pic.Height()-1)/2), mask=mask{(_s.PixelType is PixelType.YV12 or PixelType.YV16 ? ", use444=true" : "")})");
         }
         else
         {
@@ -1324,7 +1343,8 @@ public sealed class ScriptGenerator
         Line($"last = {before}{tv}{after}");
     }
 
-    private static string SubtitleCall(TextItem t, int first, int last, bool asMask = false, bool motion = false)
+    internal static string SubtitleCall(TextItem t, int first, int last, bool asMask = false, bool motion = false,
+        double? localX = null, double? localY = null)
     {
         string text = t.Text.Replace("\r\n", "\n").Replace('\r', '\n');
         bool multiline = text.Contains('\n');
@@ -1332,8 +1352,8 @@ public sealed class ScriptGenerator
         if (motion) { args.Add("x=x == -1 ? -1.00001 : Float(x)"); args.Add("y=y == -1 ? -1.00001 : Float(y)"); }
         else
         {
-            if (t.X is double x) args.Add($"x={Float(x)}");
-            if (t.Y is double y) args.Add($"y={Float(y)}");
+            if ((localX ?? t.X) is double x) args.Add($"x={Float(x)}");
+            if ((localY ?? t.Y) is double y) args.Add($"y={Float(y)}");
         }
         args.Add($"first_frame={first}");
         args.Add($"last_frame={last}");
