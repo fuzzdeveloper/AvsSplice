@@ -1051,7 +1051,7 @@ public partial class MainWindow
         int width = Math.Max(16, s.Width / 2), height = Math.Max(16, s.Height / 6);
         int start = Timeline.Playhead;
         Checkpoint("Add box");
-        var o = Edits.AddBox(_project, start, Math.Max(1, s.Fps.FramesFor(3)), width, height, timeline: CurrentTimeline);
+        var o = Edits.AddBox(_project, start, width: width, height: height, timeline: CurrentTimeline);
         o.X = (s.Width - width) / 2;
         o.Y = (int)(s.Height * 0.72);
         o.Opacity = 0.7;
@@ -1076,7 +1076,7 @@ public partial class MainWindow
         var s = _project.Settings;
         int start = Timeline.Playhead;
         Checkpoint("Add blur box");
-        var o = Edits.AddBlur(_project, start, Math.Max(1, s.Fps.FramesFor(3)), timeline: CurrentTimeline);
+        var o = Edits.AddBlur(_project, start, timeline: CurrentTimeline);
         Timeline.Selection = new TimelineSel(TimelineItemKind.Overlay, CurrentTimeline.Overlays.IndexOf(o));
         ProjectChanged();
         SetStatus($"Added a {o.Width}×{o.Height} blur box on overlay lane {o.Lane + 1} at {Timecode.Format(s.Fps.SecondsFor(start))}.");
@@ -1416,7 +1416,7 @@ public partial class MainWindow
         var fps = _project.Settings.Fps;
         int start = Timeline.Playhead;
         Checkpoint("Add text");
-        var t = Edits.AddText(_project, start, Math.Max(1, fps.FramesFor(3)), "Text", CurrentTimeline);
+        var t = Edits.AddText(_project, start, Math.Max(1, _project.Settings.DefaultImageFrames), "Text", CurrentTimeline);
         Timeline.Selection = new TimelineSel(TimelineItemKind.Text, CurrentTimeline.Texts.IndexOf(t));
         ProjectChanged();
         SetStatus($"Added text at {Timecode.Format(fps.SecondsFor(start))} on text lane {t.Lane + 1}.");

@@ -6,6 +6,16 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Default content length everywhere (implemented). The **Default content length** value in Project
+settings (still stored as seconds in the dialogue, as `DefaultImageFrames` in the project) now also
+sets the initial length of text, colour boxes and blur boxes (previously a hard-coded 3 s), and
+the overlay-lane drop outline for a still image now spans that length instead of one frame (the
+audio-lane outline uses it too, though stills cannot provide audio). Dropped still images already
+used it for the real overlay/new-clip length; the preview now matches. `Edits.AddBox`/`AddBlur`
+also default to it when no length is passed. 2 new tests (`AddBoxAndBlur_DefaultToTheProjects...`,
+`DefaultLengthAppTests`) and all 446 tests pass. The outline and new-item lengths were not
+drag-tested (left to the user).
+
 Relink / replace missing media (item 3 of `nle-gaps.md`, implemented). Because everything
 references media by id, pointing a bin item at another file changes only that item: clips,
 overlays, masks, audio clips and audio replacements follow automatically. The bin's new
@@ -768,7 +778,8 @@ Done in M3c-b (UI): see below.
   the end if none is selected, and selects the new clip in Preview.
 - Defaults to black and the project's default content duration (150 frames by default).
   Project settings labels this **Default content length**; the value remains in seconds,
-  clarified by tooltips, and applies to still images and empty clips.
+  clarified by tooltips, and applies to still images, empty clips, text, boxes and blur boxes
+  (the initial length of every timeline item without its own source length).
   Inspector Length is editable for empty clips, with a hex Colour field and Label;
   source range, speed/loop, crop/scaling and audio controls are hidden. Start remains
   calculated from preceding segments/transitions. Trimming, splitting, reordering,

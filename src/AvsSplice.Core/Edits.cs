@@ -226,7 +226,7 @@ public static partial class Edits
         var o = new OverlayItem
         {
             Id = p.NewId("o"), Kind = OverlayKind.Box,
-            Start = Math.Max(0, start), Length = Math.Clamp(length ?? 90, 1, int.MaxValue),
+            Start = Math.Max(0, start), Length = Math.Clamp(length ?? p.Settings.DefaultImageFrames, 1, int.MaxValue),
             Width = Math.Max(1, width), Height = Math.Max(1, height), BoxColor = color,
         };
         o.Lane = FreeLane(tl.Overlays.Select(x => (x.Lane, x.Start, x.End)), o.Start, o.End, Math.Max(0, lane ?? 0));
@@ -247,7 +247,7 @@ public static partial class Edits
         var o = new OverlayItem
         {
             Id = p.NewId("o"), Kind = OverlayKind.Blur,
-            Start = Math.Max(0, start), Length = Math.Clamp(length ?? 90, 1, int.MaxValue),
+            Start = Math.Max(0, start), Length = Math.Clamp(length ?? p.Settings.DefaultImageFrames, 1, int.MaxValue),
             Width = w, Height = h,
             X = x ?? (p.Settings.Width - w) / 2, Y = y ?? (p.Settings.Height - h) / 2,
         };

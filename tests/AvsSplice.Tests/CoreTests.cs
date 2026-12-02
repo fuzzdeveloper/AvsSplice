@@ -687,6 +687,24 @@ public class EditsTests
     }
 
     [Fact]
+    public void AddBoxAndBlur_DefaultToTheProjectsContentLength()
+    {
+        var p = new Project();
+        p.Settings.DefaultImageFrames = 75;
+
+        Assert.Equal(75, Edits.AddBox(p, 0).Length);
+        Assert.Equal(75, Edits.AddBlur(p, 10).Length);
+
+        p.Settings.DefaultImageFrames = 300;
+        Assert.Equal(300, Edits.AddBox(p, 0).Length);
+        Assert.Equal(300, Edits.AddBlur(p, 10).Length);
+
+        // An explicit length still wins.
+        Assert.Equal(40, Edits.AddBox(p, 0, 40).Length);
+        Assert.Equal(20, Edits.AddBlur(p, 0, 20).Length);
+    }
+
+    [Fact]
     public void UndoRedo_RememberTheTimelineContextAndView()
     {
         var (p, m) = Setup();

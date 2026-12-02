@@ -1764,13 +1764,13 @@ public sealed class TimelineView : FrameworkElement
         e.Effects = DragDropEffects.None;
         if (media != null && group == TimelineItemKind.Audio && media.CanProvideAudio)
         {
-            int frames = media.FramesAt(Fps) ?? 1;
+            int frames = media.FramesAt(Fps) ?? _project?.Settings.DefaultImageFrames ?? 1;
             _audioDropMarker = (lane, SnapDropFrame(Math.Max(0, (int)Math.Round(FrameAt(p.X)))), frames);
             e.Effects = DragDropEffects.Copy;
         }
         else if (media != null && group == TimelineItemKind.Overlay && media.Kind != MediaKind.Audio)
         {
-            int frames = media.FramesAt(Fps) ?? 1;
+            int frames = media.FramesAt(Fps) ?? _project?.Settings.DefaultImageFrames ?? 1;
             _overlayDropMarker = (lane, SnapDropFrame(Math.Max(0, (int)Math.Round(FrameAt(p.X)))), frames);
             e.Effects = DragDropEffects.Copy;
         }
