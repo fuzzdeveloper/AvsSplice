@@ -46,6 +46,25 @@ public class MotionInspectorTests
             Assert.Equal(text ? (160, 238) : (10, 20), item.PositionAt(0));
             Assert.Equal(Visibility.Visible, panel.Visibility);
 
+            // The automatic seed alone can be removed without showing a dialog.
+            int confirmationCalls = 0;
+            Func<bool> rejectRemoval = () => { confirmationCalls++; return false; };
+            toggle.IsChecked = false;
+            Invoke(window, "ToggleMotion", item, toggle, rejectRemoval);
+            Assert.False(item.IsAnimated);
+            Assert.Equal(0, confirmationCalls);
+            toggle.IsChecked = true;
+            Invoke(window, "On" + prefix + "AnimateClick", toggle, new RoutedEventArgs());
+
+            // Updating the automatic seed is also an edit worth protecting.
+            Invoke(window, "MoveSelected" + prefix, item, 50, 60, "Move " + prefix);
+            Assert.Single(item.Keyframes);
+            toggle.IsChecked = false;
+            Invoke(window, "ToggleMotion", item, toggle, rejectRemoval);
+            Assert.True(item.IsAnimated);
+            Assert.True(toggle.IsChecked);
+            Assert.Equal(1, confirmationCalls);
+
             timeline.Playhead = 20;
             Invoke(window, "MoveSelected" + prefix, item, 100, 80, "Move " + prefix);
             Assert.Equal((100, 80), item.PositionAt(10));
@@ -70,8 +89,22 @@ public class MotionInspectorTests
             Assert.Equal(2, item.Keyframes.Count);
 
             var shown = item.PositionAt(10);
+            string beforeCancel = ProjectFile.Serialize(project);
+            var history = Field(window, "_history");
+            var undoLabel = history.GetType().GetProperty("UndoLabel")!;
+            var previousUndoLabel = undoLabel.GetValue(history);
             toggle.IsChecked = false;
-            Invoke(window, "On" + prefix + "AnimateClick", toggle, new RoutedEventArgs());
+            Invoke(window, "ToggleMotion", item, toggle, rejectRemoval);
+            Assert.True(toggle.IsChecked);
+            Assert.Equal(beforeCancel, ProjectFile.Serialize(project));
+            Assert.Equal(previousUndoLabel, undoLabel.GetValue(history));
+            Assert.Equal(Visibility.Visible, panel.Visibility);
+            Assert.Equal(2, confirmationCalls);
+
+            toggle.IsChecked = false;
+            Func<bool> acceptRemoval = () => { confirmationCalls++; return true; };
+            Invoke(window, "ToggleMotion", item, toggle, acceptRemoval);
+            Assert.Equal(3, confirmationCalls);
             Assert.False(item.IsAnimated);
             Assert.Equal(shown, item.PositionAt(0));
             Assert.Equal(Visibility.Collapsed, panel.Visibility);

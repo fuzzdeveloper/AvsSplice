@@ -38,6 +38,11 @@ to the user; no mouse-drag automation is attempted. UI duplication is removed:
 `MainWindow.TextAnimation.cs`. Build succeeds; all 363 tests pass (six text-animation cases
 for edits/JSON, grouping/fps and rendered RGB32/YV12 comparisons with fades/custom code;
 two STA inspector cases cover both wrappers' toggling, moves, add/delete and easing).
+Turning Animate off now asks for confirmation before deleting added/edited keyframes (text
+and overlays, including hidden keyframes). An untouched automatic initial keyframe is exempt.
+Cancel leaves the motion/project/undo history unchanged and restores the toggle to on.
+The STA inspector regressions cover exempt removal, edited-seed/multiple-keyframe cancellation
+and confirmed removal; visual review of the actual dialog is left to the user.
 
 Media info reload: externally replacing a media file (same path, new resolution) now updates the
 bin row and the inspector's **Media info** instead of showing the saved probe. `MediaItem`

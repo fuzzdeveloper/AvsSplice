@@ -109,12 +109,17 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   refused with a status message when the playhead is outside the overlay. Width/Height stay one
   size for the whole overlay. Toggling Animate off is Remove animation (user decision, replacing
   the earlier separate button): every keyframe is deleted and the position shown at the playhead
-  becomes the fixed X/Y. Toggling it on starts clean from the current X/Y. Everything is
+  becomes the fixed X/Y. Removing added/edited keyframes first asks **Remove animation**
+  (OK/Cancel, Cancel is the default). Cancel restores the Animate toggle to on without
+  changing the project or adding an undo checkpoint. The untouched automatic first keyframe
+  alone needs no confirmation; hidden keyframes count too. Toggling it on starts clean from
+  the current X/Y. Everything is
   hidden in Simple mode because `SelectedOverlay` is null there.
 - **Text animation** (`MainWindow.TextAnimation.cs`): identical controls below the text
   properties (`TextAnimate`, `TextAnimPanel`, keyframe buttons and easing). X/Y represent
   the animated alignment anchor; empty static coordinates are resolved to the alignment
-  defaults on enabling. Animated X/Y must be numeric; blank fields do not reset motion.
+  defaults on enabling. The same removal confirmation applies to text.
+  Animated X/Y must be numeric; blank fields do not reset motion.
   Font, size and alignment remain whole-item properties. Preview measures the text at the
   current animated position, draws the path/nodes at the anchor, and supports move/keyframe
   selection/deletion (no resize). Text motion controls/path indicators are hidden in Simple

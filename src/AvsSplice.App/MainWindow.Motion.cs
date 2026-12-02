@@ -91,7 +91,29 @@ public partial class MainWindow
         return true;
     }
 
-    private void ToggleMotion(IPositionMotion? item, ToggleButton toggle)
+    /// <summary>An untouched automatic first keyframe needs no destructive-change warning.</summary>
+    private static bool MotionRemovalNeedsConfirmation(IPositionMotion item)
+    {
+        if (item.Keyframes.Count == 0) return false;
+        if (item.Keyframes.Count != 1) return true;
+        var key = item.Keyframes[0];
+        var initial = item switch
+        {
+            TextItem text => (text.X, text.Y),
+            OverlayItem overlay => ((double?)overlay.X, (double?)overlay.Y),
+            _ => ((double?)null, (double?)null),
+        };
+        return key.Frame != 0 || key.Easing != KeyframeEasing.Linear ||
+               key.X != initial.Item1 || key.Y != initial.Item2;
+    }
+
+    private bool ConfirmMotionRemoval(IPositionMotion item) => MessageBox.Show(this,
+        $"Remove the animation from this {MotionKind(item)}?\n\n" +
+        "All position keyframes will be deleted. The item will stay at the position shown at the playhead.",
+        "Remove animation", MessageBoxButton.OKCancel, MessageBoxImage.Warning,
+        MessageBoxResult.Cancel) == MessageBoxResult.OK;
+
+    private void ToggleMotion(IPositionMotion? item, ToggleButton toggle, Func<bool>? confirmRemoval = null)
     {
         if (_refreshingInspector || SimpleMode || item == null) return;
         bool on = toggle.IsChecked == true;
@@ -107,6 +129,11 @@ public partial class MainWindow
         }
         else
         {
+            if (MotionRemovalNeedsConfirmation(item) && !(confirmRemoval?.Invoke() ?? ConfirmMotionRemoval(item)))
+            {
+                toggle.IsChecked = true;
+                return;
+            }
             Checkpoint("Remove animation");
             Edits.RemoveAnimation(item, MotionShownFrame(item));
             var (x, y) = item.PositionAt(0);
