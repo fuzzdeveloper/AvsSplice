@@ -248,7 +248,7 @@
 
                 <!-- Centre: timeline preview / generated script / source -->
                 <TabControl x:Name="CenterTabs" Grid.Column="2" Margin="0,4,0,0" Padding="0">
-                    <TabItem Header="Preview" x:Name="PreviewTab" ToolTip="Preview the edited timeline (F2)">
+                    <TabItem Header="Preview" x:Name="PreviewTab">
                         <ContentControl x:Name="TimelinePreviewHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Focusable="False">
                             <ctl:PreviewPanel x:Name="Preview" />
                         </ContentControl>
@@ -266,7 +266,7 @@
                                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
                         </DockPanel>
                     </TabItem>
-                    <TabItem Header="Source" x:Name="SourceTab" Visibility="Collapsed" ToolTip="Preview the selected media on its own (F4)">
+                    <TabItem Header="Source" x:Name="SourceTab" Visibility="Collapsed">
                         <DockPanel>
                             <Border x:Name="SourceRangeBar" DockPanel.Dock="Bottom" Background="#FF303034" Padding="6,4">
                                 <WrapPanel>

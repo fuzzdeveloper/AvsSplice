@@ -6,6 +6,11 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+The Preview (F2) and Source (F4) tab tooltips were removed at the user's request: they only
+appeared while hovering the tab you were already on (so they could not help discovery) and,
+because WPF places a tab's tooltip below its header, it landed on the timeline breadcrumb bar
+looking like one of its buttons. F2/F3/F4 stay discoverable from View menu and Help.
+
 Overlay/text scaling on project-size changes (the last *TBD before release* item, implemented).
 `Edits.ApplySettings` now also reacts to a width/height change: overlay X/Y, box/blur sizes and
 media stretches scale by the width ratio horizontally and the height ratio vertically, as do
