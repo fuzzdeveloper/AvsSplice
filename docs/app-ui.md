@@ -333,7 +333,10 @@ item's lane keeps other items, and the height follows.
 ## Dialogs, theme, simple mode, helpers
 
 - `ProjectSettingsDialog`: size presets, fps, pixel type, audio, Scaling/fit, Resizer, image
-  length, match first clip. While "match first clip" is pending (`_matchFirstClip`) add commands
+  length, match first clip. Changing the size (here or via "match first clip") scales overlay
+  and text placement/sizes with the frame (`Edits.ApplySettings`; the status line says so) –
+  native-size media overlays get an explicit scaled stretch that returns to native within 5%.
+  While "match first clip" is pending (`_matchFirstClip`) add commands
   are disabled and every `Add*`/`AddToTimeline` entry point calls `EnsureFormatDecided` (keyboard
   and drop paths bypass menu enabling); imports stay unrestricted and accepting settings settles
   the format. The resizer uses built-in names/default parameters (BilinearResize by default) and

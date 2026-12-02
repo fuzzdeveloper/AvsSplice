@@ -373,9 +373,12 @@ public partial class MainWindow
         Keyboard.Focus(Timeline);
         if (!SimpleMode) RememberSourceLoader(dlg.Result.SourceLoader);
         bool fpsChanged = dlg.Result.Fps != _project.Settings.Fps;
+        bool sizeChanged = dlg.Result.Width != _project.Settings.Width || dlg.Result.Height != _project.Settings.Height;
         bool loaderChanged = dlg.Result.SourceLoader != _project.Settings.SourceLoader;
         Checkpoint("Change project settings");
         Edits.ApplySettings(_project, dlg.Result);
+        if (sizeChanged)
+            SetStatus($"Project is now {_project.Settings.Width}×{_project.Settings.Height}: overlays and text were scaled with the frame (custom code is unchanged).");
         SetMatchFirstClip(false);
         ProjectChanged();
         if (_mode == PreviewMode.Source && _sourceMedia != null)

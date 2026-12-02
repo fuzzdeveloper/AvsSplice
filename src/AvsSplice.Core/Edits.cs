@@ -343,12 +343,13 @@ public static partial class Edits
 
     /// <summary>
     /// Replaces the project settings. If the frame rate changes, every frame count in the
-    /// project (segment ranges, transitions, fades) is rescaled to keep the same times.
+    /// project (segment ranges, transitions, fades) is rescaled to keep the same times; if the
+    /// frame size changes, overlay/text placement and sizes are rescaled to keep the same layout.
     /// </summary>
     public static void ApplySettings(Project p, ProjectSettings s)
     {
-        var old = p.Settings.Fps;
-        if (p.Settings.SourceLoader != s.SourceLoader)
+        var old = p.Settings;
+        if (old.SourceLoader != s.SourceLoader)
         {
             // A decoder's exact normalized count must not be reused for another decoder.
             foreach (var media in p.Media.Where(m => m.Kind == MediaKind.Video && !m.IsScript))
@@ -358,9 +359,13 @@ public static partial class Edits
             }
         }
         p.Settings = s;
-        if (old == s.Fps || !old.IsValid || !s.Fps.IsValid) return;
+        if (old.Width != s.Width || old.Height != s.Height)
+            ScaleToFrameSize(p, old.Width, old.Height, s.Width, s.Height);
 
-        double ratio = s.Fps.Value / old.Value;
+        var oldFps = old.Fps;
+        if (oldFps == s.Fps || !oldFps.IsValid || !s.Fps.IsValid) return;
+
+        double ratio = s.Fps.Value / oldFps.Value;
         int Scale(int f) => (int)Math.Round(f * ratio);
         var timelines = p.AllTimelines().ToList();
 
@@ -430,6 +435,70 @@ public static partial class Edits
                 seg.In = Math.Clamp(Scale(seg.In), 0, content - 1);
                 seg.Out = Math.Clamp(seg.In + len - 1, seg.In, content - 1);
             }
+    }
+
+    /// <summary>
+    /// Keeps the layout when the project frame size changes: overlay X/Y and sizes and text X/Y are
+    /// scaled by the width ratio horizontally and by the height ratio vertically (text font size
+    /// follows the height, i.e. it scales linearly with the vertical resolution). Keyframes move
+    /// with their item. A media overlay that used its native size gets explicit width/height – the
+    /// size it rendered at before the change – so the picture keeps its share of the frame rather
+    /// than staying at a fixed pixel size; a size within 5% of the native one turns back into the
+    /// native size (null), so scaling down and up again ends up exactly as before. Other values are
+    /// re-derived from the current ones, so they can drift by a pixel through rounding; custom code
+    /// is the user's job.
+    /// </summary>
+    private static void ScaleToFrameSize(Project p, int oldWidth, int oldHeight, int newWidth, int newHeight)
+    {
+        if (oldWidth <= 0 || oldHeight <= 0 || newWidth <= 0 || newHeight <= 0) return;
+        double rx = (double)newWidth / oldWidth, ry = (double)newHeight / oldHeight;
+        if (rx == 1 && ry == 1) return;
+        int Pos(int v, double r) => (int)Math.Round(v * r);
+        int Size(int v, double r) => Math.Max(1, (int)Math.Round(v * r));
+        static bool Near(int v, int native) => Math.Abs(v - native) <= native * 0.05;
+
+        foreach (var tl in p.AllTimelines())
+        {
+            foreach (var o in tl.Overlays)
+            {
+                o.X = Pos(o.X, rx);
+                o.Y = Pos(o.Y, ry);
+                foreach (var k in o.Keyframes) (k.X, k.Y) = (Pos(k.X, rx), Pos(k.Y, ry));
+
+                int? w = o.Width is int cw && cw > 0 ? cw : null;
+                int? h = o.Height is int ch && ch > 0 ? ch : null;
+                if (o.Kind == OverlayKind.Media && p.FindMedia(o.MediaId)?.Info is { Width: > 0, Height: > 0 } info)
+                {
+                    // Resolve what the generator renders today (native size, or the aspect-derived
+                    // missing side) and write both sides back at the new scale.
+                    w ??= h is int hh ? Math.Max(1, (int)Math.Round((double)info.Width * hh / info.Height)) : info.Width;
+                    h ??= Math.Max(1, (int)Math.Round((double)info.Height * w.Value / info.Width));
+                    int sw = Size(w.Value, rx), sh = Size(h.Value, ry);
+                    if (Near(sw, info.Width) && Near(sh, info.Height)) (o.Width, o.Height) = (null, null);
+                    else (o.Width, o.Height) = (sw, sh);
+                }
+                else
+                {
+                    if (w is int ww) o.Width = Size(ww, rx);
+                    if (h is int hh2) o.Height = Size(hh2, ry);
+                }
+            }
+
+            foreach (var t in tl.Texts)
+            {
+                // Subtitle's -1 is a centring sentinel, not a coordinate: leave it alone and never
+                // round a real anchor onto it.
+                double Anchor(double v, double r)
+                {
+                    double n = Math.Round(v * r, 2);
+                    return n == -1 ? -1.001 : n;
+                }
+                if (t.X is double x && x != -1) t.X = Anchor(x, rx);
+                if (t.Y is double y && y != -1) t.Y = Anchor(y, ry);
+                foreach (var k in t.Keyframes) (k.X, k.Y) = (Pos(k.X, rx), Pos(k.Y, ry));
+                t.Size = Math.Max(1, Math.Round(t.Size * ry, 2));
+            }
+        }
     }
 
     /// <summary>Settings matching a clip's size/rate (for "match first clip").</summary>

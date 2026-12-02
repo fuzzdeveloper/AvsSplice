@@ -118,7 +118,10 @@ AvsSplice.slnx
   `MaskMediaId`, `Label`, `Keyframes` (any keyframe = animated, no on/off flag; written to
   JSON only when non-empty via `KeyframesJson`; `Model/OverlayMotion.cs`: frame relative to
   `Start`, X/Y, `KeyframeEasing`; `PositionAt(local)` gives the placement, static X/Y unless
-  animated; operations in `Edits.Keyframes.cs`).
+  animated; operations in `Edits.Keyframes.cs`). `Edits.ScaleToFrameSize` (in `Edits.cs`, run by
+  `ApplySettings`) scales X by the width ratio and Y/sizes by the height ratio, keeping native
+  media size as null until a size change needs an explicit stretch and turning that back into
+  null within 5% of the native size.
 - `TextItem`: text, `Start`/`Length` (timeline frames), `Lane`, font/size/colour, halo (null =
   none)/bold/italic, numpad `Align`, optional `X`/`Y`, `FadeIn`/`FadeOut`, `Keyframes` (same
   optional JSON and easing as overlays, coordinates are text anchors). Both implement
@@ -174,7 +177,8 @@ AvsSplice.slnx
   free lane; audio drops search from the dropped lane), `AddOverlay`/`AddBox`/`AddBlur` (first
   free overlay lane; alpha-capable media default to the alpha mask), overlay/audio trim helpers,
   `ApplySettings` (rescales **all** frame values on an fps change, recursively in two passes
-  through groups), `MatchMedia`. Changing `SourceLoader` invalidates ordinary-video frame counts
+  through groups; on a frame-size change it rescales overlay/text placement and sizes – see
+  `ScaleToFrameSize`), `MatchMedia`. Changing `SourceLoader` invalidates ordinary-video frame counts
   only; script/image metadata and timeline ranges stay.
 - `RemoveMedia` reaches group content and audio-replacement refs. Groups are **not** dropped
   when their video lane empties: the clip and its In/Out stay, generation reports an error, and
@@ -426,7 +430,7 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   peers, status lines, dialogs and the inspector all use them.
 - Simple mode hides overlay/group UI and Script without mutating the project.
 
-## Tests (`tests/AvsSplice.Tests`, 398 tests, ~12 s)
+## Tests (`tests/AvsSplice.Tests`, 407 tests, ~12 s)
 
 - `ClipboardTests` (15): copy/paste/duplicate of every item kind, placement rules, deep group
   copies and `Foo copy`/`Foo copy2` naming, keyframes/custom code/transitions, cross-project
@@ -485,6 +489,10 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   colour/silence, concatenation/dissolve, imported video/audio joins and timed text.
 - `PreviewDragTests`: default anchors for all nine alignments, explicit X/Y fallbacks, runtime
   Subtitle bounds, implicit-vs-explicit positions.
+- `ProjectScaleTests` (9): overlay and text scaling on a project size change (X/Y by axis,
+  font size by height, keyframes, group content, the `-1` centring sentinel, size never 0), a
+  scaled project's generated script evaluating, native media overlays becoming an explicit
+  stretch and returning to native within 5%, and an fps-only change leaving placement alone.
 - `SimpleModeTests` (29): timing conversion/validation/round-trip/high-fps preservation,
   app-mode JSON, STA-WPF dialog-OK checks for hidden overlay geometry/selection, hidden project
   format and Simple export visibility; unshown panels cover consistent units and tooltips.

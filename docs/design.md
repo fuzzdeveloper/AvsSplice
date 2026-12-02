@@ -6,6 +6,19 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Overlay/text scaling on project-size changes (the last *TBD before release* item, implemented).
+`Edits.ApplySettings` now also reacts to a width/height change: overlay X/Y, box/blur sizes and
+media stretches scale by the width ratio horizontally and the height ratio vertically, as do
+position keyframes; text anchors and keyframes likewise, and the text font size follows the
+height (it scales linearly with the vertical resolution). Media overlays that used their native
+size get explicit width/height (what they rendered at before the change), so the picture keeps
+its share of the frame instead of a fixed pixel size; a scaled size within 5% of the native one
+turns native again (null), so scaling down and back up ends exactly as before. Values are
+derived from the current ones, so other round trips may drift by a pixel through rounding.
+Custom code is not rewritten (the user's job). The project-settings dialog shows a status line
+when the size changed. 9 `ProjectScaleTests`; all 407 tests pass. Visual review is left to the
+user.
+
 Copy/paste of timeline items (M5 follow-up, implemented). `Core/Edits.Clipboard.cs` copies one
 item (segment incl. empty/group clips, overlay/box/blur, text, audio) into an in-process,
 serializable `TimelineClip` payload: deep-cloned model JSON via `ProjectFile.Clone`, plus the
@@ -24,7 +37,7 @@ survives opening another project. 15 Core + 3 STA window tests; all 398 tests pa
 is left to the user (no drag automation).
 
 Scope decisions recorded (no code change): *Non-goals* now lists what is explicitly not being
-done, overlay scaling on project-size changes is TBD before release, and *Possible future
+done, overlay scaling on project-size changes (later implemented, see above), and *Possible future
 changes* is reordered by priority (export options/codecs first).
 
 Custom-code text now renders on a local, rotation-padded RGB32 square with its alignment anchor
@@ -886,9 +899,8 @@ relative paths from the project folder.
 - Text and audio clips are pinned to timeline frames; they don't follow main-track edits.
 - Audio-only media length is ffprobe's estimate (not measured); audio clip trims clamp to it.
 - Overlay/text placement can be changed in the inspector (X/Y/width/height) or by
-  dragging the selection box (or its resize grips) in the preview. Overlays don't
-  auto-scale when the project size changes (TBD before release; only the frame-rate
-  rescale in `Edits.ApplySettings` runs).
+  dragging the selection box (or its resize grips) in the preview. Both follow a project
+  size change (see the decisions log); custom code keeps its coordinates.
 - Text and overlay lanes are set only by dragging (not in the inspector) – accepted by
   the user.
 - The audio drop ghost shows the lane under the mouse even if the clip ends up on a lower free lane.
@@ -1009,9 +1021,10 @@ effect stack with inspector parameters. Rotate is deferred (plugin; use custom c
 - **Main-track** sources are normalized to the project format (size, fps,
   pixel type, audio rate/channels; silent audio added if missing) so
   `++`/`Dissolve` are safe.
-- **Overlay** sources are *not* scaled to project size: they keep their own
-  dimensions (optionally resized by the user) and only get fps/length/colour
-  handling needed by `Overlay`. Their audio is ignored unless explicitly used.
+- **Overlay** sources are *not* scaled to project size in the script: they keep their own
+  dimensions (optionally resized by the user or by a project size change, which writes an
+  explicit stretch) and only get fps/length/colour handling needed by `Overlay`. Their audio is
+  ignored unless explicitly used.
 - Masks: alpha is extracted explicitly (`ShowAlpha()` / `ColorKeyMask` →
   `ShowAlpha()`) and passed as `Overlay(mask=…)`; images with alpha are
   loaded with `pixel_type="RGB32"`.
@@ -1045,16 +1058,10 @@ prefers qaac, then FDK, then native when picking a default.
 |---|---|
 | M0 ✅ | Solution skeleton, C API wrapper, host process, **open any `.avs` and scrub/play it** (replaces MPC-HC preview immediately). |
 | M1 ✅ | Project model + generator, main track (sources, trims, dissolve/fade), script view, export. Split: **M1a ✅** Core model/generator/probing + tests; **M1b ✅** UI (media bin, source viewer, timeline, inspector, script view, undo); **M1c ✅** export (ffmpeg → qaac → x264, as encode64.bat; direct export of standalone `.avs` was later replaced by import-to-timeline). |
-| M2 | Split: **M2a ✅** model + generator + runtime tests; **M2b** UI (text/audio lanes, inspectors, media audio replacement). Text track using core `Subtitle()` only (font/size/colour/position/fade). Audio tracks: place/trim clips (e.g. narration), per-clip gain + fades, mixer ratios between tracks and the main-track audio, and **replace audio** of a main-track segment with an external file of the same length (`AudioDub`, for pre-processed audio). Borrow features from `examples/volcontrol64fix.avs` (user's most complex script). Test media: `vids/mono.wav` (48 kHz mono s16, 29.9 s), `vids/audio-only.m4a`. |
-| M3 | Split: **M3a ✅** overlay model + generator + runtime tests; **M3b** overlay UI (lanes, drag, media-bin drop, inspector); **M3c** remaining effects: speed + loop (freeze = split + loop) segment properties, crop (resize = the existing fit modes), blur box as an overlay kind; split into **M3c-a ✅** model/generator and **M3c-b** UI. Overlay tracks: media/box items, x/y, optional size, opacity, fades, blend modes (blend/add/subtract/multiply/darken/lighten), transparency (none/alpha/colour key/mask clip). |
-| M4 | Custom code. ✅ Opening code and per-item code; custom source, post-process code and plugin management not built. Effect parameters are not planned; code boxes are plain text. |
-| M5 | Polish: ✅ waveforms, shortcuts. Thumbnails and autosave moved to *Possible future changes*. |
-
-## TBD before release
-
-- **Overlays scaling with project size changes.** Today only the frame-rate rescale in
-  `Edits.ApplySettings` runs, so changing the project size leaves overlay X/Y/W/H alone.
-  (Copy/paste of timeline items is implemented; it is also the way to reuse a text style.)
+| M2 ✅ | Split: **M2a ✅** model + generator + runtime tests; **M2b** UI (text/audio lanes, inspectors, media audio replacement). Text track using core `Subtitle()` only (font/size/colour/position/fade). Audio tracks: place/trim clips (e.g. narration), per-clip gain + fades, mixer ratios between tracks and the main-track audio, and **replace audio** of a main-track segment with an external file of the same length (`AudioDub`, for pre-processed audio). Borrow features from `examples/volcontrol64fix.avs` (user's most complex script). Test media: `vids/mono.wav` (48 kHz mono s16, 29.9 s), `vids/audio-only.m4a`. |
+| M3 ✅ | Split: **M3a ✅** overlay model + generator + runtime tests; **M3b** overlay UI (lanes, drag, media-bin drop, inspector); **M3c** remaining effects: speed + loop (freeze = split + loop) segment properties, crop (resize = the existing fit modes), blur box as an overlay kind; split into **M3c-a ✅** model/generator and **M3c-b** UI. Overlay tracks: media/box items, x/y, optional size, opacity, fades, blend modes (blend/add/subtract/multiply/darken/lighten), transparency (none/alpha/colour key/mask clip). |
+| M4 ✅ | Custom code. ✅ Opening code and per-item code; custom source, post-process code and plugin management not built. Effect parameters are not planned; code boxes are plain text. |
+| M5 ✅ | Polish: ✅ waveforms, shortcuts. Thumbnails and autosave moved to *Possible future changes*. |
 
 ## Possible future changes
 
@@ -1207,7 +1214,14 @@ global block.
   overlay (bundled tools/plugins), and `.avsproj` is registered as an available
   handler without forcing Windows' per-user default choice.
 - Rotate: out of scope for now. Masked video overlays: in scope.
-- Overlays are not auto-scaled to project size.
+- **A project size change rescales the layout, not the sources.** `Edits.ApplySettings`
+  scales overlay X/Y, box/blur sizes and media stretches by the width/height ratios, position
+  keyframes, and text anchors/keyframes; the text font size follows the height (linear in the
+  vertical resolution). Media overlays keep native size until a size change forces a scaled
+  explicit width/height; within 5% of the native size they turn native again (null), so a
+  downscale/upscale round trip is exact. Values are re-derived each time, so other round trips
+  can drift by a pixel through rounding. Custom code is not rewritten. Overlay sources are
+  still never rescaled to the project in the script – the model states the stretch explicitly.
 - Runtime: AviSynth+ 3.7.4 x64 (interface 11), .NET 10 SDK 10.0.404.
 - Probing uses `ffprobe` JSON (size, fps/VFR, pixel format, bit depth, colour range,
   alpha, audio rate/channels, duration). Tool path is configurable.
