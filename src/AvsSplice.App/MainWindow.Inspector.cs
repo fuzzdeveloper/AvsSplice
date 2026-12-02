@@ -613,10 +613,9 @@ public partial class MainWindow
                 Apply("Change fade colour", () => tl.FadeColor = c);
                 break;
             default:
-                // Invalid or unchanged: show the current value again. Enter can clear focus,
-                // but leaving the box must not: the old force-refresh cleared the focus of
-                // the field just clicked, so switching between inspector boxes sometimes
-                // swallowed the first click.
+                // Invalid or unchanged: show the current value again. Enter refreshes and
+                // moves focus to the timeline; leaving the box must not steal the click from
+                // the control the user just moved to, so only refresh in place there.
                 if (Keyboard.IsKeyDown(Key.Enter))
                 {
                     box.Text = "";

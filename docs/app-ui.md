@@ -5,8 +5,8 @@ behaviour, preview internals, theming. Project structure, the model, script gene
 the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decisions in
 [`design.md`](design.md).
 
-**Contents:** [Shell and files](#shell-files-and-timeline-bar) · [Inspector](#inspector) ·
-[Groups](#groups) · [Timeline view](#timeline-view) · [Preview](#preview) ·
+**Contents:** [Shell and files](#shell-files-and-timeline-bar) · [Copy/paste](#copypaste) ·
+[Inspector](#inspector) · [Groups](#groups) · [Timeline view](#timeline-view) · [Preview](#preview) ·
 [Trimming rules](#trimming-rules) · [Dialogs, theme, helpers](#dialogs-theme-simple-mode-helpers)
 
 ## Shell, files and timeline bar
@@ -22,10 +22,12 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   tabs share one `PreviewPanel`/frame server and remember their positions separately. Audio-only
   Source uses a small blank clip timed from the decoded sample count, with normal transport and
   no video in/out controls. While a group is open a breadcrumb bar (Project ▸ … ▸ current group)
-  and Close-group button sit above the timeline. Keyboard: Ctrl+G / Ctrl+Shift+G group/ungroup,
-  Ctrl+J focuses the preview frame box; Escape clears multi-select, then leaves the open group
-  (not while a TextBox has focus, on the Script tab, or during a preview drag). An empty
-  generated timeline shows the first generator error in the preview placeholder.
+  and Close-group button sit above the timeline. Keyboard: Ctrl+C / Ctrl+V / Ctrl+X / Ctrl+D
+  copy/paste/cut/duplicate the selected timeline item (see *Copy/paste* below), Ctrl+G /
+  Ctrl+Shift+G group/ungroup, Ctrl+J focuses the preview frame box; Escape clears multi-select,
+  then leaves the open group (not while a TextBox has focus, on the Script tab, or during a
+  preview drag). An empty generated timeline shows the first generator error in the preview
+  placeholder.
 - Files: New/Open/Save (also writes `<name>.avs` beside the `.avsproj`), import, source viewer
   (in/out marks, add / update segment), split/delete, undo/redo. File → Project settings… and
   File → Project custom code… are the two project-wide dialogs (the root inspector has both
@@ -49,6 +51,32 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   re-probed after opening a project and when the window regains focus, so the bin row and the
   inspector's media info follow the new file. A resolution-only replacement keeps the measured
   frame count; a duration/fps change measures it again.
+
+## Copy/paste
+
+(`MainWindow.Clipboard.cs`, `Core/Edits.Clipboard.cs`)
+
+- The clipboard is in-process (one `TimelineClip`), keeps the copied item's keyframes, custom
+  code, transitions and style, and deliberately survives New/Open project so items can be copied
+  between projects. It is not the system clipboard (no cross-instance copy). Only the single
+  selected item is copied; while the timeline is in group multi-select, Ctrl+C/X/D report that
+  and do nothing.
+- Paste placement: a segment or group clip goes **immediately after the clip under the playhead**
+  (`HitTest` returns the visually top clip during a dissolve), appended when the playhead is past
+  the end or the track is empty; overlays/boxes/blurs, text and audio start at the playhead on
+  their copied lane, or the first free lane (a new lane if none). Ctrl+D duplicates immediately
+  after the source item and does not change the clipboard. The pasted item becomes the selection
+  and the playhead moves to its start; the status line names it. Ctrl+X copies and deletes
+  (including the group confirmation) as one undo step, labelled `Cut …`.
+- A copied group clip is a deep copy: the group definition and its whole nested subtree get new
+  ids, and names become `Foo copy`, `Foo copy2`, `Foo copy3`, … (sanitized function-name
+  uniqueness is enforced; a nested copied group is renamed the same way).
+- Pasting into another project matches each media ref by id+path, else by path in the target
+  bin; missing files refuse the paste with the file name (nothing is changed, no undo entry). A
+  different project fps rescales all frame values through the normal `ApplySettings` rules. Each
+  paste/cut/duplicate is one undo checkpoint and is reported by its `UndoStep.Label`. Overlay
+  payloads are refused in Simple mode with a status hint. The Edit menu's Cut/Copy/Paste/
+  Duplicate items (and their enabled state) mirror the same rules.
 
 ## Inspector
 
@@ -74,9 +102,11 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
 - Audio/overlay Out is calculated; editable audio Length uses `Edits.SetAudioLength` without
   moving Start/In. Static overlay heading/labels/fields collapse individually; Auto rows remove
   their space. Calculated fields are read-only, shaded, skipped by Tab and always refreshed by
-  `SetBox` even when focused. Invalid/unchanged values left by focus loss refresh in place
-  without `Keyboard.ClearFocus` (so the first click into the next field is not swallowed);
-  Enter/Escape force-refresh and clear focus.
+  `SetBox` even when focused. Invalid/unchanged values left by focus loss refresh in place (so
+  the first click into the next field is not swallowed); a rejected Enter or Escape
+  force-refreshes and hands focus to the timeline (`RefreshInspectorForce` → `FocusTimeline`), so
+  window shortcuts — including the clipboard ones — keep working. A successful Enter commit
+  leaves the field focused on purpose.
 - `InspectorLabel` adds a left margin at `Grid.Column=2`; overlay Opacity spans columns 1–3. The
   overlay-kind description and item action buttons (Delete / Edit in source viewer) are gone;
   Project → Custom AviSynth code and Project → Settings are the project-level push buttons (both hidden

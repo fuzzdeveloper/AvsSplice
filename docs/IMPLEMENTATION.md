@@ -146,7 +146,8 @@ AvsSplice.slnx
   empty. `Deserialize` migrates older files (copying a legacy
   `groups[].name` into the referencing clip's `Label` when empty) and calls
   `Edits.EnsureUniqueGroupLabels` so hand-edited duplicate/blank group labels are repaired to
-  generated unique names (`Group N`).
+  generated unique names (`Group N`). `ProjectFile.Clone<T>` deep-clones a model object through
+  the same JSON options (the item clipboard uses it so copies never follow later edits).
 - `Media/MediaProber`: `ffprobe -print_format json`; `Parse` (public for tests), `GuessKind`;
   detects VFR, full range (`pc`/`yuvj*`), alpha, bit depth; skips attached pictures.
 - Reloading media (`MainWindow.Project.cs`): files whose size or last-write time differs from
@@ -196,6 +197,25 @@ AvsSplice.slnx
   (playhead, pixels/frame, scroll) and a `Label` for the status line;
   `UndoWithContext`/`RedoWithContext` return an `UndoStep` so the app jumps to where the edit
   happened. The simple `Undo`/`Redo` wrappers remain for tests.
+
+### Item clipboard
+
+- `Edits.Clipboard.cs`: in-process copy/paste of a single timeline item. `TimelineClip` holds the
+  deep-cloned item lists, the source project's fps, `ClipMediaRef { Id, Path }` entries and the
+  group definitions used by copied group clips (nested subtrees included).
+- `CopyClip(project, timeline, kind, index)`; `PasteProblem` (the user-facing reason a paste
+  cannot run); `Paste(...)` for Ctrl+V and `Duplicate(...)` for Ctrl+D. Paste placement: video and
+  group clips go immediately after `HitTest(playhead)` (append past the end or on an empty track);
+  overlays/text/audio start at the playhead on the copied lane or the first free one
+  (`FreeLane`). Duplicates land immediately after the source item.
+- Pasting clones the clipboard again, so the payload is never mutated; media is resolved by id
+  when the saved path matches, else by path in the target bin, else the paste is refused with the
+  missing file name. Copied group subtrees get new ids (same id allocator rules as the project)
+  and unique names `Foo copy`, `Foo copy2`, …; every group clip in the subtree is renamed this
+  way. Frame values are rescaled when `SourceFps` differs from the target (a throwaway `Project`
+  feeds the payload to `ApplySettings`, keeping group-content/group-window/media rules), then
+  ranges are clamped to the target media lengths. The app records one undo checkpoint per
+  paste/cut/duplicate; the clipboard itself is kept across New/Open project.
 
 ### Script generation
 
@@ -379,8 +399,9 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 
 | File | Holds |
 | --- | --- |
-| `MainWindow.xaml(.cs)` | layout, tabs, timeline regeneration (250 ms debounce to `%TEMP%\AvsSplice\<pid>\timeline.avs`), keyboard shortcuts |
+| `MainWindow.xaml(.cs)` | layout, tabs, timeline regeneration (250 ms debounce to `%TEMP%\AvsSplice\<pid>\timeline.avs`), keyboard shortcuts (Ctrl+C/V/X/D forward to `MainWindow.Clipboard.cs`) |
 | `MainWindow.Project.cs` | new/open/save (`<name>.avs` beside the `.avsproj`), import, media bin, source viewer, add/split/delete, undo/redo |
+| `MainWindow.Clipboard.cs` | copy/paste/cut/duplicate of the selected item, Edit-menu enable state; in-process clipboard kept across projects |
 | `MainWindow.Inspector.cs` | item/project/media-info panels and their commit rules |
 | `MainWindow.Motion.cs` | shared overlay/text motion inspector, editing, keyframe navigation and easing through `IPositionMotion` |
 | `MainWindow.OverlayAnimation.cs` / `MainWindow.TextAnimation.cs` | thin control/selection bindings and event wrappers for the shared motion logic |
@@ -405,8 +426,14 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   peers, status lines, dialogs and the inspector all use them.
 - Simple mode hides overlay/group UI and Script without mutating the project.
 
-## Tests (`tests/AvsSplice.Tests`, 380 tests, ~12 s)
+## Tests (`tests/AvsSplice.Tests`, 398 tests, ~12 s)
 
+- `ClipboardTests` (15): copy/paste/duplicate of every item kind, placement rules, deep group
+  copies and `Foo copy`/`Foo copy2` naming, keyframes/custom code/transitions, cross-project
+  media resolution and missing-file refusal, fps rescale of ranges/text/keyframes, clipboard
+  independence and repeat pastes, one-step undo/redo. `ClipboardAppTests` (3, STA): menu enable
+  state, selection/playhead after paste, cut/duplicate undo labels, clipboard across projects,
+  overlay paste refused in Simple mode.
 - `SourceLoaderTests` (38): loader defaults/persistence/fallback, measurement invalidation,
   unchanged edits, chooser position/label/hidden value, availability enable/fix, new-project
   defaults, missing-requirement messages, all file source roles, seeks, MP4/MKV/WAV/M4A

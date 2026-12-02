@@ -161,10 +161,12 @@ Measured on the real app (2026-11, `vids/testproject.avsproj`, 132 elements, 39 
 - Media rows expose only the file name; details are child `Text` elements.
 - Breadcrumb crumbs are named `Breadcrumb: <level>` with `Crumb<n>` ids, but nothing says
   which level is *current* (it is the bold last crumb).
-- Keyboard input needs a focus owner. The app calls `Keyboard.ClearFocus()` after frame-box
-  and inspector commits, and while keyboard focus is null **no** window shortcut fires
-  (a real app bug: Escape cannot cancel group multi-select in that state). Click a media
-  row or a clip first if a shortcut seems dead.
+- Keyboard input needs a focus owner. Frame-box Enter/Escape and a rejected/invalid inspector
+  Enter or Escape hand focus to the timeline (`FocusTimeline`); a successful inspector Enter
+  commit keeps the field focused on purpose. There is no `Keyboard.ClearFocus()` path left, but
+  while keyboard focus is genuinely null **no** window shortcut fires, so click a media row or a
+  clip first if a shortcut seems dead. `Keyboard.FocusedElement` tells you whether a TextBox is
+  holding the keys (Ctrl+C/V then edit text instead of the timeline).
 
 ## Dragging timeline items
 

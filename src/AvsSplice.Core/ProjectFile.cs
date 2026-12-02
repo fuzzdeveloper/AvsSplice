@@ -17,6 +17,14 @@ public static class ProjectFile
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
+    /// <summary>
+    /// Deep-clones a model object through the project file's JSON settings. Used by the timeline
+    /// clipboard so copied items never follow later edits of their source.
+    /// </summary>
+    public static T Clone<T>(T value) =>
+        JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, Options), Options)
+        ?? throw new InvalidDataException("Empty JSON value.");
+
     public static string Serialize(Project project, string? projectPath = null)
     {
         string? dir = projectPath != null ? Path.GetDirectoryName(Path.GetFullPath(projectPath)) : null;

@@ -108,6 +108,7 @@ public partial class MainWindow
         Timeline.Refresh();
         RefreshInspector();
         UpdateGroupButtons();
+        UpdateClipboardMenu();
     }
 
     /// <summary>Call before modifying the project (records an undo step).</summary>
@@ -172,6 +173,7 @@ public partial class MainWindow
         AddMenuEmpty.IsEnabled = AddMenuText.IsEnabled = !pending;
         AddMenuOverlay.IsEnabled = AddMenuBox.IsEnabled = AddMenuBlur.IsEnabled = !pending;
         AddMediaButton.IsEnabled = AddToTimelineMenu.IsEnabled = !pending;
+        UpdateClipboardMenu();
         UpdateMarks();
     }
 
@@ -1304,11 +1306,12 @@ public partial class MainWindow
 
     private void OnSplit(object sender, RoutedEventArgs e) => Split();
 
-    /// <summary>Deletes the selected segment, text item or audio clip.</summary>
-    private void DeleteSelectedSegment()
+    /// <summary>Deletes the selected segment, text item or audio clip (or cuts it when <paramref name="cut"/>).</summary>
+    private void DeleteSelectedSegment(bool cut = false)
     {
         var (kind, idx) = Timeline.Selection;
         var tl = CurrentTimeline;
+        string verb = cut ? "Cut" : "Delete";
         string? status = null;
         switch (kind)
         {
@@ -1318,38 +1321,46 @@ public partial class MainWindow
                 var seg = tl.Main[idx];
                 string name = _project.ClipName(seg);
                 if (seg.IsGroup &&
-                    MessageBox.Show(this, $"Delete the group clip \"{name}\" and everything inside it?", "Delete group",
+                    MessageBox.Show(this,
+                        cut ? $"Cut the group clip \"{name}\" (and everything inside it) to the clipboard?"
+                            : $"Delete the group clip \"{name}\" and everything inside it?",
+                        cut ? "Cut group" : "Delete group",
                         MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-                Checkpoint(seg.IsGroup ? "Delete group" : "Delete segment");
+                Checkpoint(seg.IsGroup ? verb + " group" : verb + " segment");
                 Edits.DeleteSegment(_project, tl, idx);
                 Timeline.Selection = tl.Main.Count > 0
                     ? new TimelineSel(TimelineItemKind.Segment, Math.Min(idx, tl.Main.Count - 1))
                     : TimelineSel.None;
-                status = seg.IsGroup ? $"Deleted the group clip \"{name}\" and everything inside it." : $"Deleted the clip \"{name}\".";
+                status = cut
+                    ? seg.IsGroup ? $"Cut the group clip \"{name}\" to the clipboard (Ctrl+V pastes it)."
+                        : $"Cut the clip \"{name}\" to the clipboard (Ctrl+V pastes it)."
+                    : seg.IsGroup ? $"Deleted the group clip \"{name}\" and everything inside it."
+                        : $"Deleted the clip \"{name}\".";
                 break;
             }
             case TimelineItemKind.Overlay:
                 if (SimpleMode) return;
-                Checkpoint("Delete overlay");
+                Checkpoint(verb + " overlay");
                 tl.Overlays.RemoveAt(idx);
                 Timeline.Selection = TimelineSel.None;
-                status = "Deleted the overlay.";
+                status = cut ? "Cut the overlay to the clipboard (Ctrl+V pastes it)." : "Deleted the overlay.";
                 break;
             case TimelineItemKind.Text:
-                Checkpoint("Delete text");
+                Checkpoint(verb + " text");
                 tl.Texts.RemoveAt(idx);
                 Timeline.Selection = TimelineSel.None;
-                status = "Deleted the text.";
+                status = cut ? "Cut the text to the clipboard (Ctrl+V pastes it)." : "Deleted the text.";
                 break;
             case TimelineItemKind.Audio:
-                Checkpoint("Delete audio clip");
+                Checkpoint(verb + " audio clip");
                 tl.Audio.RemoveAt(idx);
                 Timeline.Selection = TimelineSel.None;
-                status = "Deleted the audio clip.";
+                status = cut ? "Cut the audio clip to the clipboard (Ctrl+V pastes it)." : "Deleted the audio clip.";
                 break;
             default:
                 return;
         }
+        UpdateClipboardMenu();
         ProjectChanged();
         SetStatus(status);
     }

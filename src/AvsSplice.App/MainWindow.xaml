@@ -133,6 +133,11 @@
                 <MenuItem x:Name="UndoItem" Header="_Undo" InputGestureText="Ctrl+Z" Command="Undo" />
                 <MenuItem x:Name="RedoItem" Header="_Redo" InputGestureText="Ctrl+Y" Command="Redo" />
                 <Separator />
+                <MenuItem x:Name="EditCut" Header="Cu_t" InputGestureText="Ctrl+X" Click="OnCutTimelineItem" />
+                <MenuItem x:Name="EditCopy" Header="_Copy" InputGestureText="Ctrl+C" Click="OnCopyTimelineItem" />
+                <MenuItem x:Name="EditPaste" Header="_Paste" InputGestureText="Ctrl+V" Click="OnPasteTimelineItem" />
+                <MenuItem x:Name="EditDuplicate" Header="_Duplicate" InputGestureText="Ctrl+D" Click="OnDuplicateTimelineItem" />
+                <Separator />
                 <MenuItem x:Name="EditAddEmptyClip" Header="Add _empty clip" InputGestureText="E" Click="OnAddEmptyClip" />
                 <MenuItem x:Name="EditAddText" Header="Add _text at playhead" InputGestureText="T" Click="OnAddText" />
                 <MenuItem x:Name="EditAddOverlay" Header="Add _overlay from selected media" Click="OnAddOverlay" />

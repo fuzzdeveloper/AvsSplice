@@ -6,9 +6,26 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Copy/paste of timeline items (M5 follow-up, implemented). `Core/Edits.Clipboard.cs` copies one
+item (segment incl. empty/group clips, overlay/box/blur, text, audio) into an in-process,
+serializable `TimelineClip` payload: deep-cloned model JSON via `ProjectFile.Clone`, plus the
+media refs (`{id, path}`) and the definitions of any referenced group subtree. Pasting clones the
+payload again (the clipboard never changes), resolves each media by id-then-path in the target
+project (missing files refuse the paste and name the file), rescales every frame value when the
+projects use different fps (a throwaway project reuses `Edits.ApplySettings`, so group content,
+clip windows, keyframes and media clamps follow the normal fps rules), and clamps ranges to the
+target media. Video/group clips paste immediately after the clip under the playhead (appended
+past the end); overlays/text/audio start at the playhead on their copied lane or the first free
+one. Copied groups are deep copies with fresh ids and names `Foo copy`, `Foo copy2`, … (nested
+groups get their own copy names; sanitized label uniqueness is enforced). One undo checkpoint per
+paste/cut/duplicate; the pasted item is selected and the playhead moves to its start. App wiring
+is `MainWindow.Clipboard.cs` (Ctrl+C/Ctrl+V/Ctrl+X/Ctrl+D, Edit menu, Help). The clipboard
+survives opening another project. 15 Core + 3 STA window tests; all 398 tests pass. Visual review
+is left to the user (no drag automation).
+
 Scope decisions recorded (no code change): *Non-goals* now lists what is explicitly not being
-done, copy/paste of timeline items and overlay scaling on project-size changes are TBD before
-release, and *Possible future changes* is reordered by priority (export options/codecs first).
+done, overlay scaling on project-size changes is TBD before release, and *Possible future
+changes* is reordered by priority (export options/codecs first).
 
 Custom-code text now renders on a local, rotation-padded RGB32 square with its alignment anchor
 at the centre, rather than a project-sized frame at the final position. Core's `TextCanvas`
@@ -1035,10 +1052,9 @@ prefers qaac, then FDK, then native when picking a default.
 
 ## TBD before release
 
-- **Copy/paste of timeline items.** Not built (no Ctrl+C/Ctrl+V or duplicate command).
-  It is also the way to reuse a text style: copy a text item and change its text.
 - **Overlays scaling with project size changes.** Today only the frame-rate rescale in
   `Edits.ApplySettings` runs, so changing the project size leaves overlay X/Y/W/H alone.
+  (Copy/paste of timeline items is implemented; it is also the way to reuse a text style.)
 
 ## Possible future changes
 
@@ -1076,6 +1092,20 @@ global block.
 
 ## Decisions log
 
+- **Copy/paste is an in-process clipboard with path-resolved media, not the Windows clipboard.**
+  Ctrl+C/Ctrl+V copy and paste the single selected timeline item; Ctrl+X cuts it (copy + the
+  existing delete path, including the group confirmation) and Ctrl+D duplicates it immediately
+  after itself without touching the clipboard. Video and group clips paste immediately after the
+  clip under the playhead (append when the playhead is past the end or the track is empty), so a
+  paste never splits the main track; overlays/text/audio start at the playhead and keep their
+  copied lane when it is free. The payload stores each media's id and path: within a project the
+  id wins, across projects the path is matched (missing files refuse the paste and name the file
+  instead of silently dropping items), and different project frame rates rescale all frame values
+  through the existing `ApplySettings` rules. A group clip carries a deep copy of its whole group
+  subtree with new ids; its name becomes `Foo copy`, then `Foo copy2`, `Foo copy3`, … (a nested
+  copied group gets the same treatment). The clipboard deliberately survives New/Open project so
+  items can be copied between projects; it is not the system clipboard, so cross-app-instance
+  copy is not supported. **Implemented 2026-11.**
 - **Overlays resize from the preview, text does not.** A selected overlay's preview box gets
   eight grips; the opposite edge/corner stays fixed, Shift keeps the starting aspect ratio and
   Escape cancels, and the model changes only on mouse-up (one undo step). Text is not resizable

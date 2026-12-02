@@ -61,8 +61,8 @@ public partial class MainWindow : Window
         RebuildRecentMenu();
 
         Timeline.SeekRequested += OnTimelineSeek;
-        Timeline.SelectionChanged += () => { DropMediaHighlightForTimelinePick(); RefreshInspector(); UpdateGroupButtons(); };
-        Timeline.MultiSelectionChanged += () => { RefreshInspector(); UpdateGroupButtons(); };
+        Timeline.SelectionChanged += () => { DropMediaHighlightForTimelinePick(); RefreshInspector(); UpdateGroupButtons(); UpdateClipboardMenu(); };
+        Timeline.MultiSelectionChanged += () => { RefreshInspector(); UpdateGroupButtons(); UpdateClipboardMenu(); };
         Timeline.EditStarting += label => Checkpoint(label);
         Timeline.Edited += () => ProjectChanged(regenerate: false);
         Timeline.EditCompleted += ScheduleRegenerate;
@@ -298,6 +298,10 @@ public partial class MainWindow : Window
 
         if (ctrl && e.Key == Key.Z) { Undo(); e.Handled = true; return; }
         if (ctrl && e.Key == Key.Y) { Redo(); e.Handled = true; return; }
+        if (ctrl && e.Key == Key.C) { CopySelection(); e.Handled = true; return; }
+        if (ctrl && e.Key == Key.V) { PasteClipboard(); e.Handled = true; return; }
+        if (ctrl && e.Key == Key.X) { CutSelection(); e.Handled = true; return; }
+        if (ctrl && e.Key == Key.D) { DuplicateSelection(); e.Handled = true; return; }
 
         // Ctrl+G is grouping now; "go to frame" moved to Ctrl+J in the preview transport.
         if (ctrl && e.Key == Key.G)
@@ -451,6 +455,8 @@ public partial class MainWindow : Window
         (SimpleMode ? "" : "B\t\tAdd a box\nU\t\tAdd a blur / censor box\n") +
         "Del\t\tDelete the selected timeline item\n" +
         "S\t\tSplit segment at playhead\n" +
+        "Ctrl+C / Ctrl+V\tCopy / paste the selected timeline item\n" +
+        "Ctrl+X / Ctrl+D\tCut / duplicate the selected timeline item\n" +
         (SimpleMode ? "" : "Ctrl+G\t\tGroup the selected timeline items\nCtrl+Shift+G\tUngroup the selected group\nEsc\t\tClear selection / leave group\n") +
         "Up / Down\tSelect the previous / next timeline item\n" +
         "Ctrl+wheel\tZoom timeline in/out\n" +
