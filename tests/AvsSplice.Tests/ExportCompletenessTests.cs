@@ -237,12 +237,12 @@ public class ExportCompletenessTests(ITestOutputHelper output)
         var dialog = Dialog(new AppSettings { SimpleMode = false });
         var grid = (Grid)dialog.FindName("FormatGrid");
         Assert.Equal(2, grid.ColumnDefinitions.Count);
-        Assert.Equal(7, grid.RowDefinitions.Count);
-        Assert.Equal(4, Grid.GetRow((UIElement)dialog.FindName("AudioPanel")));
-        Assert.Equal(5, Grid.GetRow((UIElement)dialog.FindName("ContainerPanel")));
-        Assert.Equal(6, Grid.GetRow((UIElement)((FrameworkElement)dialog.FindName("OutputBox")).Parent));
+        Assert.Equal(9, grid.RowDefinitions.Count);
+        Assert.Equal(5, Grid.GetRow((UIElement)dialog.FindName("AudioPanel")));
+        Assert.Equal(6, Grid.GetRow((UIElement)dialog.FindName("ContainerPanel")));
+        Assert.Equal(7, Grid.GetRow((UIElement)((FrameworkElement)dialog.FindName("OutputBox")).Parent));
         var controls = grid.Children.Cast<FrameworkElement>().Where(e => Grid.GetColumn(e) == 1).ToArray();
-        Assert.Equal(7, controls.Length);
+        Assert.Equal(9, controls.Length);
         grid.Measure(new Size(680, double.PositiveInfinity));
         grid.Arrange(new Rect(new Point(0, 0), grid.DesiredSize));
         double left = controls[0].TranslatePoint(new Point(0, 0), grid).X;
@@ -348,7 +348,7 @@ public class ExportCompletenessTests(ITestOutputHelper output)
     }
 
     private static ExportDialog Dialog(AppSettings settings) => new(settings,
-        new ExportSource(() => (null, "not exporting"), 1, @"C:\video.mp4"), @"C:\unused-test-dir");
+        new ExportSource(() => (null, "not exporting"), 1, @"C:\video.mp4", 30), @"C:\unused-test-dir");
 
     private static void OnSta(Action action)
     {

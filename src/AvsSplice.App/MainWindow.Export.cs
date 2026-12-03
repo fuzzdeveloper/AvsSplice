@@ -27,7 +27,7 @@ public partial class MainWindow
                 return (path, null);
             },
             fps.SecondsFor(g.FrameCount),
-            Path.Combine(baseDir, baseName + ".mp4"));
+            Path.Combine(baseDir, baseName + ".mp4"), g.FrameCount);
 
         new ExportDialog(_settings, timeline, _tempDir) { Owner = this }.ShowDialog();
     }

@@ -8,7 +8,7 @@ using AvsSplice.Core.Export;
 namespace AvsSplice.App.Dialogs;
 
 /// <summary>The timeline to export (script generated on demand).</summary>
-internal sealed record ExportSource(Func<(string? ScriptPath, string? Error)> PrepareScript, double DurationSeconds, string DefaultOutput);
+internal sealed record ExportSource(Func<(string? ScriptPath, string? Error)> PrepareScript, double DurationSeconds, string DefaultOutput, int FrameCount);
 
 public partial class ExportDialog : Window
 {
@@ -31,16 +31,18 @@ public partial class ExportDialog : Window
         if (_simpleMode)
         {
             Width = 620;
-            foreach (var element in new UIElement[] { TuneLabel, TunePanel, AudioLabel, AudioPanel, VideoLabel, VideoPanel, VideoBox, ContainerLabel, ContainerPanel, ExtraPanel })
+            foreach (var element in new UIElement[] { TypeLabel, TypeBox, TuneLabel, TunePanel, AudioLabel, AudioPanel, VideoLabel, VideoPanel, VideoBox, ContainerLabel, ContainerPanel, RangeLabel, RangePanel, ExtraPanel })
                 element.Visibility = Visibility.Collapsed;
         }
         _timeline = timeline;
+        ResetRangeFields();
         _tempDir = tempDir;
         OutputBox.Text = timeline.DefaultOutput;
 
         _draft = settings.Export.Clone();
         if (_simpleMode)
         {
+            _draft.Type = ExportType.Video;
             _draft.Video = VideoEncoder.X264;
             _draft.Container = VideoContainer.Mp4;
             _draft.Tune = "";
@@ -59,6 +61,8 @@ public partial class ExportDialog : Window
         FdkBox.Text = s.FdkVbr.ToString(CultureInfo.InvariantCulture);
         OpusBox.Text = s.OpusBitrateKbps.ToString(CultureInfo.InvariantCulture);
         VorbisBox.Text = s.VorbisQuality.ToString(CultureInfo.InvariantCulture);
+        Mp3Box.Text = s.Mp3BitrateKbps.ToString(CultureInfo.InvariantCulture);
+        TypeBox.SelectedIndex = s.Type == ExportType.AudioOnly ? 1 : 0;
         ExtraBox.Text = s.ExtraArguments;
         Vp9TwoPassBox.IsChecked = s.Vp9TwoPass;
 
@@ -70,7 +74,17 @@ public partial class ExportDialog : Window
         AudioOpus.IsEnabled = !_simpleMode && FfmpegEncoders.Supports(ffmpeg, "libopus");
         AudioVorbis.IsEnabled = !_simpleMode && FfmpegEncoders.Supports(ffmpeg, "libvorbis");
         AudioFfmpeg.IsEnabled = _simpleMode || FfmpegEncoders.Supports(ffmpeg, "aac");
-        foreach (var (button, name) in new[] { (AudioFdk, "libfdk_aac"), (AudioOpus, "libopus"), (AudioVorbis, "libvorbis"), (AudioFfmpeg, "aac") })
+        AudioMp3.IsEnabled = !_simpleMode && FfmpegEncoders.Supports(ffmpeg, "libmp3lame");
+        AudioFlac.IsEnabled = !_simpleMode && FfmpegEncoders.Supports(ffmpeg, "flac");
+        foreach (int bits in new[] { 16, 24 })
+            WavBitsBox.Items.Add(new ComboBoxItem { Content = bits.ToString(CultureInfo.InvariantCulture), Tag = bits,
+                IsEnabled = !_simpleMode && FfmpegEncoders.Supports(ffmpeg, bits == 16 ? "pcm_s16le" : "pcm_s24le") });
+        WavBitsBox.SelectedItem = WavBitsBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (int)i.Tag == s.WavBits && i.IsEnabled)
+            ?? WavBitsBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => i.IsEnabled);
+        AudioWav.IsEnabled = WavBitsBox.Items.Cast<ComboBoxItem>().Any(i => i.IsEnabled);
+        if (!AudioWav.IsEnabled) AudioWav.ToolTip = "The selected ffmpeg build does not include 16- or 24-bit PCM encoding.";
+        AudioWav.Checked += OnAudioChanged;
+        foreach (var (button, name) in new[] { (AudioFdk, "libfdk_aac"), (AudioOpus, "libopus"), (AudioVorbis, "libvorbis"), (AudioFfmpeg, "aac"), (AudioMp3, "libmp3lame"), (AudioFlac, "flac") })
         {
             if (!button.IsEnabled) button.ToolTip = $"The selected ffmpeg build does not include {name}.";
             button.Checked += OnAudioChanged;
@@ -86,6 +100,9 @@ public partial class ExportDialog : Window
             AudioEncoder.FfmpegAac when AudioFfmpeg.IsEnabled => AudioFfmpeg,
             AudioEncoder.Opus when AudioOpus.IsEnabled => AudioOpus,
             AudioEncoder.Vorbis when AudioVorbis.IsEnabled => AudioVorbis,
+            AudioEncoder.Mp3 when AudioMp3.IsEnabled => AudioMp3,
+            AudioEncoder.Flac when AudioFlac.IsEnabled => AudioFlac,
+            AudioEncoder.Wav when AudioWav.IsEnabled => AudioWav,
             _ => haveQaac ? AudioQaac : haveFdk ? AudioFdk : AudioFfmpeg,
         };
         chosen.IsChecked = true;
@@ -105,12 +122,80 @@ public partial class ExportDialog : Window
         }
         VideoBox.SelectedItem = VideoBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (VideoEncoder)i.Tag == s.Video && i.IsEnabled)
             ?? VideoBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => i.IsEnabled);
-        if (VideoBox.SelectedItem is ComboBoxItem item) _draft.Video = (VideoEncoder)item.Tag;
+        if (s.Type == ExportType.Video && VideoBox.SelectedItem is ComboBoxItem item) _draft.Video = (VideoEncoder)item.Tag;
         ContainerBox.SelectedIndex = s.Container == VideoContainer.Mkv ? 1 : 0;
         _ready = true;
         LoadVideoControls();
+        UpdateTypeControls();
         UpdateContainer();
         UpdateAudioControls();
+        UpdateRangeControls();
+    }
+
+    private void ResetRangeFields()
+    {
+        StartFrameBox.Text = "0";
+        EndFrameBox.Text = (_timeline.FrameCount - 1).ToString(CultureInfo.InvariantCulture);
+    }
+
+    private void OnRangeChanged(object sender, RoutedEventArgs e)
+    {
+        if (_ready) UpdateRangeControls();
+    }
+
+    private void OnRangeTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_ready) UpdateRangeHint();
+    }
+
+    private void UpdateRangeControls()
+    {
+        bool entire = _simpleMode || EntireVideoBox.IsChecked == true;
+        StartFrameBox.IsEnabled = EndFrameBox.IsEnabled = !entire;
+        if (entire) ResetRangeFields();
+        UpdateRangeHint();
+    }
+
+    private ExportRange? ReadRange() => _simpleMode || EntireVideoBox.IsChecked == true ? null
+        : ExportRange.Parse(StartFrameBox.Text, EndFrameBox.Text, _timeline.FrameCount);
+
+    private void UpdateRangeHint()
+    {
+        try
+        {
+            var range = ReadRange();
+            RangeHint.Text = DescribeRange(range?.FrameCount ?? _timeline.FrameCount,
+                range?.DurationSeconds(_timeline.FrameCount, _timeline.DurationSeconds) ?? _timeline.DurationSeconds);
+        }
+        catch (InvalidOperationException ex) { RangeHint.Text = "Invalid range"; RangeHint.ToolTip = ex.Message; return; }
+        RangeHint.ToolTip = "End frame is inclusive. Range applies after the final video/audio composition.";
+    }
+
+    private static string DescribeRange(int frames, double seconds)
+    {
+        var duration = TimeSpan.FromSeconds(seconds);
+        string format = duration.TotalHours >= 24 ? @"d\.hh\:mm\:ss\.fff" : @"hh\:mm\:ss\.fff";
+        return $"{frames:N0} {(frames == 1 ? "frame" : "frames")} · {duration.ToString(format, CultureInfo.InvariantCulture)}";
+    }
+
+    private void OnTypeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_ready) return;
+        _draft.Type = TypeBox.SelectedIndex == 1 ? ExportType.AudioOnly : ExportType.Video;
+        if (_draft.Type == ExportType.Video && VideoBox.SelectedItem is ComboBoxItem item) _draft.Video = (VideoEncoder)item.Tag;
+        LoadVideoControls();
+        UpdateTypeControls();
+        UpdateContainer();
+    }
+
+    private void UpdateTypeControls()
+    {
+        bool video = _draft.Type == ExportType.Video;
+        Title = video ? "Export video" : "Export audio";
+        foreach (var control in new UIElement[] { VideoLabel, VideoPanel, ContainerLabel, ContainerPanel })
+            control.Visibility = video && !_simpleMode ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var control in new UIElement[] { QualityLabel, QualityPanel, PresetLabel, PresetPanel })
+            control.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnPresetChanged(object sender, SelectionChangedEventArgs e)
@@ -187,8 +272,8 @@ public partial class ExportDialog : Window
             CrfSlider.Minimum = _simpleMode ? 14 : 0;
             CrfSlider.Maximum = _simpleMode ? 35 : VideoEncoding.MaxCrf(_draft.Video);
             CrfSlider.Value = Math.Clamp(VideoEncoding.Quality(_draft), (int)CrfSlider.Minimum, (int)CrfSlider.Maximum);
-            Vp9TwoPassBox.Visibility = !_simpleMode && _draft.Video == VideoEncoder.Vp9 ? Visibility.Visible : Visibility.Collapsed;
-            bool tune = !_simpleMode && _draft.Video == VideoEncoder.X264;
+            Vp9TwoPassBox.Visibility = !_simpleMode && _draft.Type == ExportType.Video && _draft.Video == VideoEncoder.Vp9 ? Visibility.Visible : Visibility.Collapsed;
+            bool tune = !_simpleMode && _draft.Type == ExportType.Video && _draft.Video == VideoEncoder.X264;
             TuneLabel.Visibility = TunePanel.Visibility = tune ? Visibility.Visible : Visibility.Collapsed;
             PresetLabel.Text = _draft.Video switch
             {
@@ -201,7 +286,9 @@ public partial class ExportDialog : Window
         finally { _loadingControls = false; }
     }
 
-    private AudioEncoder SelectedAudio => AudioOpus.IsChecked == true ? AudioEncoder.Opus
+    private AudioEncoder SelectedAudio => AudioWav.IsChecked == true ? AudioEncoder.Wav
+        : AudioFlac.IsChecked == true ? AudioEncoder.Flac : AudioMp3.IsChecked == true ? AudioEncoder.Mp3
+        : AudioOpus.IsChecked == true ? AudioEncoder.Opus
         : AudioVorbis.IsChecked == true ? AudioEncoder.Vorbis : AudioFdk.IsChecked == true ? AudioEncoder.FdkAac
         : AudioQaac.IsChecked == true ? AudioEncoder.Qaac : AudioEncoder.FfmpegAac;
 
@@ -214,8 +301,9 @@ public partial class ExportDialog : Window
 
     private void UpdateAudioControls()
     {
-        foreach (var (button, box) in new[] { (AudioFfmpeg, AacBox), (AudioFdk, FdkBox), (AudioQaac, QaacBox), (AudioOpus, OpusBox), (AudioVorbis, VorbisBox) })
+        foreach (var (button, box) in new[] { (AudioFfmpeg, AacBox), (AudioFdk, FdkBox), (AudioQaac, QaacBox), (AudioOpus, OpusBox), (AudioVorbis, VorbisBox), (AudioMp3, Mp3Box) })
             box.IsEnabled = button.IsChecked == true && button.IsEnabled;
+        WavBitsBox.IsEnabled = AudioWav.IsChecked == true && AudioWav.IsEnabled;
     }
     private void OnContainerChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -226,11 +314,11 @@ public partial class ExportDialog : Window
 
     private void UpdateContainer()
     {
-        bool forced = VideoEncoding.RequiresMkv(_draft.Video, SelectedAudio);
+        bool forced = _draft.Type == ExportType.Video && VideoEncoding.RequiresMkv(_draft.Video, SelectedAudio);
         _loadingControls = true;
         ContainerBox.IsEnabled = !forced;
         ContainerBox.SelectedIndex = forced || _draft.Container == VideoContainer.Mkv ? 1 : 0;
-        ContainerHint.Text = forced ? "VP9 / Vorbis exports use MKV for compatibility." : "";
+        ContainerHint.Text = forced ? "VP9 / Vorbis / FLAC / PCM exports use MKV for compatibility." : "";
         _loadingControls = false;
         UpdateOutputExtension();
     }
@@ -239,7 +327,7 @@ public partial class ExportDialog : Window
     {
         var s = _draft.Clone();
         s.Audio = SelectedAudio;
-        if (!string.IsNullOrWhiteSpace(OutputBox.Text)) OutputBox.Text = Path.ChangeExtension(OutputBox.Text.Trim().Trim('"'), VideoEncoding.Extension(s));
+        if (!string.IsNullOrWhiteSpace(OutputBox.Text)) OutputBox.Text = Path.ChangeExtension(OutputBox.Text.Trim().Trim('"'), ExportPlan.Extension(s));
     }
 
     private void UpdateCrfHint()
@@ -276,7 +364,7 @@ public partial class ExportDialog : Window
     {
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
-            Filter = VideoEncoding.Extension(ReadContainerSettings()) == ".mkv" ? "MKV video (*.mkv)|*.mkv" : "MP4 video (*.mp4)|*.mp4",
+            Filter = $"{(_draft.Type == ExportType.AudioOnly ? "Audio" : "Video")} (*{ExportPlan.Extension(ReadContainerSettings())})|*{ExportPlan.Extension(ReadContainerSettings())}",
             FileName = Path.GetFileName(OutputBox.Text),
             InitialDirectory = Path.GetDirectoryName(OutputBox.Text),
         };
@@ -290,19 +378,22 @@ public partial class ExportDialog : Window
         if (ffmpeg == null) { ErrorText.Text = "ffmpeg.exe was not found. Set it in File → Options."; return; }
 
         ExportSettings s;
-        try { s = ReadSettings(); }
-        catch (Exception ex) { ErrorText.Text = ex.Message; return; }
-        if (!FfmpegEncoders.Supports(ffmpeg, VideoEncoding.Name(s.Video)))
-        { ErrorText.Text = $"This ffmpeg build does not include {VideoEncoding.Name(s.Video)}."; return; }
-        string? audioName = s.Audio switch
+        ExportRange? range;
+        double duration;
+        try
         {
-            AudioEncoder.FfmpegAac => "aac", AudioEncoder.FdkAac => "libfdk_aac",
-            AudioEncoder.Opus => "libopus", AudioEncoder.Vorbis => "libvorbis", _ => null,
-        };
+            s = ReadSettings();
+            range = ReadRange();
+            duration = range?.DurationSeconds(_timeline.FrameCount, _timeline.DurationSeconds) ?? _timeline.DurationSeconds;
+        }
+        catch (Exception ex) { ErrorText.Text = ex.Message; return; }
+        if (s.Type == ExportType.Video && !FfmpegEncoders.Supports(ffmpeg, VideoEncoding.Name(s.Video)))
+        { ErrorText.Text = $"This ffmpeg build does not include {VideoEncoding.Name(s.Video)}."; return; }
+        string? audioName = AudioEncoding.Name(s);
         if (audioName != null && !FfmpegEncoders.Supports(ffmpeg, audioName))
         { ErrorText.Text = $"This ffmpeg build does not include {audioName}."; return; }
-        if (s.OutputPath.Length == 0 || !Path.IsPathRooted(s.OutputPath)) { ErrorText.Text = "Choose where to save the video."; return; }
-        s.OutputPath = Path.ChangeExtension(s.OutputPath, VideoEncoding.Extension(s));
+        if (s.OutputPath.Length == 0 || !Path.IsPathRooted(s.OutputPath)) { ErrorText.Text = "Choose where to save the export."; return; }
+        s.OutputPath = Path.ChangeExtension(s.OutputPath, ExportPlan.Extension(s));
         OutputBox.Text = s.OutputPath;
         if (File.Exists(s.OutputPath) &&
             MessageBox.Show(this, $"{Path.GetFileName(s.OutputPath)} already exists. Replace it?", "Export",
@@ -316,15 +407,25 @@ public partial class ExportDialog : Window
         _settings.Save();
 
         IReadOnlyList<ExportStep> steps;
+        string? rangeScript = null;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(s.OutputPath)!);
-            steps = ExportPlan.Build(s, script, _tempDir, ffmpeg, Tools.Qaac);
+            string inputScript = script;
+            if (range is { } selected)
+            {
+                // Keep Import's project-relative paths intact; never edit/retrim the source or qaac M4A.
+                rangeScript = Path.Combine(Path.GetDirectoryName(script)!, $".avssplice-export-range-{Environment.ProcessId}-{Guid.NewGuid():N}.avs");
+                File.WriteAllText(rangeScript, selected.Script(script));
+                inputScript = rangeScript;
+            }
+            steps = ExportPlan.Build(s, inputScript, _tempDir, ffmpeg, Tools.Qaac);
         }
         catch (Exception ex)
         {
             ErrorText.Text = ex.Message;
             TryDelete(script);
+            if (rangeScript != null) TryDelete(rangeScript);
             return;
         }
 
@@ -332,12 +433,13 @@ public partial class ExportDialog : Window
         _cts = new CancellationTokenSource();
         _clock.Restart();
         LogBox.Clear();
+        AppendLog($"Range: frames {range?.StartFrame ?? 0}..{range?.EndFrame ?? (_timeline.FrameCount - 1)} (inclusive); {DescribeRange(range?.FrameCount ?? _timeline.FrameCount, duration)}");
         var runner = new ExportRunner();
         runner.Progress += (f, step) => Dispatcher.BeginInvoke(() => ShowProgress(f, step));
         runner.LogLine += line => Dispatcher.BeginInvoke(() => AppendLog(line));
         try
         {
-            await runner.RunAsync(steps, _timeline.DurationSeconds, _cts.Token);
+            await runner.RunAsync(steps, duration, _cts.Token);
             _outputPath = s.OutputPath;
             StepText.Text = $"Finished in {FormatSpan(_clock.Elapsed)} – {Path.GetFileName(s.OutputPath)} ({new FileInfo(s.OutputPath).Length / 1048576.0:0.0} MB)";
             EtaText.Text = "";
@@ -358,6 +460,7 @@ public partial class ExportDialog : Window
         finally
         {
             TryDelete(script);
+            if (rangeScript != null) TryDelete(rangeScript);
             foreach (var f in ExportPlan.TempFiles(_tempDir, steps)) TryDelete(f);
             _cts.Dispose();
             _cts = null;
@@ -374,10 +477,13 @@ public partial class ExportDialog : Window
 
     internal ExportSettings ReadSettings()
     {
-        if (VideoBox.SelectedItem is not ComboBoxItem { IsEnabled: true } || PresetBox.SelectedItem is not string speed)
-            throw new InvalidOperationException("No supported video encoder is available.");
         var s = ReadContainerSettings();
-        VideoEncoding.SetControls(s, (int)CrfSlider.Value, speed);
+        if (s.Type == ExportType.Video)
+        {
+            if (VideoBox.SelectedItem is not ComboBoxItem { IsEnabled: true } || PresetBox.SelectedItem is not string speed)
+                throw new InvalidOperationException("No supported video encoder is available.");
+            VideoEncoding.SetControls(s, (int)CrfSlider.Value, speed);
+        }
         s.OutputPath = OutputBox.Text.Trim().Trim('"');
         s.Tune = _simpleMode || TuneBox.SelectedIndex <= 0 ? "" : (string)TuneBox.SelectedItem;
         s.ExtraArguments = _simpleMode ? "" : ExtraBox.Text.Trim();
@@ -391,7 +497,13 @@ public partial class ExportDialog : Window
             case AudioEncoder.Qaac: s.QaacTvbr = ReadNumber(QaacBox, 0, 127, "qaac quality"); break;
             case AudioEncoder.Opus: s.OpusBitrateKbps = ReadNumber(OpusBox, 6, 512, "Opus bitrate (kbps)"); break;
             case AudioEncoder.Vorbis: s.VorbisQuality = ReadNumber(VorbisBox, -1, 10, "Vorbis quality"); break;
+            case AudioEncoder.Mp3: s.Mp3BitrateKbps = ReadNumber(Mp3Box, 32, 320, "MP3 bitrate (kbps)"); break;
+            case AudioEncoder.Wav:
+                if (WavBitsBox.SelectedItem is not ComboBoxItem { IsEnabled: true } bits)
+                    throw new InvalidOperationException("No supported PCM bit depth is available.");
+                s.WavBits = (int)bits.Tag; break;
         }
+        AudioEncoding.Arguments(s);
         return s;
     }
 

@@ -19,8 +19,8 @@ public sealed class ExportRunner
     public async Task RunAsync(IReadOnlyList<ExportStep> steps, double durationSeconds, CancellationToken ct)
     {
         // Relative weights: video encoding dominates.
-        double[] weights = steps.Select(s => s.Description.StartsWith("Analysing video") ? 0.20
-            : s.Description.StartsWith("Encoding video") ? 0.85 : s.ReportsProgress ? 0.10 : 0.05).ToArray();
+        double[] weights = steps.Select((s, i) => s.Description.StartsWith("Analysing video") ? 0.20
+            : i == steps.Count - 1 ? 0.85 : s.ReportsProgress ? 0.10 : 0.05).ToArray();
         double total = weights.Sum(), done = 0;
 
         for (int i = 0; i < steps.Count; i++)

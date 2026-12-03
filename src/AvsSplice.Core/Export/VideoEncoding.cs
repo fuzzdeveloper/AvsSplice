@@ -41,7 +41,7 @@ public static class VideoEncoding
         }
     }
 
-    public static bool RequiresMkv(VideoEncoder video, AudioEncoder audio) => video == VideoEncoder.Vp9 || audio == AudioEncoder.Vorbis;
+    public static bool RequiresMkv(VideoEncoder video, AudioEncoder audio) => video == VideoEncoder.Vp9 || audio is AudioEncoder.Vorbis or AudioEncoder.Flac or AudioEncoder.Wav;
     public static VideoContainer EffectiveContainer(ExportSettings s) => RequiresMkv(s.Video, s.Audio) ? VideoContainer.Mkv : s.Container;
     public static string Extension(ExportSettings s) => EffectiveContainer(s) == VideoContainer.Mkv ? ".mkv" : ".mp4";
 

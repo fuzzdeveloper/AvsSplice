@@ -10,7 +10,7 @@
             <ResourceDictionary Source="Themes/MainWindowDark.xaml" />
         </ResourceDictionary.MergedDictionaries>
         <RoutedUICommand x:Key="ImportCommand" Text="Import media" />
-        <RoutedUICommand x:Key="ExportCommand" Text="Export video" />
+        <RoutedUICommand x:Key="ExportCommand" Text="Export" />
         <Style x:Key="BarButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Margin" Value="0,0,4,0" />
             <Setter Property="Padding" Value="8,2" />
@@ -121,7 +121,7 @@
                 <MenuItem x:Name="RecentMenu" Header="Recent" />
                 <Separator />
                 <MenuItem Header="_Import media…" InputGestureText="Ctrl+I" Command="{StaticResource ImportCommand}" />
-                <MenuItem Header="_Export video…" InputGestureText="Ctrl+E" Command="{StaticResource ExportCommand}" />
+                <MenuItem x:Name="ExportMenu" Header="_Export…" InputGestureText="Ctrl+E" Command="{StaticResource ExportCommand}" />
                 <Separator />
                 <MenuItem Header="Project _settings…" Click="OnProjectSettings" />
                 <MenuItem x:Name="ProjectCustomCodeMenu" Header="Project _custom code…" Click="OnProjectOpeningCode" />
@@ -670,7 +670,7 @@
                     </TextBlock>
                     <StackPanel Grid.Column="2" Orientation="Horizontal">
                         <Button Style="{StaticResource BarButton}" Content="Zoom to fit" Click="OnZoomTimelineFit" ToolTip="Ctrl+wheel zooms, wheel scrolls" />
-                        <Button x:Name="ExportButton" Style="{StaticResource BarButton}" Content="Export video…" Command="{StaticResource ExportCommand}" ToolTip="Render to video file (Ctrl+E)" />
+                        <Button x:Name="ExportButton" Style="{StaticResource BarButton}" Content="Export…" Command="{StaticResource ExportCommand}" ToolTip="Render to a video or audio file (Ctrl+E)" />
                     </StackPanel>
                 </Grid>
                 <ScrollBar x:Name="TimelineScroll" DockPanel.Dock="Bottom" Orientation="Horizontal" Scroll="OnTimelineScroll" />

@@ -6,6 +6,47 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Export ranges (implemented; UI review left to user). Advanced export's last two-column-grid
+row, below Save as and above Additional arguments, is `Range [Entire video] [start] [end]
+(length)`. Entire video is a checkbox, checked on every open; fields show 0 and the final
+composition's last frame and are disabled, never hidden. Unchecking enables manual start/end
+only; rechecking resets full bounds. No playhead option/copy buttons or saved range/markers.
+End is inclusive; display updates frame count and duration, and invalid/empty/out-of-bounds
+ranges are refused. Same row in video/audio-only; Simple hides it and always exports full.
+A pure `ExportRange` helper builds an export-only AVS wrapper beside the original generated
+script: Import the entire final composition, validate its actual length, then Trim(start,
+length=count). This preserves upstream mix/fades/custom code and relative import context.
+All ffmpeg Avisynth inputs use that same trimmed wrapper. qaac's WAV is already trimmed,
+and the final mux maps trimmed script video plus qaac M4A audio unchanged; VP9 first/second
+passes see the same video range. No additional ffmpeg seeks or double audio trimming.
+Progress/ETA uses selected duration; Details logs bounds/length. Both generated scripts and
+normal audio/statistics temps are cleaned up after success/failure/cancellation. 51 new tests
+include inclusive one-frame exports, all encoders/formats/qaac/two-pass, UTF-8/relative imports,
+rational fps, exact decoded video counts/first colours, and audible full-vs-trimmed PCM sample
+comparison (max error 0 at 30 and 30000/1001 fps). Codec padding can slightly extend reported
+container duration without adding video frames. Clean build; 134 export-focused tests pass.
+No real-app UI automation/full UI regression run, per user. **Export completeness scope is now
+implemented** (still-frame export remains excluded); await the user's UI review.
+
+Audio-only export and shared MP3/FLAC/PCM choices (implemented; UI review left to user).
+Advanced export has Video + audio / Audio only as its first two-column-grid row. Both types
+share the same audio radio rows, with MP3, FLAC, WAV/PCM appended in that order. MP3 uses
+libmp3lame with standard 32–320 kbps rates (default 192); FLAC is lossless without a quality
+control; PCM offers 16/24-bit (default 16). FLAC/PCM now force MKV for video, alongside the
+existing VP9/Vorbis restriction; MP3 can use MP4 or MKV. Audio only collapses every video
+control and the MP4/MKV row, preserves hidden video preferences, and derives output extension
+from audio: AAC/FDK/qaac .m4a, Opus .opus in Ogg, Vorbis .ogg, MP3 .mp3, FLAC .flac, PCM .wav.
+It exports the same generated final audio mix with video discarded, retaining timing,
+volume, fades and silence. qaac already writes M4A: extract WAV then write final M4A directly
+when no extras are supplied; remux only if custom ffmpeg arguments need applying. Detection,
+progress, logs/cancellation/cleanup are reused. Advanced menu/button now say Export…; Simple
+keeps Export video… and always exports video/x264/native AAC/MP4, without optional queries
+or overwriting Advanced type/audio preferences. Added 37 core/real-export tests, plus six
+MP3/FLAC/PCM VP9 cases; verified qaac direct overwrite, all standalone formats, the new audio
+in video/two-pass, and actual WAV samples for placement/volume/fades/silence. Clean build;
+83 export-focused tests pass. No real-app UI automation/full UI regression run, per user.
+At this checkpoint export ranges remained next; now implemented above. Still-frame export remains out of scope.
+
 VP9 optional two-pass constant quality (implemented; phase-1 follow-up). Advanced export now
 shows `Two-pass` beside the encoder dropdown only for libvpx-vp9; Collapsed elsewhere, so it
 occupies no width/margin until shown. Default off, remembered on export and across encoder

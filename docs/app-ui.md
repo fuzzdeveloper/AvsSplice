@@ -392,8 +392,9 @@ item's lane keeps other items, and the height follows.
   hints, plus an **Autosave every … seconds** box (whole number 0–3600, `0` = off; accepted with
   OK/Cancel like the paths, and a non-number is refused with a message box). `ExportDialog`:
   One two-column `FormatGrid` aligns all labels/row layouts above Additional arguments:
-  video encoder (libx264 / libx265 / libvpx-vp9 / libsvtav1 / libaom-av1), quality,
-  preset/speed, x264 tune, audio, then container and Save as. Column 2 uses per-row child
+  export type (Video + audio / Audio only), video encoder
+  (libx264 / libx265 / libvpx-vp9 / libsvtav1 / libaom-av1), quality,
+  preset/speed, x264 tune, audio, then container, Save as and Range. Column 2 uses per-row child
   layouts; individual controls within those layouts need not align across rows.
   CRF slider (0–51 for x264/x265, 0–63 otherwise) has changing quality hints for every encoder.
   Approximate bucket boundaries (visually lossless / high / good / smaller-file): x264
@@ -409,21 +410,46 @@ item's lane keeps other items, and the height follows.
   Pass 1 uses libvpx's default speed and no custom arguments; additional ffmpeg arguments
   apply only on pass 2. Details/progress label both passes, and the unique pass log is cleaned
   up on success/failure/cancellation. Real UI review of the checkbox is left to the user.
-  SVT exports as 8-bit 4:2:0. Audio rows: native AAC / FDK AAC / qaac / libopus / libvorbis,
-  with unavailable choices disabled and explanatory tooltips. Only the selected available
-  audio encoder's numeric box is enabled, and only that control is validated. VP9 or Vorbis forces/disables MKV selection,
+  SVT exports as 8-bit 4:2:0. Shared audio rows, in order: native AAC / FDK AAC / qaac /
+  libopus / libvorbis / libmp3lame (MP3) / FLAC (lossless) / WAV/PCM (16- or 24-bit).
+  MP3 defaults to 192 kbps, accepting standard rates 32–320; FLAC needs no quality control;
+  PCM defaults to 16-bit. Unavailable choices are disabled with explanatory tooltips. Only
+  the selected available encoder's bitrate/quality/depth control is enabled and validated.
+  VP9, Vorbis, FLAC or PCM forces/disables MKV selection for video exports,
   explains why, and changes the output suffix; leaving those encoders restores the user's
   chosen container. Opus is supported in MP4 with the current ffmpeg build. Additional output
   arguments use double quotes, override encoding defaults, and refuse app-managed pipeline
   options; for qaac they affect the final ffmpeg pass, not qaac's separate audio encoding.
+  Audio only collapses all video controls (including CRF/preset/tune/two-pass) and the entire
+  MP4/MKV row, without overwriting video preferences. Title becomes `Export audio`; Save as
+  and its file picker follow the shared audio choice: AAC/FDK/qaac .m4a, Opus .opus (Ogg),
+  Vorbis .ogg, MP3 .mp3, FLAC .flac, PCM .wav. All export the final timeline's mixed audio,
+  including silence/volume/fades; no video encoder is required. qaac writes final M4A directly
+  without custom arguments; with extras it writes temporary M4A then ffmpeg remuxes audio
+  only (copy AAC) to apply them. Export type and audio controls are shared preferences, saved
+  on export. Advanced shell menu/button say `Export…`, Simple keeps `Export video…`.
+  Range is one Advanced-only row below Save as and above Additional arguments: `Entire video`
+  checkbox, start/end TextBoxes, frame-count/duration display, all in column 2. The checkbox
+  starts checked on every open; fields are populated with 0 and the final composition's last
+  frame, remain visible but disabled, and reset to those full bounds when rechecked. Unticking
+  enables manual frame entry; no playhead choice/copy buttons or persistent timeline markers.
+  End is inclusive, with field tooltips/automation names explaining the bounds. Length updates
+  while typing; invalid text/bounds show `Invalid range` with a reason tooltip, and Export
+  refuses them. Range is shared by video and audio-only but is not saved in preferences.
+  It trims the complete generated composition once in an export-only AviSynth wrapper, so
+  qaac extraction and both VP9 passes all see the same range; qaac M4A is never trimmed twice.
+  Details records selected bounds/length; progress/ETA uses selected duration. Both source
+  and wrapper scripts are deleted after success/failure/cancellation. Codec packet padding
+  can slightly extend container-reported duration without adding video frames.
   Preferences are drafts until export; progress/ETA, Details commands/log, Play / Show in
   folder remain. Advanced width 720, capped height with scrolling; Simple keeps width 620,
-  its original CRF 14–35/x264 presets, and hides encoder/container/tune/audio/extra rows.
+  its original CRF 14–35/x264 presets, and hides type/encoder/container/tune/audio/range/extra rows.
   Simple exports always use x264/native AAC/MP4, no tune or extra arguments, without querying
   optional encoders on open or replacing Advanced preferences. Real UI checks covered
   switching/forced MKV, x265+Vorbis+quoted metadata, Simple x264/AAC export, and the follow-up
   aligned layout/quality hints/disabled irrelevant audio boxes.
-  Range/audio-only export are next; still-frame export is explicitly out of scope. `CustomCodeDialog`
+  Audio-only/range UI review is left to the user; no real-app automation was run for these
+  changes. Export completeness is implemented; still-frame export is explicitly out of scope. `CustomCodeDialog`
   is the resizable monospaced editor shared by project opening code and every item's code: title
   names the scope, a hint says when the code runs, and Apply/OK/Cancel edit a draft. Apply commits
   one undoable project edit (only when the normalised text changed) and regenerates/reloads the

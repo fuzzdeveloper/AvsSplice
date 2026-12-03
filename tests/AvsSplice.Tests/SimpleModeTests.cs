@@ -150,7 +150,7 @@ public class SimpleModeTests
         settings.Export.Tune = "grain";
         settings.Export.Audio = AudioEncoder.Qaac;
         var before = JsonSerializer.Serialize(settings);
-        var source = new ExportSource(() => (null, "not exporting in this test"), 1, @"C:\video.mp4");
+        var source = new ExportSource(() => (null, "not exporting in this test"), 1, @"C:\video.mp4", 30);
         var dialog = new ExportDialog(settings, source, @"C:\unused-test-dir");
         foreach (string name in new[] { "TuneLabel", "TunePanel", "AudioLabel", "AudioPanel" })
             Assert.Equal(Visibility.Collapsed, ((UIElement)dialog.FindName(name)).Visibility);

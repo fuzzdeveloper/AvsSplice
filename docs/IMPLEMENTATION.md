@@ -412,10 +412,10 @@ function ProjectAudioSource(string source, int "track", bool "cache", string "ca
 ### Export
 
 - `Export/ExportPlan` + `ExportRunner`: selected video encoder → MP4/MKV, with final-pass
-  native AAC / FDK AAC / libopus / libvorbis, or the original qaac pipeline (ffmpeg → float
+  native AAC / FDK AAC / libopus / libvorbis / libmp3lame / FLAC / PCM, or the original qaac pipeline (ffmpeg → float
   WAV, qaac `-q2 -V<n>`, ffmpeg video + copy AAC). `VideoEncoding` maps encoder enum to ffmpeg
   name and encoder-specific CRF/preset/speed options (VP9/AOM use `-b:v 0`; SVT uses yuv420p).
-  `ExportSettings` remembers quality/speed separately for each encoder. VP9 or Vorbis forces MKV
+  `ExportSettings` remembers quality/speed separately for each encoder. VP9, Vorbis, FLAC or PCM forces MKV
   by the agreed compatibility policy; otherwise use the chosen container. Explicit output muxer;
   MP4 alone defaults to `-movflags +faststart`. Opus defaults to 48 kHz resampling.
   Script input forces `-f avisynth` (newer ffmpeg builds do not reliably auto-detect `.avs`).
@@ -425,6 +425,37 @@ function ProjectAudioSource(string source, int "track", bool "cache", string "ca
   `ExportFailedException` with the log tail. The temporary export script
   is written into the project folder (unique hidden name, deleted after the run) so user code's
   relative paths resolve the same way as in preview.
+- `Export/ExportRange`: validated inclusive start/end converted to explicit nonempty count;
+  invariant integer parsing, overflow/bounds checks, selected duration derived from source
+  frame count/duration (preserves rational fps). `Script(sourcePath)` is a pure, UTF-8-safe
+  wrapper: Import full composition, assert selected end exists, then `Trim(start, length=count)`.
+  ExportDialog writes it beside the generated source script, leaving project-relative imports
+  and the source's final `return` untouched. Every Avisynth input in ExportPlan gets the same
+  wrapper path: trimmed WAV for qaac, matching video for its final mux, and both VP9 passes.
+  qaac M4A is already trimmed and is copied without additional seek/trim options. Audio-only
+  also uses this wrapper. Entire export skips it; Simple always skips it.
+  `ExportSource` now carries captured final FrameCount as well as duration. Range is dialog-only
+  state (no new saved settings); opened/rechecked Entire video populates 0..last, with visible
+  disabled fields. Selected duration drives progress/ETA; Details logs bounds/length. Source
+  and wrapper are cleaned up on preparation error, success, failure or cancellation; audio/
+  statistics cleanup is unchanged. Codec padding may extend container duration; tests verify
+  exact decoded video frames and pre-encode/WAV sample counts rather than packet duration alone.
+- `Export/AudioEncoding` centralises shared audio encoder names/options and standalone formats:
+  AAC/FDK/qaac → M4A (`ipod` muxer), Opus → .opus/Ogg, Vorbis → .ogg, MP3 → .mp3,
+  FLAC → .flac, PCM → .wav. `Mp3BitrateKbps` defaults to 192 (standard rates 32–320);
+  `WavBits` defaults to 16 (16/24 supported). `AudioEncoder` values are appended, preserving
+  old settings' numeric values. `ExportSettings.Type` defaults to Video for old settings.
+  `ExportPlan.Extension` chooses video or standalone audio suffix; video container policy
+  is ignored for AudioOnly. The dialog shares audio preferences between both types and
+  preserves hidden video settings; Simple always forces Video without overwriting Type.
+- `ExportPlan.BuildAudioOnly`: feeds the same generated script to ffmpeg with input/output
+  `-vn` and strict audio-only mapping (`0:a:0`), so it ignores video frames and requires audio.
+  No video encoder/options, two-pass or video muxer. WAV adds `-rf64 auto` for long exports;
+  AAC defaults to fast-start M4A. qaac extracts float WAV, then writes final M4A directly when
+  no extras exist; otherwise it writes temp M4A and a final ffmpeg audio-copy remux applies
+  custom arguments. qaac 2.67's native M4A output and overwrite behaviour were runtime-tested.
+  Existing temp cleanup/progress/logging/cancellation are reused; final audio/qaac step has
+  the same main weight as final video, rather than treating standalone qaac as a prep step.
 - VP9 `ExportSettings.Vp9TwoPass` (default false) adds `-pass 1 -an -f null NUL` before the
   final `-pass 2` encode, keeping CRF/`-b:v 0` constant-quality mode. Pass 1 omits `-cpu-used`
   (libvpx's default avoids the >4 first-pass single-core slowdown) and all custom arguments;
@@ -498,7 +529,7 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   peers, status lines, dialogs and the inspector all use them.
 - Simple mode hides overlay/group UI and Script without mutating the project.
 
-## Tests (`tests/AvsSplice.Tests`, 520 tests, ~16 s)
+## Tests (`tests/AvsSplice.Tests`, 614 tests)
 
 - `ClipboardTests` (15): copy/paste/duplicate of every item kind, placement rules, deep group
   copies and `Foo copy`/`Foo copy2` naming, keyframes/custom code/transitions, cross-project
@@ -582,10 +613,27 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 - `SimpleModeTests` (29): timing conversion/validation/round-trip/high-fps preservation,
   app-mode JSON, STA-WPF dialog-OK checks for hidden overlay geometry/selection, hidden project
   format and Simple export visibility; unshown panels cover consistent units and tooltips.
-- `Vp9TwoPassTests`: 19 cases covering audio-free/null first pass, no custom arguments or
+- `ExportRangeTests`: 51 cases (23 parsing/bounds/count/duration/script checks, 28 runtime cases).
+  Tests inclusive first/last one-frame bounds, integer limits/invalid input, default/empty range,
+  fractional fps, UTF-8/relative imports; 13 video exports cover all video encoders, qaac and
+  VP9 two-pass, exact decoded frame counts and correct first-frame colour. Ten audio exports
+  cover every audio choice, direct qaac/remux and one-frame PCM. Full-vs-trimmed audible WAV
+  samples match exactly at 30 and 30000/1001 fps, retaining upstream clip volume/fades.
+  Runtime range guard and trimmed qaac/two-pass failure/cancellation verify temp cleanup.
+  Latest validation: clean build and 134 export-focused tests pass (~9 s); no UI automation
+  or full UI regression suite run (user handles UI review).
+- `AudioExportTests`: 37 core/real-export cases (no UI automation), covering format/encoder
+  mapping, no video options/validation on AudioOnly, direct qaac vs extras-only remux,
+  MP3/FLAC/PCM video container policy, supported rates/depth, old/new settings round-trip,
+  ten standalone exports checked for no video/audio codec/rate/channels/metadata/PCM depth,
+  five video exports with the new audio encoders, audible WAV sample checks for placement,
+  clip volume/fades/silence, and qaac failure/cancellation-after-extraction cleanup.
+  Audio-only checkpoint: clean build and 83 export-focused tests passed (~5 s). Full suite/UI
+  regression tests were not rerun for audio-only; user requested to handle UI review.
+- `Vp9TwoPassTests`: 25 cases covering audio-free/null first pass, no custom arguments or
   selected speed on pass 1, shared/unique logs and exact cleanup, all audio pipelines,
   non-VP9/single-pass guards, collapsed checkbox width/state and Simple preference preservation,
-  five real two-pass exports (AAC/FDK/qaac/Opus/Vorbis) checked for 12 decoded frames/audio/title,
+  eight real two-pass exports (AAC/FDK/qaac/Opus/Vorbis/MP3/FLAC/PCM) checked for 12 decoded frames/audio/title,
   and real pass-2 failure/cancellation-between-passes with log cleanup. Physical UI left to user.
 - `ExportCompletenessTests`: 52 cases covering encoder-specific arguments, container policy,
   quoted/custom options and reserved-option refusals, whole-list cache/same-size replacement

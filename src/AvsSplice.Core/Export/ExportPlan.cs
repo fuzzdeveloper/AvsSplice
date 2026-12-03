@@ -12,14 +12,21 @@ public enum AudioEncoder
     Qaac,
     Opus,
     Vorbis,
+    Mp3,
+    Flac,
+    Wav,
 }
 
 public enum VideoEncoder { X264, X265, Vp9, SvtAv1, AomAv1 }
 public enum VideoContainer { Mp4, Mkv }
+public enum ExportType { Video, AudioOnly }
 
 public sealed class ExportSettings
 {
     public string OutputPath { get; set; } = "";
+    public ExportType Type { get; set; } = ExportType.Video;
+    public int Mp3BitrateKbps { get; set; } = 192;
+    public int WavBits { get; set; } = 16;
     public VideoEncoder Video { get; set; } = VideoEncoder.X264;
     public VideoContainer Container { get; set; } = VideoContainer.Mp4;
     public string ExtraArguments { get; set; } = "";
@@ -55,14 +62,16 @@ public sealed class ExportSettings
 public sealed record ExportStep(string Description, string Exe, IReadOnlyList<string> Args, bool ReportsProgress);
 
 /// <summary>
-/// Commands that render a script to MP4/MKV with the selected video/audio encoders.
-/// qaac uses audio extraction → AAC → video + mux. VP9 optionally analyses video first.
+/// Commands that render a script to MP4/MKV or standalone audio with selected encoders.
+/// qaac extracts WAV then encodes AAC; video/custom arguments require a final mux.
+/// VP9 optionally analyses video first.
 /// </summary>
 public static class ExportPlan
 {
     public static IReadOnlyList<ExportStep> Build(ExportSettings s, string scriptPath, string tempDir, string ffmpeg, string? qaac)
     {
         var extra = FfmpegArguments.Parse(s.ExtraArguments);
+        if (s.Type == ExportType.AudioOnly) return BuildAudioOnly(s, scriptPath, tempDir, ffmpeg, qaac, extra);
         var steps = new List<ExportStep>();
         string wav = Path.Combine(tempDir, "export-audio.wav");
         string m4a = Path.Combine(tempDir, "export-audio.m4a");
@@ -74,25 +83,15 @@ public static class ExportPlan
         {
             if (qaac == null) throw new InvalidOperationException("qaac was not found – choose native or FDK AAC, or set the qaac path in Options.");
             steps.Add(new ExportStep("Extracting audio", ffmpeg,
-                [.. common, "-f", "avisynth", "-i", scriptPath, "-vn", "-c:a", "pcm_f32le", "-rf64", "auto", "-progress", "pipe:1", wav], true));
+                [.. common, "-vn", "-f", "avisynth", "-i", scriptPath, "-map", "0:a:0", "-vn", "-c:a", "pcm_f32le", "-rf64", "auto", "-progress", "pipe:1", wav], true));
             steps.Add(new ExportStep("Encoding audio (qaac)", qaac,
                 ["-q2", "-V" + s.QaacTvbr.ToString(CultureInfo.InvariantCulture), wav, "-o", m4a], false));
             video.AddRange(["-i", m4a, "-map", "0:v:0", "-map", "1:a:0", "-c:a", "copy"]);
         }
-        else if (s.Audio == AudioEncoder.FdkAac)
-        {
-            video.AddRange(["-map", "0:v:0", "-map", "0:a:0?", "-c:a", "libfdk_aac", "-vbr", s.FdkVbr.ToString(CultureInfo.InvariantCulture)]);
-        }
         else
         {
             video.AddRange(["-map", "0:v:0", "-map", "0:a:0?"]);
-            video.AddRange(s.Audio switch
-            {
-                AudioEncoder.FfmpegAac => ["-c:a", "aac", "-b:a", Number(s.AacBitrateKbps) + "k"],
-                AudioEncoder.Opus => ["-c:a", "libopus", "-b:a", Number(s.OpusBitrateKbps) + "k", "-ar", "48000"],
-                AudioEncoder.Vorbis => ["-c:a", "libvorbis", "-q:a", Number(s.VorbisQuality)],
-                _ => throw new InvalidOperationException("Unknown audio encoder."),
-            });
+            video.AddRange(AudioEncoding.Arguments(s));
         }
 
         var encoding = VideoEncoding.Arguments(s);
@@ -115,6 +114,41 @@ public static class ExportPlan
         video.AddRange(["-f", container == VideoContainer.Mp4 ? "mp4" : "matroska", "-progress", "pipe:1", s.OutputPath]);
         string description = twoPass ? "Encoding video (libvpx-vp9 pass 2/2)" : $"Encoding video ({VideoEncoding.Name(s.Video)})";
         steps.Add(new ExportStep(description, ffmpeg, video, true));
+        return steps;
+    }
+
+    public static string Extension(ExportSettings s) => s.Type == ExportType.AudioOnly ? AudioEncoding.Extension(s.Audio) : VideoEncoding.Extension(s);
+
+    private static IReadOnlyList<ExportStep> BuildAudioOnly(ExportSettings s, string scriptPath, string tempDir,
+        string ffmpeg, string? qaac, IReadOnlyList<string> extra)
+    {
+        var steps = new List<ExportStep>();
+        string[] common = ["-hide_banner", "-nostdin", "-y"];
+        var args = new List<string>(common);
+        if (s.Audio == AudioEncoder.Qaac)
+        {
+            if (qaac == null) throw new InvalidOperationException("qaac was not found – choose another audio encoder or set its path in Options.");
+            string wav = Path.Combine(tempDir, "export-audio.wav");
+            string m4a = extra.Count == 0 ? s.OutputPath : Path.Combine(tempDir, "export-audio.m4a");
+            steps.Add(new ExportStep("Extracting audio", ffmpeg,
+                [.. common, "-vn", "-f", "avisynth", "-i", scriptPath, "-map", "0:a:0", "-vn",
+                    "-c:a", "pcm_f32le", "-rf64", "auto", "-progress", "pipe:1", wav], true));
+            steps.Add(new ExportStep("Encoding audio (qaac)", qaac,
+                ["-q2", "-V" + Number(s.QaacTvbr), wav, "-o", m4a], false));
+            if (extra.Count == 0) return steps; // qaac already writes M4A; no unnecessary remux.
+            args.AddRange(["-i", m4a, "-map", "0:a:0", "-vn", "-c:a", "copy"]);
+        }
+        else
+        {
+            // Also discard video on input, so the AviSynth demuxer need not request its frames.
+            args.AddRange(["-vn", "-f", "avisynth", "-i", scriptPath, "-map", "0:a:0", "-vn"]);
+            args.AddRange(AudioEncoding.Arguments(s));
+        }
+        if (AudioEncoding.Extension(s.Audio) == ".m4a") args.AddRange(["-movflags", "+faststart"]);
+        if (s.Audio == AudioEncoder.Wav) args.AddRange(["-rf64", "auto"]);
+        args.AddRange(extra);
+        args.AddRange(["-f", AudioEncoding.Muxer(s.Audio), "-progress", "pipe:1", s.OutputPath]);
+        steps.Add(new ExportStep(s.Audio == AudioEncoder.Qaac ? "Writing audio (M4A)" : $"Encoding audio ({AudioEncoding.Name(s)})", ffmpeg, args, true));
         return steps;
     }
 

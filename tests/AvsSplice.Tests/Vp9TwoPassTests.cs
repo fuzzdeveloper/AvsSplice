@@ -21,6 +21,9 @@ public class Vp9TwoPassTests(ITestOutputHelper output)
     [InlineData(AudioEncoder.Qaac)]
     [InlineData(AudioEncoder.Opus)]
     [InlineData(AudioEncoder.Vorbis)]
+    [InlineData(AudioEncoder.Mp3)]
+    [InlineData(AudioEncoder.Flac)]
+    [InlineData(AudioEncoder.Wav)]
     public void PlanUsesAudioFreeAnalysisAndCustomArgumentsOnlyOnFinalPass(AudioEncoder audio)
     {
         var s = new ExportSettings { Video = VideoEncoder.Vp9, Vp9TwoPass = true, Vp9Speed = 8, Audio = audio,
@@ -93,7 +96,7 @@ public class Vp9TwoPassTests(ITestOutputHelper output)
         var settings = new AppSettings { SimpleMode = false };
         settings.Export.Audio = AudioEncoder.FfmpegAac;
         settings.Export.Vp9TwoPass = true;
-        var source = new ExportSource(() => (null, "not exporting"), 1, @"C:\video.mp4");
+        var source = new ExportSource(() => (null, "not exporting"), 1, @"C:\video.mp4", 30);
         var dialog = new ExportDialog(settings, source, @"C:\unused");
         var video = (ComboBox)dialog.FindName("VideoBox");
         var panel = (DockPanel)dialog.FindName("VideoPanel");
@@ -135,6 +138,9 @@ public class Vp9TwoPassTests(ITestOutputHelper output)
     [InlineData(AudioEncoder.Qaac)]
     [InlineData(AudioEncoder.Opus)]
     [InlineData(AudioEncoder.Vorbis)]
+    [InlineData(AudioEncoder.Mp3)]
+    [InlineData(AudioEncoder.Flac)]
+    [InlineData(AudioEncoder.Wav)]
     public async Task RealTwoPassExportsRetainAudioAndCleanupLogs(AudioEncoder audio)
     {
         if (!HaveTools(audio)) return;
@@ -156,7 +162,8 @@ public class Vp9TwoPassTests(ITestOutputHelper output)
             Assert.True(File.Exists(log), "VP9 first-pass statistics were not written at the explicit prefix");
             var info = await new MediaProber(Tools.Ffprobe!).ProbeAsync(s.OutputPath);
             Assert.Equal("vp9", info.VideoCodec);
-            Assert.Equal(audio == AudioEncoder.Opus ? "opus" : audio == AudioEncoder.Vorbis ? "vorbis" : "aac", info.AudioCodec);
+            Assert.Equal(audio switch { AudioEncoder.Opus => "opus", AudioEncoder.Vorbis => "vorbis", AudioEncoder.Mp3 => "mp3",
+                AudioEncoder.Flac => "flac", AudioEncoder.Wav => "pcm_s16le", _ => "aac" }, info.AudioCodec);
             Assert.Equal((128, 96), (info.Width, info.Height));
             Assert.InRange(info.DurationSeconds, 0.39, 0.5);
             string probe = await Probe(s.OutputPath, cts.Token);
@@ -202,7 +209,7 @@ public class Vp9TwoPassTests(ITestOutputHelper output)
 
     private bool HaveTools(AudioEncoder audio)
     {
-        string name = audio switch { AudioEncoder.Opus => "libopus", AudioEncoder.Vorbis => "libvorbis", AudioEncoder.FdkAac => "libfdk_aac", _ => "aac" };
+        string name = AudioEncoding.Name(new ExportSettings { Audio = audio }) ?? "aac";
         bool found = Tools.Ffprobe != null && FfmpegEncoders.Supports(Tools.Ffmpeg, "libvpx-vp9")
             && (audio == AudioEncoder.Qaac ? Tools.Qaac != null : FfmpegEncoders.Supports(Tools.Ffmpeg, name));
         if (!found) output.WriteLine("SKIPPED: required tools/encoders unavailable");
