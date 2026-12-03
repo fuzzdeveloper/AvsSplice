@@ -300,7 +300,7 @@ public sealed class ScriptGenerator
             Line($"function {name}(clip {Prefix}custom_input) {{");
             _indent = "    ";
             Line($"last = {Prefix}custom_input");
-            EmitUserCode(code, "    ");
+            EmitUserCode(code, "");
             Line("return last");
             _indent = "";
             Line("}");
@@ -524,6 +524,7 @@ public sealed class ScriptGenerator
         }
 
         Line("# ---- main track ----");
+        bool single = d.Valid.Count == 1;
         for (int i = 0; i < d.Valid.Count; i++)
         {
             var seg = d.Valid[i];
@@ -533,16 +534,17 @@ public sealed class ScriptGenerator
             d.Vars.Add(sv);
 
             string label = seg.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
-            var source = new List<string>();
+            string source;
             if (seg.IsGroup)
             {
                 var g = _project.FindGroup(seg.GroupId)!;
-                source.Add($"{GroupCall(g)}.Trim({seg.In}, length={srcLen})");
+                source = $"{GroupCall(g)}.Trim({seg.In}, length={srcLen})";
             }
             else if (seg.IsEmpty)
             {
-                source.Add($"BlankClip(length={(long)seg.Out + 1}, width={_s.Width}, height={_s.Height}, fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, " +
-                           $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\", color={Color(seg.EmptyColor!.Value)})");
+                // Uniform colour: generate exactly the frames used instead of trimming a longer clip.
+                source = $"BlankClip(length={srcLen}, width={_s.Width}, height={_s.Height}, fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, " +
+                         $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\", color={Color(seg.EmptyColor!.Value)})";
             }
             else
             {
@@ -550,7 +552,7 @@ public sealed class ScriptGenerator
                     Warn(ScriptProblemKind.Video, sv, $"{media.FileName} ends at frame {seg.Out}, past the end of the media ({(media.IsMeasured(_s.Fps) ? "" : "~")}{total} frames).");
                 var fit = seg.Fit ?? _s.Fit;
                 var crop = NormCrop(seg.Crop);
-                source.Add(_sources.First(x => x.Media == media && x.Fit == fit && x.Crop == crop).Var);
+                source = $"{_sources.First(x => x.Media == media && x.Fit == fit && x.Crop == crop).Var}.Trim({seg.In}, length={srcLen})";
             }
 
             var fx = new List<string>();
@@ -571,16 +573,45 @@ public sealed class ScriptGenerator
             int segLen = d.Lengths[seg];
             string extra = notes.Count > 0 ? $" ({string.Join(", ", notes)}: {segLen} frames)" : "";
             string what = seg.IsGroup ? "group" : seg.IsEmpty ? "Empty clip" : media!.FileName;
-            string expr = seg.IsGroup
-                ? $"{source[0]}{string.Concat(fx)}"
-                : $"{source[0]}.Trim({seg.In}, length={srcLen}){string.Concat(fx)}";
-            Line($"{sv} = {expr}  # seg {i + 1}{label}: {what} [{seg.In}..{seg.In + srcLen - 1}]{extra}");
-            if (HasCode(seg.CustomCode)) Line($"{sv} = {CustomName(seg)}({sv})  # custom code");
+            string expr = source + string.Concat(fx);
+            string comment = $"  # seg {i + 1}{label}: {what} [{seg.In}..{seg.In + srcLen - 1}]{extra}";
+            if (HasCode(seg.CustomCode))
+            {
+                expr = $"{CustomName(seg)}({expr})";
+                comment += " + custom code";
+            }
+            // A lone segment is the timeline: write it as a bare statement (it becomes `last`).
+            Line(single ? expr + comment : $"{sv} = {expr}{comment}");
         }
-        Line();
 
         length = d.Lengths[d.Valid[0]];
-        Line($"last = {d.Vars[0]}");
+        if (!single) Line();
+
+        // Joins are written as few statements as possible: cuts chain with ++, consecutive
+        // dissolves of the same length share one multi-clip Dissolve (AviSynth applies it pairwise,
+        // left to right). A dissolve or fade after a cut starts a new statement from `last`.
+        string head = d.Vars[0];
+        List<string>? dissolve = null;
+        int dissolveFrames = 0;
+        var tail = new List<string>();
+        void Flush()
+        {
+            var fragments = new List<string>();
+            int pieces = tail.Count + 1;
+            if (dissolve != null)
+            {
+                pieces += dissolve.Count - 1;
+                for (int k = 0; k < dissolve.Count; k++)
+                    fragments.Add(k == 0 ? $"Dissolve({dissolve[k]},"
+                        : k == dissolve.Count - 1 ? $" {dissolve[k]}, {dissolveFrames})" : $" {dissolve[k]},");
+            }
+            else fragments.Add(head);
+            fragments.AddRange(tail.Select(t => " ++ " + t));
+            EmitWrapped(fragments, pieces);
+            head = "last";
+            dissolve = null;
+            tail.Clear();
+        }
         for (int i = 1; i < d.Valid.Count; i++)
         {
             var prev = d.Valid[i - 1];
@@ -599,7 +630,13 @@ public sealed class ScriptGenerator
                         Warn(ScriptProblemKind.Video, "", $"Dissolve between segments {i} and {i + 1} shortened from {n} to {max} frames (segments too short).");
                         n = max;
                     }
-                    Line($"last = Dissolve(last, {sv}, {n})");
+                    if (tail.Count == 0 && dissolve != null && dissolveFrames == n) dissolve.Add(sv);
+                    else
+                    {
+                        if (tail.Count > 0 || dissolve != null) Flush();
+                        dissolve = [head, sv];
+                        dissolveFrames = n;
+                    }
                     length += curLen - n;
                     break;
                 }
@@ -609,16 +646,20 @@ public sealed class ScriptGenerator
                     int nIn = Math.Min(t.Frames, curLen);
                     if (nOut < t.Frames || nIn < t.Frames)
                         Warn(ScriptProblemKind.Video, "", $"Fade between segments {i} and {i + 1} shortened (segments too short).");
-                    Line($"last = last.FadeOut0({nOut}, color={Color(t.Color)}) ++ {sv}.FadeIn0({nIn}, color={Color(t.Color)})");
+                    // The fade-out covers everything joined so far, so it needs a single clip to apply to.
+                    if (tail.Count > 0 || dissolve != null) Flush();
+                    head = $"{head}.FadeOut0({nOut}, color={Color(t.Color)})";
+                    tail.Add($"{sv}.FadeIn0({nIn}, color={Color(t.Color)})");
                     length += curLen;
                     break;
                 }
                 default:
-                    Line($"last = last ++ {sv}");
+                    tail.Add(sv);
                     length += curLen;
                     break;
             }
         }
+        if (!single) Flush();
 
         EmitOverlays(length, d.Audio, d.Texts, d.Overlays, d.Tl);
         return length;
@@ -686,37 +727,36 @@ public sealed class ScriptGenerator
             }
 
             string pic = $"{Prefix}ov_pic_{k}";
-            var (pw, ph) = EmitOverlayPicture(pic, o, media, n, ov);
             bool hasCode = HasCode(o.CustomCode);
+            var motion = MotionKeys(o, n);
+            bool masked = hasCode || o.Mask != OverlayMask.None || o.FadeIn > 0 || o.FadeOut > 0;
+            string what = o.Kind == OverlayKind.Box ? "box" : "picture";
+            string label = o.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
+            string mode = o.Mode.ToString().ToLowerInvariant();
+            Line($"# overlay {k}{label}: {what} at frames {s}..{e} ({mode}{(masked ? ", masked" : "")}{(motion != null ? ", animated" : "")})");
+
+            var (pw, ph) = EmitOverlayPicture(pic, o, media, n, ov);
             string? mask;
             if (hasCode)
             {
                 if (o.Mask == OverlayMask.None)
-                {
-                    Line($"{pic} = {pic}.ConvertToRGB32().ResetMask()  # custom code: opaque input alpha");
-                }
+                    Line($"{pic} = {CustomName(o)}({pic}.ConvertToRGB32().ResetMask())  # custom code (opaque input alpha)");
                 else if (o.Mask == OverlayMask.Alpha)
-                {
-                    Line($"{pic} = {pic}.ConvertToRGB32()  # custom code: preserve input alpha");
-                }
+                    Line($"{pic} = {CustomName(o)}({pic}.ConvertToRGB32())  # custom code (input alpha kept)");
                 else
                 {
                     string inMask = $"{Prefix}ov_inmask_{k}";
                     EmitOverlayMask(inMask, o, pic, maskMedia, n, pw, ph, applyFades: false);
-                    Line($"{pic} = {pic}.ConvertToRGB32().AddAlphaPlane({inMask})  # custom code: input mask in alpha");
+                    Line($"{pic} = {CustomName(o)}({pic}.ConvertToRGB32().AddAlphaPlane({inMask}))  # custom code (input mask in alpha)");
                 }
-                Line($"{pic} = {CustomName(o)}({pic})  # custom code");
-                string outMask = $"{Prefix}ov_mask_{k}";
-                Line($"{outMask} = {pic}.ShowAlpha(pixel_type=\"y\")  # custom code output alpha is the mask");
-                ApplyMaskFades(outMask, o.FadeIn, o.FadeOut, n);
-                mask = outMask;
+                mask = $"{Prefix}ov_mask_{k}";
+                Line($"{mask} = {pic}.ShowAlpha(pixel_type=\"y\"){MaskFades(o.FadeIn, o.FadeOut, n)}  # custom code output alpha is the mask");
             }
             else
             {
                 mask = EmitOverlayMask($"{Prefix}ov_mask_{k}", o, pic, maskMedia, n, pw, ph);
             }
 
-            var motion = MotionKeys(o, n);
             var (px, py) = o.PositionAt(0);
             var extra = new List<string>();
             if (o.Opacity < 1) extra.Add($"opacity={Float(Math.Clamp(o.Opacity, 0, 1))}");
@@ -724,11 +764,7 @@ public sealed class ScriptGenerator
             bool odd = pw % 2 != 0 || ph % 2 != 0;
             if ((odd || hasCode) && _s.PixelType is PixelType.YV12 or PixelType.YV16) extra.Add("use444=true");
 
-            string what = o.Kind == OverlayKind.Box ? "box" : "picture";
-            string label = o.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
-            string mode = o.Mode.ToString().ToLowerInvariant();
-            Line($"# overlay {k}{label}: {what} at frames {s}..{e} ({mode}{(mask != null ? ", masked" : "")}{(motion != null ? ", animated" : "")})");
-            Line($"{ov} = last.Trim({s}, length={n})");
+            string under = $"last.Trim({s}, length={n})";
             if (motion != null)
             {
                 // The helper places the picture per frame. Animate's only interpolated argument is
@@ -739,7 +775,7 @@ public sealed class ScriptGenerator
                 string fn = EmitMotionFunction(o, k, motion, mask != null ? "clip pic, clip mask" : "clip pic",
                     [$"return Overlay(c, {string.Join(", ", args)})"]);
                 string clips = mask != null ? $"{pic}, {mask}" : pic;
-                Line($"{ov} = Animate({ov}, 0, {n - 1}, \"{fn}\", 0.0, {clips}, {Float(n - 1)}, {clips})");
+                Line($"{ov} = Animate({under}, 0, {n - 1}, \"{fn}\", 0.0, {clips}, {Float(n - 1)}, {clips})");
             }
             else
             {
@@ -748,12 +784,20 @@ public sealed class ScriptGenerator
                 if (py != 0) args.Add($"y={py}");
                 if (mask != null) args.Add($"mask={mask}");
                 args.AddRange(extra);
-                Line($"{ov} = Overlay({ov}, {string.Join(", ", args)})");
+                Line($"{ov} = Overlay({under}, {string.Join(", ", args)})");
             }
-            string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
-            string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
-            Line($"last = {before}{ov}{after}");
+            EmitSpliceAt(ov, s, e, length);
         }
+    }
+
+    /// <summary>Puts a processed piece (frames <paramref name="s"/>..<paramref name="e"/>) back into <c>last</c>.</summary>
+    private void EmitSpliceAt(string piece, int s, int e, int length)
+    {
+        var pieces = new List<string>();
+        if (s > 0) pieces.Add($"last.Trim(0, length={s})");
+        pieces.Add(piece);
+        if (e + 1 < length) pieces.Add($"last.Trim({e + 1}, length={length - e - 1})");
+        EmitSplice(pieces);
     }
 
     /// <summary>
@@ -789,18 +833,15 @@ public sealed class ScriptGenerator
         string pic = $"{Prefix}ov_pic_{k}";
         string label = o.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
         Line($"# overlay {k}{label}: blur {w}x{h} at ({x0}, {y0}), frames {s}..{e} (strength {strength})");
-        Line($"{ov} = last.Trim({s}, length={n})");
-        Line($"{pic} = {ov}.BilinearResize({sw}, {sh}, {x0}, {y0}, {w}, {h}).Blur(1.0).BilinearResize({w}, {h})");
+        string under = $"last.Trim({s}, length={n})";
+        Line($"{pic} = {under}.BilinearResize({sw}, {sh}, {x0}, {y0}, {w}, {h}).Blur(1.0).BilinearResize({w}, {h})");
         bool hasCode = HasCode(o.CustomCode);
         string? mask;
         if (hasCode)
         {
-            Line($"{pic} = {pic}.ConvertToRGB32().ResetMask()  # custom code: opaque input alpha");
-            Line($"{pic} = {CustomName(o)}({pic})  # custom code");
-            string outMask = $"{Prefix}ov_mask_{k}";
-            Line($"{outMask} = {pic}.ShowAlpha(pixel_type=\"y\")  # custom code output alpha is the mask");
-            ApplyMaskFades(outMask, o.FadeIn, o.FadeOut, n);
-            mask = outMask;
+            Line($"{pic} = {CustomName(o)}({pic}.ConvertToRGB32().ResetMask())  # custom code (opaque input alpha)");
+            mask = $"{Prefix}ov_mask_{k}";
+            Line($"{mask} = {pic}.ShowAlpha(pixel_type=\"y\"){MaskFades(o.FadeIn, o.FadeOut, n)}  # custom code output alpha is the mask");
         }
         else
         {
@@ -811,10 +852,8 @@ public sealed class ScriptGenerator
         if (mask != null) args.Add($"mask={mask}");
         if (o.Opacity < 1) args.Add($"opacity={Float(Math.Clamp(o.Opacity, 0, 1))}");
         if (hasCode && _s.PixelType is PixelType.YV12 or PixelType.YV16) args.Add("use444=true");
-        Line($"{ov} = Overlay({ov}, {string.Join(", ", args)})");
-        string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
-        string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
-        Line($"last = {before}{ov}{after}");
+        Line($"{ov} = Overlay({under}, {string.Join(", ", args)})");
+        EmitSpliceAt(ov, s, e, length);
     }
 
     /// <summary>
@@ -879,11 +918,8 @@ public sealed class ScriptGenerator
         string fn = EmitMotionFunction(o, k, motion, "", body);
         string label = o.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
         Line($"# overlay {k}{label}: blur {bw}x{bh}, frames {s}..{e} (strength {strength}, animated)");
-        Line($"{ov} = last.Trim({s}, length={n})");
-        Line($"{ov} = Animate({ov}, 0, {n - 1}, \"{fn}\", 0.0, {Float(n - 1)})");
-        string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
-        string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
-        Line($"last = {before}{ov}{after}");
+        Line($"{ov} = Animate(last.Trim({s}, length={n}), 0, {n - 1}, \"{fn}\", 0.0, {Float(n - 1)})");
+        EmitSpliceAt(ov, s, e, length);
     }
 
     /// <summary>
@@ -1007,9 +1043,9 @@ public sealed class ScriptGenerator
                 avail = left;
             }
         }
-        Line($"{pic} = {src}.Trim({inFrame}, length={avail})");
+        var c = new Chain(this, pic, $"{src}.Trim({inFrame}, length={avail})");
         if (avail < n)
-            Line($"{pic} = {pic}.Loop(-1, {avail - 1}, {avail - 1}).Trim(0, length={n})  # hold the last frame");
+            c.Add($".Loop(-1, {avail - 1}, {avail - 1}).Trim(0, length={n})", "hold the last frame");
 
         int ow = m.Info?.Width ?? 0, oh = m.Info?.Height ?? 0;
         int w = o.Width is int rw && rw > 0 ? rw : 0;
@@ -1021,13 +1057,14 @@ public sealed class ScriptGenerator
         {
             bool rgb = m.Kind == MediaKind.Image || (m.Info?.PixelFormat is { } pf && IsRgbFormat(pf));
             if ((w % 2 != 0 || h % 2 != 0) && !rgb)
-                Line($"{pic} = {pic}.ConvertToRGB32()  # odd size: resize in RGB (subsampled YUV resizers need even sizes)");
-            Line($"{pic} = {pic}.{_s.Resizer}({w}, {h})  # stretch {ow}x{oh} -> {w}x{h}");
+                c.Add(".ConvertToRGB32()", "odd size: resized in RGB (subsampled YUV resizers need even sizes)");
+            c.Add($".{_s.Resizer}({w}, {h})", $"stretch {ow}x{oh} -> {w}x{h}");
         }
         else if (ow <= 0 || oh <= 0)
         {
             Warn(ScriptProblemKind.Overlay, ovVar, $"{m.FileName} has not been probed; its overlay size is unknown.");
         }
+        c.Flush();
         return (w > 0 ? w : ow, h > 0 ? h : oh);
     }
 
@@ -1039,17 +1076,17 @@ public sealed class ScriptGenerator
     private string? EmitOverlayMask(string mask, OverlayItem o, string pic, MediaItem? maskMedia, int n, int pw, int ph, bool ignoreMaskSetting = false, bool applyFades = true)
     {
         bool fades = applyFades && (o.FadeIn > 0 || o.FadeOut > 0);
-        bool defined = false;
+        Chain? c = null;
         switch (ignoreMaskSetting ? OverlayMask.None : o.Mask)
         {
             case OverlayMask.Alpha:
-                Line($"{mask} = {pic}.ConvertToRGB32().ShowAlpha(pixel_type=\"y\")  # alpha channel as mask");
-                defined = true;
+                c = new Chain(this, mask, $"{pic}.ConvertToRGB32().ShowAlpha(pixel_type=\"y\")");
+                c.Note("alpha channel as mask");
                 break;
 
             case OverlayMask.ColorKey:
-                Line($"{mask} = {pic}.ConvertToRGB32().ResetMask().ColorKeyMask({Color(o.KeyColor)}, {Math.Clamp(o.KeyTolerance, 0, 255)}).ShowAlpha(pixel_type=\"y\")  # colour key {Color(o.KeyColor)}");
-                defined = true;
+                c = new Chain(this, mask, $"{pic}.ConvertToRGB32().ResetMask().ColorKeyMask({Color(o.KeyColor)}, {Math.Clamp(o.KeyTolerance, 0, 255)}).ShowAlpha(pixel_type=\"y\")");
+                c.Note($"colour key {Color(o.KeyColor)}");
                 break;
 
             case OverlayMask.MaskClip:
@@ -1064,35 +1101,33 @@ public sealed class ScriptGenerator
                     if (left <= 0) { inFrame = Math.Max(0, total - 1); avail = 1; }
                     else if (left < n) avail = left;
                 }
-                Line($"{mask} = {src}.Trim({inFrame}, length={avail})");
+                c = new Chain(this, mask, $"{src}.Trim({inFrame}, length={avail})");
                 if (avail < n)
-                    Line($"{mask} = {mask}.Loop(-1, {avail - 1}, {avail - 1}).Trim(0, length={n})  # hold the last frame");
+                    c.Add($".Loop(-1, {avail - 1}, {avail - 1}).Trim(0, length={n})", "hold the last frame");
                 int mw = mm.Info?.Width ?? 0, mh = mm.Info?.Height ?? 0;
                 if (mw > 0 && mh > 0 && pw > 0 && ph > 0 && (mw != pw || mh != ph))
                 {
                     Warn(ScriptProblemKind.Overlay, mask, $"Mask {mm.FileName} ({mw}x{mh}) is resized to the overlay size ({pw}x{ph}).");
-                    Line($"{mask} = {mask}.{_s.Resizer}({pw}, {ph})");
+                    c.Add($".{_s.Resizer}({pw}, {ph})");
                 }
-                defined = true;
                 break;
             }
         }
 
-        if (!defined)
+        if (c == null)
         {
             if (!fades) return null;
-            Line($"{mask} = BlankClip({pic}, length={n}, pixel_type=\"Y8\", colors=[255])  # white mask to fade");
+            c = new Chain(this, mask, $"BlankClip({pic}, length={n}, pixel_type=\"Y8\", colors=[255])");
+            c.Note("white mask to fade");
         }
-        if (applyFades) ApplyMaskFades(mask, o.FadeIn, o.FadeOut, n);
+        if (applyFades) c.Add(MaskFades(o.FadeIn, o.FadeOut, n));
+        c.Flush();
         return mask;
     }
 
-    /// <summary>Ramps an overlay/mask clip in and out. Fades are applied to the final mask.</summary>
-    private void ApplyMaskFades(string mask, int fadeIn, int fadeOut, int n)
-    {
-        if (fadeIn > 0) Line($"{mask} = {mask}.FadeIn0({Math.Min(fadeIn, n)})");
-        if (fadeOut > 0) Line($"{mask} = {mask}.FadeOut0({Math.Min(fadeOut, n)})");
-    }
+    /// <summary>Ramps an overlay/mask clip in and out (a suffix for the mask's chain).</summary>
+    private static string MaskFades(int fadeIn, int fadeOut, int n) =>
+        (fadeIn > 0 ? $".FadeIn0({Math.Min(fadeIn, n)})" : "") + (fadeOut > 0 ? $".FadeOut0({Math.Min(fadeOut, n)})" : "");
 
     /// <summary>
     /// Emits an overlay picture or mask source at its native size and format. Unlike the main
@@ -1114,23 +1149,19 @@ public sealed class ScriptGenerator
             return;
         }
 
-        if (media.IsScript)
-            Line($"{v} = {ScriptVideo(media)}.KillAudio()");
-        else
-        {
-            Line($"{v} = {VideoSource(path)}");
-            if (info is { BitDepth: > 8 }) Line($"{v} = {v}.ConvertBits(8)");
-        }
+        var c = new Chain(this, v, media.IsScript ? $"{ScriptVideo(media)}.KillAudio()" : VideoSource(path));
+        if (!media.IsScript && info is { BitDepth: > 8 }) c.Add(".ConvertBits(8)");
         if (asMask)
         {
-            Line($"{v} = {v}.ConvertToY()");
+            c.Add(".ConvertToY()");
             if (info is not { IsFullRange: true })
-                Line($"{v} = {v}.ColorYUV(levels=\"TV->PC\")  # mask: TV range -> full range");
+                c.Add(".ColorYUV(levels=\"TV->PC\")", "mask: TV range -> full range");
         }
         else if (info is { IsFullRange: true } && info.PixelFormat is { } pf && !IsRgbFormat(pf))
         {
-            Line($"{v} = {v}.ColorYUV(levels=\"PC->TV\")  # full-range source");
+            c.Add(".ColorYUV(levels=\"PC->TV\")", "full-range source");
         }
+        c.Flush();
     }
 
     /// <summary>Source frame an overlay starts at (images ignore <see cref="OverlayItem.In"/>).</summary>
@@ -1162,14 +1193,9 @@ public sealed class ScriptGenerator
 
         Line();
         Line("# ---- main-track audio levels under audio clips ----");
-        string duck = Prefix + "duck";
-        Line($"{duck} = last");
-        for (int i = 0; i < pieces.Count; i++)
-        {
-            var (s, n, level) = pieces[i];
-            string amp = Math.Abs(level - 1) < 1e-9 ? "" : $".Amplify({Float(level)})";
-            Line(i == 0 ? $"last = {duck}.Trim({s}, length={n}){amp}" : $"last = last ++ {duck}.Trim({s}, length={n}){amp}");
-        }
+        // One statement: every `last` in it is still the clip before the levels were applied.
+        EmitSplice(pieces.Select(p =>
+            $"last.Trim({p.Start}, length={p.Length}){(Math.Abs(p.Level - 1) < 1e-9 ? "" : $".Amplify({Float(p.Level)})")}").ToList());
     }
 
     private void EmitAudioClips(int length, List<(AudioClip Clip, MediaItem Media)> clips)
@@ -1195,18 +1221,22 @@ public sealed class ScriptGenerator
 
             string label = a.Label is { Length: > 0 } l ? $" \"{Comment(l)}\"" : "";
             Line($"# {v}{label}: {Comment(media.FileName)} [{a.In}..{a.In + n - 1}] at frame {a.Start}");
-            Line($"{v} = AudioDub(BlankClip(last, length={a.In + n}), {AudioVar(media)}).Trim({a.In}, length={n})");
-            if (HasCode(a.CustomCode)) Line($"{v} = {CustomName(a)}({v})  # custom code");
-            var fx = new List<string>();
-            if (Math.Abs(a.Volume - 1) > 1e-9) fx.Add($".Amplify({Float(Math.Max(0, a.Volume))})");
-            if (a.FadeIn > 0) fx.Add($".FadeIn0({Math.Min(a.FadeIn, n)})");
-            if (a.FadeOut > 0) fx.Add($".FadeOut0({Math.Min(a.FadeOut, n)})");
-            if (fx.Count > 0) Line($"{v} = {v}{string.Concat(fx)}");
+            string clip = $"AudioDub(BlankClip(last, length={a.In + n}), {AudioVar(media)}).Trim({a.In}, length={n})";
+            string note = "";
+            if (HasCode(a.CustomCode))
+            {
+                Line($"{v} = {clip}");
+                clip = $"{CustomName(a)}({v})";
+                note = "  # custom code";
+            }
+            if (Math.Abs(a.Volume - 1) > 1e-9) clip += $".Amplify({Float(Math.Max(0, a.Volume))})";
+            if (a.FadeIn > 0) clip += $".FadeIn0({Math.Min(a.FadeIn, n)})";
+            if (a.FadeOut > 0) clip += $".FadeOut0({Math.Min(a.FadeOut, n)})";
             string before = a.Start > 0 ? $"BlankClip(last, length={a.Start}) ++ " : "";
             int rest = length - a.Start - n;
             string after = rest > 0 ? $" ++ BlankClip(last, length={rest})" : "";
-            if (before.Length + after.Length > 0) Line($"{v} = {before}{v}{after}");
-            Line($"last = MixAudio(last, {v}, 1.0, 1.0)");
+            Line($"{v} = {before}{clip}{after}{note}");
+            Line($"MixAudio(last, {v}, 1.0, 1.0)");
         }
     }
 
@@ -1258,16 +1288,16 @@ public sealed class ScriptGenerator
             Line($"# text {k}: frames {s}..{e}");
             if (fi <= 0 && fo <= 0)
             {
-                Line($"last = last.{call}");
+                Line(call);
                 continue;
             }
             // Fades: blend between the clip without and with the text (Merge weight animated).
             string tv = textVar;
             Line($"{tv} = last.{call}");
-            if (fi > 0) Line($"{tv} = Animate(last, {s - 1}, {s + fi - 1}, \"Merge\", {tv}, 0.0, {tv}, 1.0)  # fade in");
+            if (fi > 0 && fo > 0) Line($"{tv} = Animate(last, {s - 1}, {s + fi - 1}, \"Merge\", {tv}, 0.0, {tv}, 1.0)  # fade in");
             Line(fo > 0
-                ? $"last = Animate({tv}, {e - fo}, {e + 1}, \"Merge\", last, 0.0, last, 1.0)  # fade out"
-                : $"last = {tv}");
+                ? $"Animate({tv}, {e - fo}, {e + 1}, \"Merge\", last, 0.0, last, 1.0)  # fade out"
+                : $"Animate(last, {s - 1}, {s + fi - 1}, \"Merge\", {tv}, 0.0, {tv}, 1.0)  # fade in");
         }
     }
 
@@ -1282,30 +1312,22 @@ public sealed class ScriptGenerator
     {
         int n = e - s + 1;
         string pic = $"{Prefix}txt_{k}";
-        string cover = $"{Prefix}txt_cover_{k}";
         string mask = $"{Prefix}txt_mask_{k}";
         var anchor = t.DefaultAnchor(_s.Width, _s.Height);
         double localX = radius + anchor.X - Math.Floor(anchor.X);
         double localY = radius + anchor.Y - Math.Floor(anchor.Y);
         string blank = $"BlankClip(last, length={n}, width={radius * 2 + 1}, height={radius * 2 + 1}, pixel_type=\"RGB32\", color=$000000)";
         Line($"# text {k}: frames {s}..{e} (custom code, padded anchor-centred canvas)");
-        Line($"{pic} = {blank}");
-        Line($"{pic} = {pic}.{SubtitleCall(t, 0, n - 1, localX: localX, localY: localY)}");
-        Line($"{cover} = {blank}");
-        Line($"{cover} = {cover}.{SubtitleCall(t, 0, n - 1, asMask: true, localX: localX, localY: localY)}");
-        Line($"{mask} = {cover}.ShowRed(pixel_type=\"y\")  # white text rendering = coverage");
-        Line($"{pic} = {pic}.ResetMask().AddAlphaPlane({mask})");
+        Line($"{mask} = {blank}.{SubtitleCall(t, 0, n - 1, asMask: true, localX: localX, localY: localY)}.ShowRed(pixel_type=\"y\")  # white text rendering = coverage");
+        Line($"{pic} = {blank}.{SubtitleCall(t, 0, n - 1, localX: localX, localY: localY)}.ResetMask().AddAlphaPlane({mask})");
         Line($"{pic} = {CustomName(t)}({pic})  # custom code");
-        Line($"{mask} = {pic}.ShowAlpha(pixel_type=\"y\")  # custom code output alpha is the mask");
-        ApplyMaskFades(mask, t.FadeIn, t.FadeOut, n);
+        Line($"{mask} = {pic}.ShowAlpha(pixel_type=\"y\"){MaskFades(t.FadeIn, t.FadeOut, n)}  # custom code output alpha is the mask");
 
         // Keep the returned canvas centre at the anchor even if custom code changes dimensions.
         string args = $"{pic}, mask={mask}, x=Int({Float(Math.Floor(anchor.X))}) - Int(({pic}.Width()-1)/2), y=Int({Float(Math.Floor(anchor.Y))}) - Int(({pic}.Height()-1)/2)";
         if (_s.PixelType is PixelType.YV12 or PixelType.YV16) args += ", use444=true";
         Line($"{pic} = Overlay(last.Trim({s}, length={n}), {args})");
-        string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
-        string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
-        Line($"last = {before}{pic}{after}");
+        EmitSpliceAt(pic, s, e, length);
     }
 
     private void EmitAnimatedText(int k, TextItem t, int s, int e, int length, int radius)
@@ -1336,11 +1358,9 @@ public sealed class ScriptGenerator
         string fn = EmitMotionFunction(t, k, keys, "", body);
         string tv = $"{Prefix}txt_{k}";
         Line($"# text {k}: frames {s}..{e} (animated anchor)");
-        Line($"{tv} = last.Trim({s}, length={n})");
-        Line(n > 1 ? $"{tv} = Animate({tv}, 0, {n - 1}, \"{fn}\", 0.0, {Float(n - 1)})" : $"{tv} = {fn}({tv}, 0.0)");
-        string before = s > 0 ? $"last.Trim(0, length={s}) ++ " : "";
-        string after = e + 1 < length ? $" ++ last.Trim({e + 1}, length={length - e - 1})" : "";
-        Line($"last = {before}{tv}{after}");
+        string under = $"last.Trim({s}, length={n})";
+        Line(n > 1 ? $"{tv} = Animate({under}, 0, {n - 1}, \"{fn}\", 0.0, {Float(n - 1)})" : $"{tv} = {fn}({under}, 0.0)");
+        EmitSpliceAt(tv, s, e, length);
     }
 
     internal static string SubtitleCall(TextItem t, int first, int last, bool asMask = false, bool motion = false,
@@ -1518,19 +1538,23 @@ public sealed class ScriptGenerator
             Warn(ScriptProblemKind.Video, v, $"{media.FileName} has not been probed; assuming it matches the project format.");
 
         bool isRgb;
+        Chain c;
         switch (media.Kind)
         {
             case MediaKind.Image:
                 frames = Math.Max(1, frames);
-                Line($"{v} = ImageSource({path}, end={frames - 1}, pixel_type=\"RGB32\").AssumeFPS({_s.Fps.Num}, {_s.Fps.Den})");
+                c = new Chain(this, v, $"ImageSource({path}, end={frames - 1}, pixel_type=\"RGB32\").AssumeFPS({_s.Fps.Num}, {_s.Fps.Den})");
                 isRgb = true;
                 break;
 
             case MediaKind.Video when media.IsScript:
-                Line($"{v} = {ScriptVideo(media)}");
+                c = new Chain(this, v, ScriptVideo(media));
                 // Work in RGB or 4:4:4 when changing geometry, so odd crop offsets are valid.
                 if (crop != null || (info != null && (info.Width != _s.Width || info.Height != _s.Height)))
+                {
+                    c.Flush();
                     Line($"{v} = IsRGB({v}) ? {v} : {v}.ConvertToYUV444()");
+                }
                 isRgb = false; // actual color family is queried by the script; no ffprobe format to infer
                 break;
 
@@ -1539,17 +1563,18 @@ public sealed class ScriptGenerator
                     Line($"# variable frame rate source: {(UseLsmash ? "L-SMASH Works" : "FFMS2")} converts to constant rate by timestamp");
                 else if (info != null && info.Fps.IsValid && info.Fps != _s.Fps)
                     Line($"# {info.Fps.Value:0.###} fps -> {_s.Fps.Value:0.###} fps (frames duplicated/dropped by timestamp)");
-                Line($"{v} = {VideoSource(path)}");
+                c = new Chain(this, v, VideoSource(path));
                 isRgb = info?.PixelFormat is { } pf && IsRgbFormat(pf);
-                if (info is { BitDepth: > 8 }) Line($"{v} = {v}.ConvertBits(8)");
+                if (info is { BitDepth: > 8 }) c.Add(".ConvertBits(8)");
                 if (info is { IsFullRange: true } && !isRgb)
-                    Line($"{v} = {v}.ColorYUV(levels=\"PC->TV\")  # full-range source");
+                    c.Add(".ColorYUV(levels=\"PC->TV\")", "full-range source");
                 break;
         }
 
-        var (w, h) = EmitCrop(v, media, info, crop, isRgb);
-        EmitFit(v, w, h, fit);
-        EmitPixelType(v, media, info, isRgb);
+        var (w, h) = EmitCrop(c, media, info, crop, isRgb);
+        EmitFit(c, w, h, fit);
+        EmitPixelType(c, media, info, isRgb);
+        c.Flush();
         EmitAudio(v, media, info);
     }
 
@@ -1560,8 +1585,9 @@ public sealed class ScriptGenerator
     /// YUV sources can only be cropped by whole chroma samples (even values for 4:2:0), so odd
     /// values are rounded down to fit, with a warning.
     /// </summary>
-    private (int Width, int Height) EmitCrop(string v, MediaItem media, MediaInfo? info, CropRect? crop, bool isRgb)
+    private (int Width, int Height) EmitCrop(Chain c, MediaItem media, MediaInfo? info, CropRect? crop, bool isRgb)
     {
+        string v = c.Var;
         int w = info?.Width ?? 0, h = info?.Height ?? 0;
         if (crop == null) return (w, h);
 
@@ -1583,11 +1609,11 @@ public sealed class ScriptGenerator
         }
         if (l + r + t + b == 0) return (w, h);
         string size = w > 0 && h > 0 ? $" -> {w - l - r}x{h - t - b}" : "";
-        Line($"{v} = {v}.Crop({l}, {t}, {-r}, {-b})  # crop left/top/right/bottom{size}");
+        c.Add($".Crop({l}, {t}, {-r}, {-b})", $"crop left/top/right/bottom{size}");
         return w > 0 && h > 0 ? (w - l - r, h - t - b) : (w, h);
     }
 
-    private void EmitFit(string v, int w, int h, FitMode fit)
+    private void EmitFit(Chain c, int w, int h, FitMode fit)
     {
         if (w <= 0 || h <= 0) return;
         int W = _s.Width, H = _s.Height;
@@ -1597,7 +1623,7 @@ public sealed class ScriptGenerator
         switch (fit)
         {
             case FitMode.Stretch:
-                Line($"{v} = {v}.{r}({W}, {H})");
+                c.Add($".{r}({W}, {H})");
                 break;
 
             case FitMode.Fill:
@@ -1606,9 +1632,9 @@ public sealed class ScriptGenerator
                 double cw = W / scale, ch = H / scale;
                 double left = (w - cw) / 2, top = (h - ch) / 2;
                 if (left < 0.01 && top < 0.01)
-                    Line($"{v} = {v}.{r}({W}, {H})");
+                    c.Add($".{r}({W}, {H})");
                 else
-                    Line($"{v} = {v}.{r}({W}, {H}, {Float(left)}, {Float(top)}, {Float(cw)}, {Float(ch)})  # fill (crop overflow)");
+                    c.Add($".{r}({W}, {H}, {Float(left)}, {Float(top)}, {Float(cw)}, {Float(ch)})", "fill (crop overflow)");
                 break;
             }
 
@@ -1625,13 +1651,13 @@ public sealed class ScriptGenerator
                 string resize = nw == w && nh == h ? "" : $".{r}({nw}, {nh})";
                 string pad = left + right + top + bottom == 0 ? ""
                     : $".AddBorders({left}, {top}, {right}, {bottom}, color={Color(_s.BorderColor)})";
-                Line($"{v} = {v}{resize}{pad}  # fit {w}x{h} into {W}x{H}");
+                c.Add($"{resize}{pad}", $"fit {w}x{h} into {W}x{H}");
                 break;
             }
         }
     }
 
-    private void EmitPixelType(string v, MediaItem media, MediaInfo? info, bool isRgb)
+    private void EmitPixelType(Chain c, MediaItem media, MediaInfo? info, bool isRgb)
     {
         string target = _s.PixelType.ToString();
         string? current = media.IsScript ? null
@@ -1639,9 +1665,9 @@ public sealed class ScriptGenerator
         if (current == target) return;
         string matrix = _s.Height >= 720 ? "Rec709" : "Rec601";
         bool involvesRgb = isRgb || _s.PixelType == PixelType.RGB32 || current == null;
-        Line(involvesRgb
-            ? $"{v} = {v}.ConvertTo{target}(matrix=\"{matrix}\")"
-            : $"{v} = {v}.ConvertTo{target}()");
+        c.Add(involvesRgb
+            ? $".ConvertTo{target}(matrix=\"{matrix}\")"
+            : $".ConvertTo{target}()");
     }
 
     private void EmitAudio(string v, MediaItem media, MediaInfo? info)
@@ -1651,8 +1677,7 @@ public sealed class ScriptGenerator
             if (AudioReplacement(media) is { } rep)
             {
                 string a = AudioVar(rep);
-                Line($"# audio replaced by {Comment(rep.FileName)}");
-                Line($"{v} = AudioDub({v}, {a})");
+                Line($"{v} = AudioDub({v}, {a})  # audio replaced by {Comment(rep.FileName)}");
                 if (rep.Info != null && info != null && info.DurationSeconds > 0 &&
                     Math.Abs(rep.Info.DurationSeconds - info.DurationSeconds) > 1.0)
                     Warn(ScriptProblemKind.Audio, a, $"Replacement audio {rep.FileName} ({rep.Info.DurationSeconds:0.0} s) differs in length from {media.FileName} ({info.DurationSeconds:0.0} s).");
@@ -1678,37 +1703,43 @@ public sealed class ScriptGenerator
         var info = media.Info;
         string resample = info != null && info.AudioRate > 0 && info.AudioRate != _s.AudioRate ? $".ResampleAudio({_s.AudioRate})" : "";
         string source = media.IsScript ? $"{ScriptVar(media)}.KillVideo()" : AudioSource(media);
-        Line($"{a} = {source}.ConvertAudioToFloat(){resample}");
+        var c = new Chain(this, a, $"{source}.ConvertAudioToFloat(){resample}");
         // KillVideo drops the channel mask in AviSynth+ 3.7.4; read it from the original clip.
-        if (info != null) EmitChannelFix(a, info.AudioChannels, media.IsScript ? ScriptVar(media) : a);
+        if (info != null) EmitChannelFix(c, info.AudioChannels, media.IsScript ? ScriptVar(media) : a);
+        c.Flush();
     }
 
-    private void EmitChannelFix(string a, int channels, string layoutSource)
+    /// <summary>Channel-count fix: chained onto the load when it only needs the clip itself.</summary>
+    private void EmitChannelFix(Chain c, int channels, string layoutSource)
     {
+        string a = c.Var;
         int want = _s.AudioChannels;
         if (channels == want || channels <= 0) return;
         if (want == 1)
         {
-            Line($"{a} = {a}.ConvertToMono()");
+            c.Add(".ConvertToMono()");
+        }
+        else if (channels > want && !(channels == 6 && want == 2))
+        {
+            Warn(ScriptProblemKind.Audio, a, $"{channels}-channel audio is reduced to its first {want} channels (no downmix).");
+            c.Add($".GetChannel({string.Join(", ", Enumerable.Range(1, want))})", $"first {want} of {channels} channels");
         }
         else if (channels == 1)
         {
+            c.Flush();
             string args = string.Join(", ", Enumerable.Repeat(a, want));
             Line($"{a} = MergeChannels({args})  # mono -> {want}ch");
         }
         else if (channels == 6 && want == 2)
         {
+            c.Flush();
             EmitDownmix51();
             Line($"{a} = {Prefix}downmix51({a}, {layoutSource}.GetChannelMask())");
-        }
-        else if (channels > want)
-        {
-            Warn(ScriptProblemKind.Audio, a, $"{channels}-channel audio is reduced to its first {want} channels (no downmix).");
-            Line($"{a} = {a}.GetChannel({string.Join(", ", Enumerable.Range(1, want))})  # first {want} of {channels} channels");
         }
         else
         {
             // Fewer channels than wanted (e.g. stereo into 5.1): pad with silence.
+            c.Flush();
             string silent = $"BlankClip({a}, channels={want - channels})";
             Line($"{a} = MergeChannels({a}, {silent})");
         }
@@ -1752,7 +1783,68 @@ public sealed class ScriptGenerator
         return null;
     }
 
-    private void Line(string s = "") => _sb.Append(_indent).Append(s).Append("\r\n");
+    private void Line(string s = "") => (s.Length == 0 ? _sb : _sb.Append(_indent).Append(s)).Append("\r\n");
+
+    /// <summary>Statements with more pieces than this are wrapped onto continuation lines.</summary>
+    private const int WrapPieces = 4;
+    private const int WrapWidth = 100;
+
+    /// <summary>
+    /// Emits one statement made of <paramref name="fragments"/> (a line break is allowed before each
+    /// fragment but the first). Up to <see cref="WrapPieces"/> pieces stay on one line; longer ones are
+    /// wrapped at about <see cref="WrapWidth"/> columns with AviSynth's trailing <c>\</c> continuation.
+    /// </summary>
+    private void EmitWrapped(List<string> fragments, int pieces)
+    {
+        if (pieces <= WrapPieces)
+        {
+            Line(string.Concat(fragments));
+            return;
+        }
+        var line = new StringBuilder();
+        string lead = "";
+        foreach (var f in fragments)
+        {
+            if (line.Length > 0 && lead.Length + line.Length + f.Length > WrapWidth)
+            {
+                Line(lead + line.ToString().TrimEnd() + " \\");
+                lead = "    ";
+                line.Clear();
+                line.Append(f.TrimStart());
+                continue;
+            }
+            line.Append(f);
+        }
+        Line(lead + line);
+    }
+
+    /// <summary>Emits <c>a ++ b ++ c</c> as one statement (wrapped when long).</summary>
+    private void EmitSplice(IReadOnlyList<string> pieces) =>
+        EmitWrapped(pieces.Select((p, i) => i == 0 ? p : " ++ " + p).ToList(), pieces.Count);
+
+    /// <summary>
+    /// One variable built as a single chained expression (<c>v = source.A().B()  # notes</c>) instead
+    /// of a line per step. <see cref="Flush"/> writes it; later steps then continue from the variable.
+    /// </summary>
+    private sealed class Chain(ScriptGenerator g, string variable, string source)
+    {
+        private string _expr = source;
+        private readonly List<string> _notes = [];
+        public string Var => variable;
+        public void Add(string suffix, string? note = null)
+        {
+            _expr += suffix;
+            if (note != null) _notes.Add(note);
+        }
+        public void Note(string note) => _notes.Add(note);
+        public void Flush()
+        {
+            if (_expr == variable && _notes.Count == 0) return;
+            g.Line($"{variable} = {_expr}{(_notes.Count > 0 ? "  # " + string.Join("; ", _notes) : "")}");
+            _expr = variable;
+            _notes.Clear();
+        }
+    }
 
     // Problems carry the thing they are about, the group that contains it (if any), the script
     // variable (if any) and a plain sentence, so the timeline bar can show the sentence and the

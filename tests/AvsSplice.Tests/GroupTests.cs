@@ -434,7 +434,7 @@ public class GroupGeneratorTests
         Assert.Empty(g.Errors);
         Assert.Contains("function avssplice_group_group_1() {", g.Text);
         Assert.Contains("avssplice_seg_1 = avssplice_group_group_1().Trim(0, length=190)", g.Text);
-        Assert.Contains("last = last ++ avssplice_seg_2", g.Text);
+        Assert.Contains("\r\navssplice_seg_1 ++ avssplice_seg_2\r\n", g.Text);
         Assert.Equal(290, g.FrameCount);
         Assert.Equal(p.Timeline.LayoutMain().Length, g.FrameCount);
         // The dissolve inside the group stays inside; it shortens the group's own output.
@@ -529,7 +529,8 @@ public class GroupGeneratorTests
         // AviSynth top-level variables are not visible inside functions, so the group takes
         // every clip it needs (video and audio) as a parameter.
         Assert.Contains("function avssplice_group_group_1(clip avssplice_video_clip1, clip avssplice_video_clip2, clip avssplice_audio_music) {", g.Text);
-        Assert.Contains("avssplice_seg_1 = avssplice_group_group_1(avssplice_video_clip1, avssplice_video_clip2, avssplice_audio_music).Trim(0, length=300)", g.Text);
+        // A lone clip is written as a bare statement (it becomes `last`).
+        Assert.Contains("\r\navssplice_group_group_1(avssplice_video_clip1, avssplice_video_clip2, avssplice_audio_music).Trim(0, length=300)  # seg 1", g.Text);
         Assert.Contains("avssplice_audio_music = ", g.Text);
         Assert.Equal(300, g.FrameCount);
 
@@ -551,7 +552,7 @@ public class GroupGeneratorTests
         Assert.Contains("function avssplice_group_group_2(clip avssplice_video_clip1) {", g.Text);
         Assert.Contains("function avssplice_group_group_1(clip avssplice_video_clip1, clip avssplice_video_clip2) {", g.Text);
         Assert.Contains("avssplice_group_group_2(avssplice_video_clip1).Trim(0, length=150)", g.Text);
-        Assert.Contains("avssplice_seg_1 = avssplice_group_group_1(avssplice_video_clip1, avssplice_video_clip2).Trim(0, length=300)", g.Text);
+        Assert.Contains("\r\navssplice_group_group_1(avssplice_video_clip1, avssplice_video_clip2).Trim(0, length=300)  # seg 1", g.Text);
         Assert.Equal(300, g.FrameCount);
     }
 

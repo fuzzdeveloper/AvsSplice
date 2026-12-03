@@ -271,11 +271,12 @@ AvsSplice.slnx
     `avssplice_script_<stem>`.
   - Per-item working variables: segments `avssplice_seg_<n>`, overlays `avssplice_ov_<n>` (with
     `avssplice_ov_pic_<n>` and `avssplice_ov_mask_<n>`), audio clips `avssplice_aud_<n>`, text
-    `avssplice_txt_<n>`, main-audio ducking `avssplice_duck`, helpers `avssplice_import_source`
+    `avssplice_txt_<n>`, helpers `avssplice_import_source`
     and `avssplice_downmix51`. AviSynth's implicit `last` stays `last`; the public custom-code
     source API deliberately uses `ProjectVideoSource` / `ProjectAudioSource` instead of the prefix.
   - Custom code wrappers are `avssplice_custom_<n>(clip avssplice_custom_input)` (registered in
-    timeline order). They set `last = avssplice_custom_input`, emit the user's lines, then
+    timeline order). They set `last = avssplice_custom_input`, emit the user's lines (indented
+    once, with their own indentation kept), then
     `return last`. `Project.OpeningCode` is emitted once after the decoder line and project source
     helpers; per-item wrappers are
     emitted after the media loads and before group functions, so opening helper functions are
@@ -290,6 +291,20 @@ AvsSplice.slnx
   `avssplice_group_<label>(...).Trim(In, length=…)` then the usual speed/loop/volume suffixes.
   Empty/missing groups are errors (no preview) but their clip and In/Out stay editable so the
   group can be repaired.
+- Readability rules (the script is meant to be looked at and exported; see the decisions log):
+  - One variable is built by one chained line where possible (`ScriptGenerator.Chain`:
+    `v = Source(...).ConvertBits(8).Crop(...).Resize(...).ConvertToYV12(...)  # notes; joined`);
+    `AudioDub` stays on its own line. Steps that need the variable itself (`IsRGB(v) ? …`,
+    `MergeChannels(a, a)`, the 5.1 downmix) end the chain and continue on the next line.
+  - Timeline bodies (top level and group functions) never write `last = …`: every statement
+    that changes the picture is a bare expression, which sets `last` implicitly, and `last` is
+    only written out where it is an argument (`Dissolve(last, …)`, `last.Trim(..) ++ …`). Each
+    statement's `last` references still mean the clip before that statement, which is what
+    makes one-statement splices (ducking, overlays) correct. Bodies still end with `return last`.
+  - A timeline with one valid segment writes it as a bare statement (no `avssplice_seg_1`).
+  - `EmitWrapped`/`EmitSplice`: statements with more than 4 pieces wrap at ~100 columns with a
+    trailing ` \` continuation, the next line indented 4 and starting with `++` (or the next
+    `Dissolve` argument). No comment is ever placed on a continued line.
 - Emitted order:
   1. header comment, `LoadPlugin` for the selected decoder (FFMS2 or L-SMASH; paths from app
      tool discovery via `GeneratorOptions`, autoload comment when no path is configured). This is
@@ -312,51 +327,59 @@ AvsSplice.slnx
      (also used for script overlays); `ConvertBits(8)` for >8-bit; `ColorYUV(levels="PC->TV")`
      for known full range; `Crop(l, t, -r, -b)` rounded to the chroma subsampling; the fit
      (AddBorders / resize-with-crop / stretch); `ConvertTo{PixelType}` (Rec709 at height ≥ 720,
-     else Rec601, when RGB is involved); `AudioDub` with the shared `avssplice_audio_<stem>`
-     (or replacement audio, or `BlankClip` silence).
+     else Rec601, when RGB is involved) — all one chained line; then `AudioDub` with the shared
+     `avssplice_audio_<stem>` (or replacement audio, or `BlankClip` silence).
   4. overlay media `avssplice_overlay_<stem>` / masks `avssplice_mask_<stem>` at **native** size
      in their own format (images `ImageSource(pixel_type="RGB32")`, masks `"Y8"`; videos selected
      `ProjectVideoSource` plus `ConvertToY()` and `ColorYUV(levels="TV->PC")` for
      masks).
-  5. segments: empty clips are `BlankClip` with explicit size, pixel type, rational fps, silent
-     float audio and `EmptyColor` (no source loading); regular ones
+  5. segments: empty clips are `BlankClip(length=<segment length>)` with explicit size, pixel
+     type, rational fps, silent float audio and `EmptyColor` (no source loading, no Trim); regular ones
      `avssplice_seg_N = avssplice_video_X.Trim(in, length=n)` then speed
      `.AssumeFPS(fps×speed, sync_audio=true).ChangeFPS(fps).ResampleAudio(rate).Trim(0, length=m)`,
-     `.Loop(n)`, `.Amplify(vol)`, then the segment's custom wrapper (if any), joined with
-     `Dissolve`, `FadeOut0/FadeIn0(color)` or `++`
+     `.Loop(n)`, `.Amplify(vol)`, the whole wrapped in the segment's custom function if it has
+     code (`avssplice_seg_N = avssplice_custom_K(<expr>)`). Joins are written as few statements
+     as possible: cuts chain with `++`; consecutive dissolves of the same length share one
+     multi-clip `Dissolve(a, b, c, n)` (AviSynth applies it pairwise left to right, so the output
+     is identical); a dissolve or fade after a cut flushes the statement and the next one starts
+     from `last` (`Dissolve(last, seg_4, seg_5, 5)`), so nothing nests. Fades are
+     `<seg or last>.FadeOut0(n, color) ++ seg.FadeIn0(n, color)`.
      (empty main track → `BlankClip` base sized to text/audio/overlays). The fade
      `FadeOut0/FadeIn0` is emitted on the clip variable, so a transition on a group clip becomes
      `<avssplice_group_...(...)>.FadeOut0(n, …)` and fades that function's whole output
      (overlays, text and mixed audio included), while a transition between ordinary clips only
      fades the main track — items 7–9 composite on top of it. That is intended; see the decisions
      log in `docs/design.md` (bug 12).
-  6. main-audio levels: `avssplice_duck = last`, then spliced
-     `avssplice_duck.Trim(..).Amplify(level)` pieces.
-  7. audio clips:
-     `avssplice_aud_N = AudioDub(BlankClip(last, length=in+n), avssplice_audio_X).Trim(in, length=n)`,
-     then the clip's custom wrapper (if any), amplify, fades, padded to full length with
-     `BlankClip(last)`, `MixAudio(last, avssplice_aud_N, 1, 1)`.
-  8. overlays in lane order: `avssplice_ov_pic_N` = the picture (trimmed, optionally stretched,
-     `Loop`-held when the media runs out), `avssplice_ov_mask_N` = the mask
-     (`ShowAlpha`/`ColorKeyMask`/mask clip/white `BlankClip`, faded with `FadeIn0`/`FadeOut0`),
-     then `avssplice_ov_N = Overlay(last.Trim(s, length=n), avssplice_ov_pic_N, x=, y=, mask=, opacity=, mode=, use444=true)`
-     and `last = last.Trim(0, length=s) ++ avssplice_ov_N ++ last.Trim(e+1, …)`. Animated overlays
+  6. main-audio levels: one statement splicing `last.Trim(..).Amplify(level)` pieces (wrapped
+     when long; no helper variable).
+  7. audio clips: optional `avssplice_aud_N = AudioDub(...).Trim(in, length=n)` line when it has
+     custom code, then one line
+     `avssplice_aud_N = BlankClip(last, length=start) ++ <AudioDub(BlankClip(last, length=in+n), avssplice_audio_X).Trim(in, length=n) or custom(avssplice_aud_N)>.Amplify(..).FadeIn0(..).FadeOut0(..) ++ BlankClip(last, length=rest)`
+     and a bare `MixAudio(last, avssplice_aud_N, 1.0, 1.0)`.
+  8. overlays in lane order: comment, `avssplice_ov_pic_N` = the picture in one line (trimmed,
+     `Loop`-held when the media runs out, optionally stretched), `avssplice_ov_mask_N` = the mask
+     in one line (`ShowAlpha`/`ColorKeyMask`/mask clip/white `BlankClip`, `.FadeIn0/.FadeOut0`
+     chained), then `avssplice_ov_N = Overlay(last.Trim(s, length=n), avssplice_ov_pic_N, x=, y=, mask=, opacity=, mode=, use444=true)`
+     and the bare splice `last.Trim(0, length=s) ++ avssplice_ov_N ++ last.Trim(e+1, …)`. Animated overlays
      (≥ 2 keyframes with different positions, ≥ 2 frames) instead call
-     `Animate(avssplice_ov_N, 0, n-1, "avssplice_ov_motion_M", 0.0, pic[, mask], (n-1).0, pic[, mask])`;
+     `Animate(last.Trim(s, length=n), 0, n-1, "avssplice_ov_motion_M", 0.0, pic[, mask], (n-1).0, pic[, mask])`;
      the helper rounds `t` to the local frame, computes x/y with `avssplice_ease` (mirrors
      `OverlayMotion.Ease` exactly) and calls `Overlay`. Helpers are numbered script-wide and
      inserted after the custom-code wrappers. Animated blur does the clip/even/resize/blur (and
      custom code, fades) inside its helper. Blur boxes use
-     `avssplice_ov_pic_N = avssplice_ov_N.BilinearResize(w×2/strength, …, x, y, w, h).Blur(1.0).BilinearResize(w, h)`.
-     With custom code, the picture is converted to RGB32; Image alpha keeps its existing alpha
+     `avssplice_ov_pic_N = last.Trim(s, length=n).BilinearResize(w×2/strength, …, x, y, w, h).Blur(1.0).BilinearResize(w, h)`.
+     With custom code, the picture is converted to RGB32 inside the wrapper call
+     (`pic = avssplice_custom_K(pic.ConvertToRGB32()…)`); Image alpha keeps its existing alpha
      without extracting/repacking it. Other selected input masks are prepared as
-     `avssplice_ov_inmask_N` and packed with `AddAlphaPlane` (Mask=None: `ResetMask`), then the
-     wrapper runs, `avssplice_ov_mask_N = <picture>.ShowAlpha(pixel_type="y")` becomes the mask,
-     and fades are applied to that returned mask. Blur custom code uses opaque input alpha.
-  9. text: `last.Subtitle(...)`; with fades `Animate(..., "Merge", avssplice_txt_N, 0.0, avssplice_txt_N, 1.0)`.
-     With custom code the item is isolated instead: a black RGB32 canvas of the item length gets
-     `Subtitle` (picture) and a second white rendering (`avssplice_txt_cover_N`) supplies coverage
-     via `ShowRed(...)`; that goes into alpha, the wrapper runs, the returned alpha is faded and
+     `avssplice_ov_inmask_N` and packed with `AddAlphaPlane` (Mask=None: `ResetMask`), then
+     `avssplice_ov_mask_N = <picture>.ShowAlpha(pixel_type="y")` (+ fades) becomes the mask.
+     Blur custom code uses opaque input alpha.
+  9. text: bare `Subtitle(...)` (implicit `last`); with fades `avssplice_txt_N = last.Subtitle(...)`
+     and a bare `Animate(..., "Merge", …)` (a second assigned `Animate` when it fades both ways).
+     With custom code the item is isolated instead: `avssplice_txt_mask_N` = a white rendering of
+     the text on a black RGB32 canvas of the item length `.ShowRed(...)` (coverage), the picture is
+     the real rendering on the same canvas with that coverage in alpha, the wrapper runs, the
+     returned alpha is faded and
      the picture is `Overlay`ed back over `last.Trim(s, length=n)` at the screen anchor minus
      the returned canvas centre. `Generation/TextCanvas.cs` measures white Subtitle pixels through
      `AvsSplice.Avs` (Core now references Avs), independently of screen position. It grows a centred
@@ -529,7 +552,7 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   peers, status lines, dialogs and the inspector all use them.
 - Simple mode hides overlay/group UI and Script without mutating the project.
 
-## Tests (`tests/AvsSplice.Tests`, 614 tests)
+## Tests (`tests/AvsSplice.Tests`, 620 tests)
 
 - `ClipboardTests` (15): copy/paste/duplicate of every item kind, placement rules, deep group
   copies and `Foo copy`/`Foo copy2` naming, keyframes/custom code/transitions, cross-project
@@ -583,6 +606,10 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   bounds, invalid input, overflow), shared trim boundaries, fps rescaling with in points, saved
   test-project audio range. Pure model tests, no simulated dragging.
 - `M3cTests`: speed length formula (matches ChangeFPS), JSON, split, rescale, generator output.
+- `ScriptLayoutTests` (6): readable-script layout — merged dissolve runs and cut chains (and a
+  frame-by-frame runtime comparison against the old pairwise joins), `\` continuation wrapping
+  that still evaluates, lone segment as a bare statement, split empty clip without a Trim, and
+  one-statement main-track ducking (runtime peak levels inside/outside the ducked ranges).
 - `EmptyClipTests` (12): insertion/defaults, editable length, split/move, fps, JSON/old-media
   defaults, undo, generation/errors; runtime checks for all pixel formats, rational fps,
   colour/silence, concatenation/dissolve, imported video/audio joins and timed text.

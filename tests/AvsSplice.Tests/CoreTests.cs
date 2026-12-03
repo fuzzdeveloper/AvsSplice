@@ -414,13 +414,14 @@ public class ScriptGeneratorTests
         Assert.Contains("avssplice_video_kiosk = ProjectVideoSource(\"D:\\v\\kiosk.mp4\", fpsnum=30, fpsden=1)", s);
         Assert.Contains("29.94 fps -> 30 fps", s);
         // 640x424 letterboxed into 1920x1080: scale 2.547 -> 1630x1080, pillarbox 144/146.
-        Assert.Contains("avssplice_video_small = avssplice_video_small.BilinearResize(1630, 1080).AddBorders(144, 0, 146, 0, color=$000000)", s);
+        Assert.Contains("avssplice_video_small = ProjectVideoSource(\"D:\\v\\small.mp4\", fpsnum=30, fpsden=1).BilinearResize(1630, 1080).AddBorders(144, 0, 146, 0, color=$000000)  # fit 640x424 into 1920x1080", s);
         Assert.Contains("BlankClip(avssplice_video_small, audio_rate=48000, channels=2, sample_type=\"float\")", s);
         Assert.DoesNotContain("avssplice_audio_kiosk = ProjectAudioSource(\"D:\\v\\kiosk.mp4\", av_sync=true).ConvertAudioToFloat().ResampleAudio", s);
         Assert.Contains("avssplice_seg_1 = avssplice_video_kiosk.Trim(100, length=100)", s);
         Assert.Contains("avssplice_seg_3 = avssplice_video_kiosk.Trim(300, length=30)", s);
-        Assert.Contains("last = Dissolve(last, avssplice_seg_2, 10)", s);
-        Assert.Contains("last = last.FadeOut0(8, color=$000000) ++ avssplice_seg_3.FadeIn0(8, color=$000000)", s);
+        // One statement per join run; the fade-out applies to the dissolve result as a whole.
+        Assert.Contains("\r\nDissolve(avssplice_seg_1, avssplice_seg_2, 10)\r\nlast.FadeOut0(8, color=$000000) ++ avssplice_seg_3.FadeIn0(8, color=$000000)\r\n", s);
+        Assert.DoesNotContain("last = ", s);
         Assert.Contains("FadeIn0(5, color=$000000)", s);
         Assert.Contains("FadeOut0(15, color=$000000)", s);
         Assert.EndsWith("return last\r\n", s);
@@ -441,7 +442,7 @@ public class ScriptGeneratorTests
         p.Timeline.Main.Add(new Segment { Id = "s1", MediaId = "m1", In = 0, Out = 29 });
         string s = ScriptGenerator.Generate(p).Text;
         Assert.Contains("ColorYUV(levels=\"PC->TV\")", s);
-        Assert.Contains("avssplice_video_fraps = avssplice_video_fraps.BilinearResize(1920, 1080)  # fit", s);
+        Assert.Contains("avssplice_video_fraps = ProjectVideoSource(\"D:\\v\\fraps.avi\", fpsnum=30, fpsden=1).ColorYUV(levels=\"PC->TV\").BilinearResize(1920, 1080)  # full-range source; fit", s);
         Assert.DoesNotContain("AddBorders", s);
         Assert.DoesNotContain("ConvertToYV12", s);
         Assert.Contains("avssplice_audio_fraps = ProjectAudioSource(\"D:\\v\\fraps.avi\", av_sync=true).ConvertAudioToFloat().ResampleAudio(48000)", s);
@@ -460,9 +461,8 @@ public class ScriptGeneratorTests
         });
         p.Timeline.Main.Add(new Segment { Id = "s1", MediaId = "img", In = 0, Out = 89, Fit = FitMode.Stretch });
         string s = ScriptGenerator.Generate(p).Text;
-        Assert.Contains("avssplice_video_heart = ImageSource(\"D:\\v\\heart.png\", end=89, pixel_type=\"RGB32\").AssumeFPS(30, 1)", s);
-        Assert.Contains("avssplice_video_heart = avssplice_video_heart.BilinearResize(1920, 1080)", s);
-        Assert.Contains("avssplice_video_heart = avssplice_video_heart.ConvertToYV12(matrix=\"Rec709\")", s);
+        Assert.Contains("avssplice_video_heart = ImageSource(\"D:\\v\\heart.png\", end=89, pixel_type=\"RGB32\").AssumeFPS(30, 1).BilinearResize(1920, 1080).ConvertToYV12(matrix=\"Rec709\")\r\n", s);
+        Assert.DoesNotContain("avssplice_video_heart = avssplice_video_heart.", s);
     }
 
     [Fact]
@@ -489,7 +489,7 @@ public class ScriptGeneratorTests
         var p = TwoClipProject();
         p.Timeline.Main[0].TransitionOut!.Frames = 500;
         var g = ScriptGenerator.Generate(p);
-        Assert.Contains("last = Dissolve(last, avssplice_seg_2, 60)", g.Text);
+        Assert.Contains("Dissolve(avssplice_seg_1, avssplice_seg_2, 60)", g.Text);
         Assert.Contains(g.Warnings, w => w.Text.Contains("shortened"));
     }
 

@@ -67,9 +67,12 @@ public class CustomCodeTests
         string text = Generate(p);
         int wrapper = Index(text, "function avssplice_custom_1(clip avssplice_custom_input)");
         int last = Index(text, "last = avssplice_custom_input");
-        int custom = Index(text, "avssplice_seg_1 = avssplice_custom_1(avssplice_seg_1)");
-        int join = Index(text, "last = last ++ avssplice_seg_2");
-        Assert.True(wrapper < last && last < custom && custom < join, text);
+        int custom = Index(text, "avssplice_seg_1 = avssplice_custom_1(BlankClip(");
+        int speed = Index(text, ".AssumeFPS(");
+        int join = Index(text, "\r\navssplice_seg_1 ++ avssplice_seg_2\r\n");
+        Assert.True(wrapper < last && last < custom && custom < speed && speed < join, text);
+        // The user's lines are indented once, like the wrapper's own lines.
+        Assert.Contains("    last = avssplice_custom_input\r\n    ShowFrameNumber()\r\n    return last\r\n", text);
         Assert.Contains("ShowFrameNumber()", text);
         // The wrapper returns only its own result: a user `return` cannot end the whole script.
         Assert.Contains("return last", text);
@@ -87,9 +90,9 @@ public class CustomCodeTests
         p.Timeline.Main.Add(clip);
 
         string text = Generate(p);
-        int trim = Index(text, "avssplice_group_scene(");
-        int custom = Index(text, "avssplice_seg_3 = avssplice_custom_1(avssplice_seg_3)");
-        Assert.True(trim < custom, text);
+        int function = Index(text, "function avssplice_group_scene(");
+        int custom = Index(text, "avssplice_seg_3 = avssplice_custom_1(avssplice_group_scene().Trim(0, length=5))");
+        Assert.True(function < custom, text);
         Assert.Contains("custom code", text);
     }
 
@@ -105,12 +108,11 @@ public class CustomCodeTests
 
         string text = Generate(p);
         int input = Index(text, "avssplice_ov_inmask_1 = ");
-        int alpha = Index(text, ".AddAlphaPlane(avssplice_ov_inmask_1)");
-        int custom = Index(text, "avssplice_ov_pic_1 = avssplice_custom_1(avssplice_ov_pic_1)");
+        int custom = Index(text, "avssplice_ov_pic_1 = avssplice_custom_1(avssplice_ov_pic_1.ConvertToRGB32().AddAlphaPlane(avssplice_ov_inmask_1))");
         int output = Index(text, "avssplice_ov_mask_1 = avssplice_ov_pic_1.ShowAlpha(pixel_type=\"y\")");
-        Assert.True(input < alpha && alpha < custom && custom < output, text);
+        Assert.True(input < custom && custom < output, text);
         Assert.Contains("mask=avssplice_ov_mask_1", text);
-        Assert.DoesNotContain("ResetMask().ColorKeyMask", text[(custom - 100)..]);
+        Assert.DoesNotContain("ResetMask().ColorKeyMask", text[custom..]);
     }
 
     [Fact]
@@ -126,15 +128,12 @@ public class CustomCodeTests
         });
 
         string text = Generate(p);
-        int convert = Index(text, "avssplice_ov_pic_1 = avssplice_ov_pic_1.ConvertToRGB32()");
-        int custom = Index(text, "avssplice_ov_pic_1 = avssplice_custom_1(avssplice_ov_pic_1)");
-        int output = Index(text, "avssplice_ov_mask_1 = avssplice_ov_pic_1.ShowAlpha(pixel_type=\"y\")");
-        int fade = Index(text, "avssplice_ov_mask_1 = avssplice_ov_mask_1.FadeIn0(2)");
-        Assert.True(convert < custom && custom < output && output < fade, text);
+        int custom = Index(text, "avssplice_ov_pic_1 = avssplice_custom_1(avssplice_ov_pic_1.ConvertToRGB32())");
+        int output = Index(text, "avssplice_ov_mask_1 = avssplice_ov_pic_1.ShowAlpha(pixel_type=\"y\").FadeIn0(2).FadeOut0(2)");
+        Assert.True(custom < output, text);
         Assert.DoesNotContain("ov_inmask", text);
         Assert.DoesNotContain(".AddAlphaPlane(", text);
         Assert.Contains("mask=avssplice_ov_mask_1", text);
-        Assert.Contains("avssplice_ov_mask_1 = avssplice_ov_mask_1.FadeOut0(2)", text);
     }
 
     [Theory]
@@ -174,10 +173,9 @@ public class CustomCodeTests
         });
 
         string text = Generate(p);
-        int opaque = Index(text, "avssplice_ov_pic_1 = avssplice_ov_pic_1.ConvertToRGB32().ResetMask()");
-        int custom = Index(text, "avssplice_ov_pic_1 = avssplice_custom_1(avssplice_ov_pic_1)");
+        int custom = Index(text, "avssplice_ov_pic_1 = avssplice_custom_1(avssplice_ov_pic_1.ConvertToRGB32().ResetMask())");
         int output = Index(text, "avssplice_ov_mask_1 = avssplice_ov_pic_1.ShowAlpha(pixel_type=\"y\")");
-        Assert.True(opaque < custom && custom < output, text);
+        Assert.True(custom < output, text);
         Assert.DoesNotContain("ov_inmask", text);
     }
 
@@ -193,10 +191,9 @@ public class CustomCodeTests
 
         string text = Generate(p);
         int blur = Index(text, ".Blur(1.0).BilinearResize(8, 8)");
-        int opaque = Index(text, "avssplice_ov_pic_1 = avssplice_ov_pic_1.ConvertToRGB32().ResetMask()");
-        int custom = Index(text, "avssplice_ov_pic_1 = avssplice_custom_1(avssplice_ov_pic_1)");
+        int custom = Index(text, "avssplice_ov_pic_1 = avssplice_custom_1(avssplice_ov_pic_1.ConvertToRGB32().ResetMask())");
         int output = Index(text, "avssplice_ov_mask_1 = avssplice_ov_pic_1.ShowAlpha(pixel_type=\"y\")");
-        Assert.True(blur < opaque && opaque < custom && custom < output, text);
+        Assert.True(blur < custom && custom < output, text);
     }
 
     [Fact]
@@ -206,15 +203,14 @@ public class CustomCodeTests
         p.Timeline.Texts.Add(new TextItem { Id = "t1", Text = "Hello", Start = 2, Length = 4, CustomCode = "Amplify(0.5)" });
 
         string text = Generate(p);
-        int blank = Index(text, "avssplice_txt_1 = BlankClip(last, length=4");
-        int subtitle = Index(text, "avssplice_txt_1 = avssplice_txt_1.Subtitle(");
-        int cover = Index(text, "avssplice_txt_cover_1 = avssplice_txt_cover_1.Subtitle(");
-        int coverage = Index(text, "avssplice_txt_mask_1 = avssplice_txt_cover_1.ShowRed(pixel_type=\"y\")");
-        int alpha = Index(text, "avssplice_txt_1 = avssplice_txt_1.ResetMask().AddAlphaPlane(avssplice_txt_mask_1)");
+        int cover = Index(text, "avssplice_txt_mask_1 = BlankClip(last, length=4");
+        int coverage = Index(text, ".ShowRed(pixel_type=\"y\")  # white text rendering = coverage");
+        int picture = Index(text, "avssplice_txt_1 = BlankClip(last, length=4");
+        int alpha = Index(text, ".ResetMask().AddAlphaPlane(avssplice_txt_mask_1)\r\n");
         int custom = Index(text, "avssplice_txt_1 = avssplice_custom_1(avssplice_txt_1)");
         int comp = Index(text, "avssplice_txt_1 = Overlay(last.Trim(2, length=4), avssplice_txt_1, mask=avssplice_txt_mask_1");
-        Assert.True(blank < subtitle && subtitle < cover && cover < coverage && coverage < alpha && alpha < custom && custom < comp, text);
-        Assert.DoesNotContain("last = last.Subtitle", text);
+        Assert.True(cover < coverage && coverage < picture && picture < alpha && alpha < custom && custom < comp, text);
+        Assert.DoesNotContain("\r\nSubtitle(", text);
     }
 
     [Fact]
@@ -231,8 +227,8 @@ public class CustomCodeTests
         string text = Generate(p);
         int trim = Index(text, "avssplice_aud_1 = AudioDub(BlankClip(last, length=5), avssplice_audio_sound).Trim(0, length=5)");
         int custom = Index(text, "avssplice_aud_1 = avssplice_custom_1(avssplice_aud_1)");
-        int volume = Index(text, "avssplice_aud_1 = avssplice_aud_1.Amplify(0.5)");
-        int mix = Index(text, "last = MixAudio(last, avssplice_aud_1, 1.0, 1.0)");
+        int volume = Index(text, "avssplice_custom_1(avssplice_aud_1).Amplify(0.5) ++ BlankClip(last, length=5)  # custom code");
+        int mix = Index(text, "\r\nMixAudio(last, avssplice_aud_1, 1.0, 1.0)");
         Assert.True(trim < custom && custom < volume && volume < mix, text);
     }
 

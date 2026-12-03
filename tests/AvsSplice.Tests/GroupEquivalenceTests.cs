@@ -235,7 +235,7 @@ public class GroupEquivalenceTests(ITestOutputHelper output)
 
         // The fade wraps the group *call*, so it applies to what the function returns; it must not
         // be inside the function, where it would fade only the group's main track.
-        Assert.Matches(@"(?m)^last = last\.FadeOut0\(15, color=\$000000\) \+\+ ", faded.Script.Text);
+        Assert.Matches(@"(?m)^(last|avssplice_seg_\d+)\.FadeOut0\(15, color=\$000000\) \+\+ ", faded.Script.Text);
         int start = faded.Script.Text.IndexOf("function avssplice_group_group_1(", StringComparison.Ordinal);
         Assert.True(start >= 0, "the grouped build has no group function");
         int end = faded.Script.Text.IndexOf("# ---- main track ----", start, StringComparison.Ordinal);
@@ -286,7 +286,7 @@ public class GroupEquivalenceTests(ITestOutputHelper output)
 
         // The fade-in lands on the group clip, not on something inside the function.
         Assert.Matches(@"(?m)^avssplice_seg_2 = avssplice_group_group_1\(", faded.Script.Text);
-        Assert.Matches(@"(?m)^last = last\.FadeOut0\(15, color=\$000000\) \+\+ avssplice_seg_2\.FadeIn0\(15, color=\$000000\)",
+        Assert.Matches(@"(?m)^(last|avssplice_seg_\d+)\.FadeOut0\(15, color=\$000000\) \+\+ avssplice_seg_2\.FadeIn0\(15, color=\$000000\)",
             faded.Script.Text);
         int start = faded.Script.Text.IndexOf("function avssplice_group_group_1(", StringComparison.Ordinal);
         Assert.True(start >= 0, "the grouped build has no group function");

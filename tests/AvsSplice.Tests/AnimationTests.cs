@@ -287,10 +287,10 @@ public class AnimationTests(ITestOutputHelper output)
         Assert.Contains("x = f <= 0 ? 0 : f < 30 ? avssplice_ease(f, 0, 30, 0, 100, 3) : 100", s);
         Assert.Contains("    y = 0\r\n", s);
         Assert.Contains("#   0: (0, 0) smooth", s);
-        Assert.Contains("avssplice_ov_1 = Animate(avssplice_ov_1, 0, 59, \"avssplice_ov_motion_1\", 0.0, avssplice_ov_pic_1, avssplice_ov_mask_1, 59.0, avssplice_ov_pic_1, avssplice_ov_mask_1)", s);
+        Assert.Contains("avssplice_ov_1 = Animate(last.Trim(0, length=60), 0, 59, \"avssplice_ov_motion_1\", 0.0, avssplice_ov_pic_1, avssplice_ov_mask_1, 59.0, avssplice_ov_pic_1, avssplice_ov_mask_1)", s);
         Assert.Contains("function avssplice_ov_motion_2(clip c, float t) {", s);
-        Assert.Contains("avssplice_ov_2 = Animate(avssplice_ov_2, 0, 59, \"avssplice_ov_motion_2\", 0.0, 59.0)", s);
-        Assert.True(s.IndexOf("function avssplice_ov_motion_1", StringComparison.Ordinal) < s.IndexOf("avssplice_ov_1 = last.Trim", StringComparison.Ordinal));
+        Assert.Contains("avssplice_ov_2 = Animate(last.Trim(0, length=60), 0, 59, \"avssplice_ov_motion_2\", 0.0, 59.0)", s);
+        Assert.True(s.IndexOf("function avssplice_ov_motion_1", StringComparison.Ordinal) < s.IndexOf("avssplice_ov_1 = Animate(", StringComparison.Ordinal));
     }
 
     [Fact]

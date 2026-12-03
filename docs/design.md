@@ -6,6 +6,16 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Readable generated scripts (implemented; review left to user, request in `avscode.md`). The
+output renders exactly as before (bigdemo old vs new: every sampled frame and all audio
+identical); only the layout changed. Media loads are one chained line each plus `AudioDub`;
+custom-code lines are indented once; timeline bodies set `last` implicitly instead of
+`last = …`; a lone segment is a bare statement; joins merge into as few statements as
+possible (`Dissolve(seg_1, seg_2, 5) ++ seg_3`, same-length dissolve runs share one call);
+ducking, audio clips and overlay splices are one statement each; statements with more than 4
+pieces wrap with `\` continuation lines. bigdemo went from 751 to 629 lines. 6 new
+`ScriptLayoutTests`; 620 tests pass.
+
 Export ranges (implemented; UI review left to user). Advanced export's last two-column-grid
 row, below Save as and above Additional arguments, is `Range [Entire video] [start] [end]
 (length)`. Entire video is a checkbox, checked on every open; fields show 0 and the final
@@ -1204,7 +1214,10 @@ effect stack with inspector parameters. Rotate is deferred (plugin; use custom c
 ## Script generation
 
 - Deterministic, readable output with comments linking back to timeline items
-  (`# seg 3: MVI_7811.mp4 [4625..6620]`).
+  (`# seg 3: MVI_7811.mp4 [4625..6620]`). Bodies set `last` implicitly (bare statements, no
+  `last = …`), each variable is built by one chained line where possible, consecutive
+  same-length dissolves share one `Dissolve` call and long statements wrap with `\`
+  continuation lines (details in `IMPLEMENTATION.md`, *Script generation*).
 - **Transitions are emitted on the clip variable** (`last.FadeOut0(n, …) ++ s2.FadeIn0(n, …)`),
   so a transition on a *group* clip wraps the `groupN(...)` call and fades everything that
   function returns — main track, overlays, timed text and the mixed audio. On an ordinary clip
@@ -1555,3 +1568,15 @@ global block.
   the next one simply appears once the first is fixed. Errors that break the script still show the
   red preview box, which is what the generator's `Errors` do to the script; this change
   only adds the orange text, it doesn't replace that.
+- Generated scripts are written to be read (user request, `avscode.md`): timeline bodies use
+  AviSynth's implicit `last` (bare statements) instead of `last = …` on every line — the user
+  preferred that over a named accumulator variable — and keep `return last`. Joins merge into
+  one statement per run (cuts chain with `++`, same-length dissolve runs use one multi-clip
+  `Dissolve`), flushing to a new `Dissolve(last, …)` statement after a cut rather than nesting
+  calls. A lone segment is written without a variable. Statements with more than 4 pieces wrap
+  with `\` continuation lines (user choice). Media loads collapse into one chained line, but
+  `AudioDub` keeps its own line. Not done: dropping `.Trim(0, length=N)` from full-length
+  group calls (kept as a safety net in case custom code returns extra audio) and shortening
+  group parameter lists (they replace globals on purpose). Custom-code wrappers keep
+  `last = avssplice_custom_input` / `return last` because user code may rely on either.
+  **Implemented 2026-12.**
