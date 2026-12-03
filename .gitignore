@@ -7,13 +7,10 @@ artifacts/
 .pi/
 
 # local reference material (not part of this repo)
-AvsPmod/
-VirtualDub2/
 examples/
-avisynthdocs/
-avisynthplus.readthedocs.io/
-AGENTS.md
 vids/
+avisynthdocs/
+AGENTS.md
 *.ffindex
 
 deps/
@@ -21,3 +18,4 @@ deps/
 pi-session*.html
 user-todo*.txt
 installer-extras/
+test-tmp/

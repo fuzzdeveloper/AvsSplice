@@ -464,14 +464,14 @@ public partial class MainWindow : Window
         (SimpleMode ? "" : "Ctrl+G\t\tGroup the selected timeline items\nCtrl+Shift+G\tUngroup the selected group\nEsc\t\tClear selection / leave group\n") +
         "Up / Down\tSelect the previous / next timeline item\n" +
         "Ctrl+wheel\tZoom timeline in/out\n" +
-        "Shift+drag\tBypass timeline snapping\n" +
+        "Shift+drag\tDisable timeline snapping\n" +
+        "Ctrl+drag\tEnable overlay axis snapping\n" +
         "Ctrl+Z / Ctrl+Y\tUndo / redo\n\n" +
         "While the project has unsaved changes it is autosaved (File → Options to change how often or turn " +
         "it off); if AvsSplice ever closes unexpectedly the last autosave is offered for recovery on the next start.\n\n" +
         "Timeline: drag a video-lane item's right edge to trim; edit its In point in the inspector. " +
         "Drag segments to reorder. Drag either edge of text/audio items to trim, or their bodies to move them (also to another lane). " +
-        "Edges snap to the playhead and other clips' starts/ends; hold Shift while dragging to bypass." +
-        " Drop media on an audio lane to add its audio. Double-click a segment to edit it in the source viewer. Ctrl+wheel to zoom. " +
+        "Drop media on an audio lane to add its audio. Double-click a segment to edit it in the source viewer. Ctrl+wheel to zoom. " +
         (SimpleMode ? "" : "A looped segment's right edge drag changes its loop count (not length)." +
         "\n\nOverlay items also move/trim. Drop media on an overlay lane to place a picture over the video (higher lanes draw on top; text stays above overlays). " +
         "With an overlay or text selected at the playhead, drag its box in the preview to set X/Y (Ctrl locks an axis; Esc cancels)." +
