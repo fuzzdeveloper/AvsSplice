@@ -6,6 +6,55 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+VP9 optional two-pass constant quality (implemented; phase-1 follow-up). Advanced export now
+shows `Two-pass` beside the encoder dropdown only for libvpx-vp9; Collapsed elsewhere, so it
+occupies no width/margin until shown. Default off, remembered on export and across encoder
+switches; Simple mode ignores it without overwriting the Advanced choice. Following
+`vp9-2-pass.md`, pass 1 analyses the same script without audio (`-pass 1 -f null NUL`), with
+CRF/`-b:v 0` and libvpx's default speed (omit selected speed to avoid the >4 single-core
+first-pass slowdown). **Custom arguments apply only on pass 2**, per the user's clarification.
+Pass 2 encodes at the selected speed and muxes the chosen audio, including the separate qaac
+pipeline. Both video passes share a unique statistics prefix in the export temp dir; the exact
+log is deleted with WAV/M4A on success/failure/cancellation. Progress names both passes and
+weights analysis lighter; cancellation checks before each process and waits for killed-process
+handles before cleanup. 19 new `Vp9TwoPassTests`, including five real audio/VP9 exports and
+real pass-2 failure/cancellation-between-passes cleanup; clean build, all 520 tests pass.
+Checkbox layout is covered by STA tests; real-app UI review left to the user at their request.
+Still paused for phase-1 review; range and audio-only export remain next.
+
+Export-dialog phase-1 review changes (implemented). Everything above Additional arguments now
+shares one two-column grid: video encoder, quality, preset/speed, tune, audio, container, Save as.
+Container and output moved below audio; the second column's controls have their own child layouts.
+VP9's speed label drops `(cpu-used)`. Every video encoder now has changing CRF quality hints,
+using approximate boundaries interpolated from the user's x264 19/23/27 comparisons (x265
+24/28/32, AOM/SVT 23/30/40, VP9 25/32/38); the non-x264 tooltip notes source/preset dependence.
+Only the selected available audio encoder's bitrate/quality box is enabled. VP9 remains
+single-pass constant-quality (`-crf`, `-b:v 0`), not two-pass. Seven new tests cover hint anchors
+and boundaries, shared-grid alignment/order and audio-box enabling; the existing switching test
+also checks live slider hints. Clean build; all 501 tests pass. Real UI verified the layout,
+VP9/x265 hints and Opus/qaac box switching; pre-test settings restored, no drags. Still paused
+for phase-1 review; range and audio-only export remain next.
+
+Export completeness, phase 1 (implemented; paused for review). Advanced export now selects
+**encoders**: libx264, libx265, libvpx-vp9, libsvtav1 and libaom-av1 (both AV1 implementations),
+plus native AAC / FDK AAC / qaac / libopus / libvorbis. Available choices come from the resolved
+ffmpeg build's encoder list, cached once per path/size/write time. Each video encoder remembers
+its own CRF and preset/speed; x264 tune remains x264-only. SVT uses 8-bit 4:2:0 output because
+its encoder requires 4:2:0. MP4/MKV selection follows the agreed compatibility policy: VP9 or
+Vorbis forces MKV, restoring the chosen container when that restriction disappears. Opus in MP4
+works with the current build. Additional double-quoted ffmpeg output arguments override generated
+encoding defaults, but inputs/outputs, encoder/container selection, range and progress plumbing
+stay app-managed. qaac is still a separate audio pass; extra arguments go to the final ffmpeg pass.
+Simple mode remains full-timeline x264 / native AAC / MP4 with no tune or extra arguments, does
+not query optional encoders on dialog open, and never overwrites Advanced preferences.
+New Core `VideoEncoding`/`FfmpegArguments`, expanded `ExportDialog`, 45 new tests (including
+13 real exports with the PATH build, exact video-frame counts, encoder-cache invalidation and
+STA dialog controls); all 494 tests pass. Real UI checks covered encoder switching, forced MKV,
+x265/Vorbis + quoted metadata export, and Simple x264/AAC export with preserved preferences.
+Pre-test app settings were restored; no drags. Next phase: export range (full / playhead-to-end /
+custom start/end) and audio-only WAV / MP3 / FLAC / AAC (.m4a) / Opus (.opus in Ogg).
+**Still-frame export was dropped at the user's request.** Stop here for phase-1 review.
+
 Empty-clip trim runaway fixed (implemented). Dragging the right edge of an item with no
 source/end limit (an empty clip, a looped clip, or a still/box/text with no main track) could
 run away: `Refresh` auto-zooms out as the content passes the view, the wider view changes the
@@ -993,6 +1042,10 @@ relative paths from the project folder.
 
 ### Known limitations / ideas noted
 
+- The Windows `ChooseColor` colour dialog draws its luminosity bar as a wide gradient on the
+  right; Paint's narrower scrollbar comes from its own MFC colour dialog, not `ChooseColor`.
+  Matching it would need a custom WPF picker. Confirmed not DPI- or manifest-related (both
+  monitors 100%; adding a Common-Controls v6 manifest changed nothing).
 - Text and audio clips are pinned to timeline frames; they don't follow main-track edits.
 - Audio-only media length is ffprobe's estimate (not measured); audio clip trims clamp to it.
 - Overlay/text placement can be changed in the inspector (X/Y/width/height) or by
@@ -1014,8 +1067,9 @@ relative paths from the project folder.
   queueing). The paused preview now also re-uses the frame that is already on screen
   (`_shown`): pausing, pressing play again and seeking to the same frame no longer
   decode it a second time, and a pause no longer re-serves the last drag target.
-- Default ffmpeg resolution picks `ffmpeg.exe` from PATH (a 2018 build); the user's
-  `ffmpeg-built.exe` can be set in Options. Both support AviSynth input + libx264.
+- Default ffmpeg resolution picks `ffmpeg.exe` from PATH (now the user's recent build, with
+  all offered encoders). Explicit Options paths still take precedence; encoder availability is
+  checked against the actually resolved executable, not its name or an assumed version.
 
 ### Working agreements with the user
 
@@ -1142,12 +1196,17 @@ effect stack with inspector parameters. Rotate is deferred (plugin; use custom c
 
 ## Export
 
-Presets mirroring `encode64.bat`: `ffmpeg-built` reads the `.avs` directly,
-audio extracted → `qaac -q2 -V63` → x264 (`-preset slower -tune film -crf 25`).
-Tool paths and arguments are configurable; progress parsed from ffmpeg output.
-Audio encoders (UI order): native ffmpeg AAC (bitrate), FDK AAC (`libfdk_aac`
-VBR 1–5, only when the ffmpeg build includes it), and qaac (`-V`). The app
-prefers qaac, then FDK, then native when picking a default.
+The original `encode64.bat` pipeline remains an option: ffmpeg reads `.avs`, extracts audio →
+`qaac -q2 -V63` → video encoding + mux AAC. Other audio encoders run in the video pass.
+Advanced mode offers libx264 / libx265 / libvpx-vp9 / libsvtav1 / libaom-av1; native AAC
+(bitrate), FDK AAC (`libfdk_aac`, VBR 1–5), qaac (`-V`), libopus (bitrate, resampled to 48 kHz)
+and libvorbis (quality -1–10). The app prefers qaac, then FDK, then native when falling back;
+explicit available choices are retained. MP4 and MKV, with VP9/Vorbis forced to MKV by policy.
+Encoder availability follows the resolved ffmpeg build; tool paths and extra output arguments
+are configurable. VP9 optionally uses two-pass constant quality; its analysis pass has no audio,
+no custom arguments and default speed, while the final pass applies the chosen speed/custom
+arguments/audio. Progress is parsed from ffmpeg output. Simple mode stays x264/native AAC/MP4.
+Range and audio-only export are the next agreed phase; still-frame export is out of scope.
 
 ## Milestones
 
@@ -1164,9 +1223,9 @@ prefers qaac, then FDK, then native when picking a default.
 
 Ideas that are not scheduled in any milestone, highest priority first.
 
-1. **Configurable/custom export arguments and more codecs.** Free-form ffmpeg arguments,
-   plus x265, AV1, VP9, Opus and Vorbis and an MKV container offered directly in the export
-   dialog, driven by what the selected ffmpeg build advertises.
+1. **Export range and audio-only export.** Next phase of export completeness (see Progress).
+   Encoder/container selection and configurable ffmpeg output arguments are now implemented;
+   still-frame export was explicitly dropped.
 2. **Animating size.** Opacity is already covered exactly by fade in/out; size
    (width/height over time) is the part that isn't.
 3. **Thumbnails** (media bin and/or timeline).

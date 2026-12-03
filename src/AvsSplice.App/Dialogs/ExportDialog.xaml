@@ -1,31 +1,39 @@
 <Window x:Class="AvsSplice.App.Dialogs.ExportDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Export video" Width="620" SizeToContent="Height" ResizeMode="CanResizeWithGrip"
+        Title="Export video" Width="720" MaxHeight="900" SizeToContent="Height" ResizeMode="CanResizeWithGrip"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
     <Window.Resources>
         <Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center" /></Style>
     </Window.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
     <StackPanel Margin="14">
         <StackPanel x:Name="SettingsPanel">
-            <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <Grid x:Name="FormatGrid">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-                <TextBlock Text="Save as" Margin="0,0,10,0" />
-                <TextBox Grid.Column="1" x:Name="OutputBox" Margin="0,3" VerticalContentAlignment="Center" />
-                <Button Grid.Column="2" Content="…" Width="30" Margin="6,3,0,3" Click="OnBrowse" />
+                <TextBlock x:Name="VideoLabel" Text="Video encoder" Margin="0,0,10,0" />
+                <DockPanel Grid.Column="1" x:Name="VideoPanel" Margin="0,3">
+                    <CheckBox DockPanel.Dock="Right" x:Name="Vp9TwoPassBox" Content="Two-pass" Visibility="Collapsed"
+                              VerticalAlignment="Center" Margin="10,0,0,0"
+                              ToolTip="VP9 two-pass constant quality: analyse video first, then encode with audio. Extra arguments apply only to the final pass." />
+                    <ComboBox x:Name="VideoBox" SelectionChanged="OnVideoChanged" />
+                </DockPanel>
 
                 <TextBlock Grid.Row="1" Text="Quality (CRF)" Margin="0,0,10,0" />
-                <DockPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,3">
+                <DockPanel Grid.Row="1" Grid.Column="1" Margin="0,3">
                     <TextBlock DockPanel.Dock="Right" x:Name="CrfHint" Foreground="Gray" Width="190" Margin="8,0,0,0" />
                     <TextBlock DockPanel.Dock="Right" x:Name="CrfValue" Width="24" TextAlignment="Right" />
                     <Slider x:Name="CrfSlider" Minimum="14" Maximum="35" SmallChange="1" LargeChange="2" IsSnapToTickEnabled="True"
                             TickFrequency="1" ValueChanged="OnCrfChanged" VerticalAlignment="Center" />
                 </DockPanel>
 
-                <TextBlock Grid.Row="2" Text="x264 preset" Margin="0,0,10,0" />
-                <DockPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,3">
+                <TextBlock Grid.Row="2" x:Name="PresetLabel" Text="x264 preset" Margin="0,0,10,0" />
+                <DockPanel Grid.Row="2" Grid.Column="1" Margin="0,3">
                     <ComboBox DockPanel.Dock="Left" x:Name="PresetBox" Width="120" VerticalAlignment="Center"
                               ToolTip="Slower presets spend more time improving compression"
                               SelectionChanged="OnPresetChanged" />
@@ -33,14 +41,14 @@
                 </DockPanel>
 
                 <TextBlock Grid.Row="3" x:Name="TuneLabel" Text="x264 tune" Margin="0,0,10,0" />
-                <DockPanel Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" x:Name="TunePanel" Margin="0,3">
+                <DockPanel Grid.Row="3" Grid.Column="1" x:Name="TunePanel" Margin="0,3">
                     <ComboBox DockPanel.Dock="Left" x:Name="TuneBox" Width="120" VerticalAlignment="Center"
                               SelectionChanged="OnTuneChanged" />
                     <TextBlock x:Name="TuneHint" Foreground="Gray" Margin="8,0,0,0" TextWrapping="Wrap" />
                 </DockPanel>
 
                 <TextBlock Grid.Row="4" x:Name="AudioLabel" Text="Audio" Margin="0,0,10,0" />
-                <StackPanel Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" x:Name="AudioPanel" Margin="0,3">
+                <StackPanel Grid.Row="4" Grid.Column="1" x:Name="AudioPanel" Margin="0,3">
                     <StackPanel Orientation="Horizontal">
                         <RadioButton x:Name="AudioFfmpeg" GroupName="audio" VerticalAlignment="Center" Content="Native ffmpeg AAC, kbps " />
                         <TextBox x:Name="AacBox" Width="40" Margin="4,0" />
@@ -55,8 +63,36 @@
                         <TextBox x:Name="QaacBox" Width="40" Margin="4,0" />
                         <TextBlock Text="(-V, 0–127; 63 ≈ 160 kbps)" Foreground="Gray" />
                     </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <RadioButton x:Name="AudioOpus" GroupName="audio" VerticalAlignment="Center" Content="libopus (Opus), kbps " />
+                        <TextBox x:Name="OpusBox" Width="40" Margin="4,0" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <RadioButton x:Name="AudioVorbis" GroupName="audio" VerticalAlignment="Center" Content="libvorbis (Vorbis), quality " />
+                        <TextBox x:Name="VorbisBox" Width="40" Margin="4,0" />
+                        <TextBlock Text="(-1–10; higher = better quality)" Foreground="Gray" />
+                    </StackPanel>
                 </StackPanel>
+
+                <TextBlock Grid.Row="5" x:Name="ContainerLabel" Text="Container" Margin="0,0,10,0" />
+                <DockPanel Grid.Row="5" Grid.Column="1" x:Name="ContainerPanel" Margin="0,3">
+                    <ComboBox DockPanel.Dock="Left" x:Name="ContainerBox" Width="100" SelectionChanged="OnContainerChanged">
+                        <ComboBoxItem Content="MP4" /><ComboBoxItem Content="MKV" />
+                    </ComboBox>
+                    <TextBlock x:Name="ContainerHint" Foreground="Gray" Margin="8,0,0,0" TextWrapping="Wrap" />
+                </DockPanel>
+
+                <TextBlock Grid.Row="6" Text="Save as" Margin="0,0,10,0" />
+                <DockPanel Grid.Row="6" Grid.Column="1">
+                    <Button DockPanel.Dock="Right" Content="…" Width="30" Margin="6,3,0,3" Click="OnBrowse" />
+                    <TextBox x:Name="OutputBox" Margin="0,3" VerticalContentAlignment="Center" />
+                </DockPanel>
             </Grid>
+            <StackPanel x:Name="ExtraPanel" Margin="0,8,0,0">
+                <TextBlock Text="Additional ffmpeg output arguments" />
+                <TextBox x:Name="ExtraBox" Margin="0,4" ToolTip="Output options after encoder defaults. Use double quotes around values with spaces. Inputs, outputs, encoders, range and progress are managed by the app." />
+                <TextBlock Text="Override encoding options; e.g. -crf 20 -metadata title=&quot;My video&quot;. Encoder/container choices stay managed above. For qaac, audio is encoded separately." Foreground="Gray" TextWrapping="Wrap" />
+            </StackPanel>
         </StackPanel>
 
         <!-- Progress -->
@@ -84,4 +120,5 @@
             </StackPanel>
         </DockPanel>
     </StackPanel>
+    </ScrollViewer>
 </Window>

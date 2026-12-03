@@ -390,10 +390,40 @@ item's lane keeps other items, and the height follows.
   settings (rescaling default duration from its original precision when fps changes).
   `ModeChoiceDialog` explains the modes on first run. `OptionsDialog`: tool paths with detected
   hints, plus an **Autosave every … seconds** box (whole number 0–3600, `0` = off; accepted with
-  OK/Cancel like the paths, and a non-number is refused with a message box). `ExportDialog`: output, CRF slider, separate preset/tune rows with selection-dependent
-  grey hints, native AAC / FDK AAC / qaac with unavailable choices disabled, progress/ETA, log,
-  Play / Show in folder; Simple mode collapses tune/audio rows and uses no tune/native AAC,
-  without probing optional encoders or replacing saved Advanced preferences. `CustomCodeDialog`
+  OK/Cancel like the paths, and a non-number is refused with a message box). `ExportDialog`:
+  One two-column `FormatGrid` aligns all labels/row layouts above Additional arguments:
+  video encoder (libx264 / libx265 / libvpx-vp9 / libsvtav1 / libaom-av1), quality,
+  preset/speed, x264 tune, audio, then container and Save as. Column 2 uses per-row child
+  layouts; individual controls within those layouts need not align across rows.
+  CRF slider (0–51 for x264/x265, 0–63 otherwise) has changing quality hints for every encoder.
+  Approximate bucket boundaries (visually lossless / high / good / smaller-file): x264
+  18/22/26/30, x265 23/27/31/35, AOM/SVT 21/28/37/47, VP9 23/30/36/42, interpolated from
+  the user's x264 19/23/27 comparisons. Non-x264 hint tooltips explain that these are rough
+  guides, not measured equivalence; results depend on source and preset. Each encoder remembers
+  its own quality/speed; only x264 shows tune. VP9's label is simply `Speed`; AOM still labels
+  `Speed (cpu-used)`. VP9 offers a `Two-pass` checkbox beside the encoder dropdown; it is
+  fully Collapsed (including margin, so the dropdown takes the whole row) for other encoders
+  and Simple mode. Off by default; its draft choice survives encoder switches and is saved on
+  export, without Simple exports overwriting it. Both modes use constant quality (`-b:v 0`);
+  two-pass adds an audio-free analysis pass to Windows NUL, then the final video/audio encode.
+  Pass 1 uses libvpx's default speed and no custom arguments; additional ffmpeg arguments
+  apply only on pass 2. Details/progress label both passes, and the unique pass log is cleaned
+  up on success/failure/cancellation. Real UI review of the checkbox is left to the user.
+  SVT exports as 8-bit 4:2:0. Audio rows: native AAC / FDK AAC / qaac / libopus / libvorbis,
+  with unavailable choices disabled and explanatory tooltips. Only the selected available
+  audio encoder's numeric box is enabled, and only that control is validated. VP9 or Vorbis forces/disables MKV selection,
+  explains why, and changes the output suffix; leaving those encoders restores the user's
+  chosen container. Opus is supported in MP4 with the current ffmpeg build. Additional output
+  arguments use double quotes, override encoding defaults, and refuse app-managed pipeline
+  options; for qaac they affect the final ffmpeg pass, not qaac's separate audio encoding.
+  Preferences are drafts until export; progress/ETA, Details commands/log, Play / Show in
+  folder remain. Advanced width 720, capped height with scrolling; Simple keeps width 620,
+  its original CRF 14–35/x264 presets, and hides encoder/container/tune/audio/extra rows.
+  Simple exports always use x264/native AAC/MP4, no tune or extra arguments, without querying
+  optional encoders on open or replacing Advanced preferences. Real UI checks covered
+  switching/forced MKV, x265+Vorbis+quoted metadata, Simple x264/AAC export, and the follow-up
+  aligned layout/quality hints/disabled irrelevant audio boxes.
+  Range/audio-only export are next; still-frame export is explicitly out of scope. `CustomCodeDialog`
   is the resizable monospaced editor shared by project opening code and every item's code: title
   names the scope, a hint says when the code runs, and Apply/OK/Cancel edit a draft. Apply commits
   one undoable project edit (only when the normalised text changed) and regenerates/reloads the
@@ -449,4 +479,5 @@ item's lane keeps other items, and the height follows.
 - `Dialogs/NativeColorDialog`: P/Invoke `ChooseColorW` (expanded, owner-modal), 16-entry custom
   colours kept for the session, RGB↔COLORREF conversion, Cancel/error handling; no WinForms or
   third-party dependency. Accept writes uppercase six-digit hex; an optional outline is still
-  cleared by emptying its field.
+  cleared by emptying its field. The luminosity bar is the system dialog's fixed gradient;
+  Paint's narrower scrollbar comes from its own MFC colour dialog, not `ChooseColor`.

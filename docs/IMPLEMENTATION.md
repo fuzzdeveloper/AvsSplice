@@ -411,16 +411,38 @@ function ProjectAudioSource(string source, int "track", bool "cache", string "ca
 
 ### Export
 
-- `Export/ExportPlan` + `ExportRunner`: the `encode64.bat` pipeline as process steps (ffmpeg →
-  float WAV, qaac `-q2 -V<n>`, ffmpeg libx264 preset/tune/CRF + copy AAC,
-  `-movflags +faststart`; or single-step native AAC at a fixed bitrate, or `libfdk_aac` VBR
-  1–5). Script input forces `-f avisynth` (newer ffmpeg builds do not reliably auto-detect
-  `.avs`). Progress from `-progress pipe:1` (`out_time_us`), weighted per step; cancel kills the
-  process tree; failures throw `ExportFailedException` with the log tail. The temporary export
-  script is written into the project folder (unique hidden name, deleted after the run) so user
-  code's relative paths resolve the same way as in preview.
-- `Export/FfmpegEncoders`: cached `ffmpeg -encoders` query (keyed by path + file size, so an
-  updated ffmpeg.exe is re-checked) — Export offers FDK only when that build has `libfdk_aac`.
+- `Export/ExportPlan` + `ExportRunner`: selected video encoder → MP4/MKV, with final-pass
+  native AAC / FDK AAC / libopus / libvorbis, or the original qaac pipeline (ffmpeg → float
+  WAV, qaac `-q2 -V<n>`, ffmpeg video + copy AAC). `VideoEncoding` maps encoder enum to ffmpeg
+  name and encoder-specific CRF/preset/speed options (VP9/AOM use `-b:v 0`; SVT uses yuv420p).
+  `ExportSettings` remembers quality/speed separately for each encoder. VP9 or Vorbis forces MKV
+  by the agreed compatibility policy; otherwise use the chosen container. Explicit output muxer;
+  MP4 alone defaults to `-movflags +faststart`. Opus defaults to 48 kHz resampling.
+  Script input forces `-f avisynth` (newer ffmpeg builds do not reliably auto-detect `.avs`).
+  Progress from `-progress pipe:1` (`out_time_us`), weighted per step (analysis has a lighter
+  weight than final encoding); cancellation is checked before each process and kills the
+  process tree, waiting up to 5 s for handles to close before cleanup. Failures throw
+  `ExportFailedException` with the log tail. The temporary export script
+  is written into the project folder (unique hidden name, deleted after the run) so user code's
+  relative paths resolve the same way as in preview.
+- VP9 `ExportSettings.Vp9TwoPass` (default false) adds `-pass 1 -an -f null NUL` before the
+  final `-pass 2` encode, keeping CRF/`-b:v 0` constant-quality mode. Pass 1 omits `-cpu-used`
+  (libvpx's default avoids the >4 first-pass single-core slowdown) and all custom arguments;
+  the selected speed and extra arguments apply only on the final pass. qaac's extraction/
+  encoding stay separate and its AAC is muxed on pass 2. Both video passes share a unique
+  `-passlogfile` prefix in the export temp dir; `TempFiles(tempDir, steps)` returns the exact
+  `<prefix>-0.log` once, alongside WAV/M4A, for cleanup on success/failure/cancellation. Never
+  write or glob-delete a default `ffmpeg2pass-0.log` in the project's working directory.
+- `Export/FfmpegArguments`: double-quoted Windows-style splitting of additional output options,
+  passed via `ProcessStartInfo.ArgumentList`, never a shell. App-managed inputs/outputs,
+  encoders, muxer, maps, range/progress and multipass options are refused; options with values
+  and standalone `-shortest` / `-bitexact` are accepted. Options follow encoding/muxer defaults
+  but precede the final managed muxer/progress/output. qaac extra arguments apply only to the
+  final ffmpeg pass. Details logs commands with Windows-safe display quoting.
+- `Export/FfmpegEncoders`: one complete `ffmpeg -encoders` query cached per executable path,
+  file size and last-write time. All choices share the list; replacing a same-sized build also
+  invalidates it. Advanced dialog opening and export validation check the resolved build;
+  Simple dialog opening avoids optional encoder queries.
 
 ## AvsSplice.App
 
@@ -476,7 +498,7 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   peers, status lines, dialogs and the inspector all use them.
 - Simple mode hides overlay/group UI and Script without mutating the project.
 
-## Tests (`tests/AvsSplice.Tests`, 444 tests, ~12 s)
+## Tests (`tests/AvsSplice.Tests`, 520 tests, ~16 s)
 
 - `ClipboardTests` (15): copy/paste/duplicate of every item kind, placement rules, deep group
   copies and `Foo copy`/`Foo copy2` naming, keyframes/custom code/transitions, cross-project
@@ -560,6 +582,18 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 - `SimpleModeTests` (29): timing conversion/validation/round-trip/high-fps preservation,
   app-mode JSON, STA-WPF dialog-OK checks for hidden overlay geometry/selection, hidden project
   format and Simple export visibility; unshown panels cover consistent units and tooltips.
+- `Vp9TwoPassTests`: 19 cases covering audio-free/null first pass, no custom arguments or
+  selected speed on pass 1, shared/unique logs and exact cleanup, all audio pipelines,
+  non-VP9/single-pass guards, collapsed checkbox width/state and Simple preference preservation,
+  five real two-pass exports (AAC/FDK/qaac/Opus/Vorbis) checked for 12 decoded frames/audio/title,
+  and real pass-2 failure/cancellation-between-passes with log cleanup. Physical UI left to user.
+- `ExportCompletenessTests`: 52 cases covering encoder-specific arguments, container policy,
+  quoted/custom options and reserved-option refusals, whole-list cache/same-size replacement
+  invalidation, STA dialog switching/unavailable choices/Simple preference preservation,
+  encoder-specific hint anchors/boundaries and live slider updates, two-column layout/order,
+  selected-audio-only numeric box enabling, and 13 short real exports with the resolved ffmpeg build (five video encoders, MP4/MKV,
+  AAC/FDK/Opus/Vorbis, 44.1→48 kHz Opus resampling). ffprobe checks codecs/container, audio
+  rate, dimensions, duration and exact decoded video-frame counts. No drags.
 - `ExportTests`: plan arguments, progress parsing, real qaac/native-AAC/FDK exports verified with
   ffprobe, failing-script error log.
 - `WaveformTests`: PCM peak bucketing and silence detection, `-f avisynth` arg formatting for

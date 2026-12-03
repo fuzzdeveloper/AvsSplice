@@ -19,11 +19,13 @@ public sealed class ExportRunner
     public async Task RunAsync(IReadOnlyList<ExportStep> steps, double durationSeconds, CancellationToken ct)
     {
         // Relative weights: video encoding dominates.
-        double[] weights = steps.Select(s => s.Description.StartsWith("Encoding video") ? 0.85 : s.ReportsProgress ? 0.10 : 0.05).ToArray();
+        double[] weights = steps.Select(s => s.Description.StartsWith("Analysing video") ? 0.20
+            : s.Description.StartsWith("Encoding video") ? 0.85 : s.ReportsProgress ? 0.10 : 0.05).ToArray();
         double total = weights.Sum(), done = 0;
 
         for (int i = 0; i < steps.Count; i++)
         {
+            ct.ThrowIfCancellationRequested();
             var step = steps[i];
             double w = weights[i] / total, start = done;
             Progress?.Invoke(start, step.Description);
@@ -36,6 +38,7 @@ public sealed class ExportRunner
 
     private async Task RunStepAsync(ExportStep step, double duration, Action<double> report, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var psi = new ProcessStartInfo(step.Exe)
         {
             UseShellExecute = false,
@@ -72,7 +75,14 @@ public sealed class ExportRunner
         }
         catch (OperationCanceledException)
         {
-            try { p.Kill(entireProcessTree: true); } catch { /* already gone */ }
+            try
+            {
+                p.Kill(entireProcessTree: true);
+                // Wait for file handles to close before the dialog cleans up output/pass logs.
+                using var exitTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await p.WaitForExitAsync(exitTimeout.Token);
+            }
+            catch { /* already gone, or unable to stop: preserve the original cancellation */ }
             throw;
         }
         p.WaitForExit(); // flush async output

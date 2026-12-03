@@ -19,6 +19,9 @@ public partial class ExportDialog : Window
     private CancellationTokenSource? _cts;
     private string? _outputPath;
     private readonly Stopwatch _clock = new();
+    private readonly ExportSettings _draft;
+    private bool _ready;
+    private bool _loadingControls;
 
     internal ExportDialog(AppSettings settings, ExportSource timeline, string tempDir)
     {
@@ -26,13 +29,26 @@ public partial class ExportDialog : Window
         _settings = settings;
         _simpleMode = settings.SimpleMode == true;
         if (_simpleMode)
-            foreach (var element in new UIElement[] { TuneLabel, TunePanel, AudioLabel, AudioPanel })
+        {
+            Width = 620;
+            foreach (var element in new UIElement[] { TuneLabel, TunePanel, AudioLabel, AudioPanel, VideoLabel, VideoPanel, VideoBox, ContainerLabel, ContainerPanel, ExtraPanel })
                 element.Visibility = Visibility.Collapsed;
+        }
         _timeline = timeline;
         _tempDir = tempDir;
         OutputBox.Text = timeline.DefaultOutput;
 
-        var s = settings.Export;
+        _draft = settings.Export.Clone();
+        if (_simpleMode)
+        {
+            _draft.Video = VideoEncoder.X264;
+            _draft.Container = VideoContainer.Mp4;
+            _draft.Tune = "";
+            _draft.Audio = AudioEncoder.FfmpegAac;
+            _draft.ExtraArguments = "";
+            _draft.Vp9TwoPass = false;
+        }
+        var s = _draft;
         foreach (var p in ExportSettings.Presets) PresetBox.Items.Add(p);
         foreach (var t in ExportSettings.Tunes) TuneBox.Items.Add(t.Length == 0 ? "(no tune)" : t);
         PresetBox.SelectedItem = s.Preset;
@@ -41,28 +57,77 @@ public partial class ExportDialog : Window
         QaacBox.Text = s.QaacTvbr.ToString(CultureInfo.InvariantCulture);
         AacBox.Text = s.AacBitrateKbps.ToString(CultureInfo.InvariantCulture);
         FdkBox.Text = s.FdkVbr.ToString(CultureInfo.InvariantCulture);
+        OpusBox.Text = s.OpusBitrateKbps.ToString(CultureInfo.InvariantCulture);
+        VorbisBox.Text = s.VorbisQuality.ToString(CultureInfo.InvariantCulture);
+        ExtraBox.Text = s.ExtraArguments;
+        Vp9TwoPassBox.IsChecked = s.Vp9TwoPass;
 
         string? ffmpeg = Tools.Ffmpeg;
         bool haveQaac = !_simpleMode && Tools.Qaac != null;
         bool haveFdk = !_simpleMode && FfmpegEncoders.Supports(ffmpeg, "libfdk_aac");
         AudioQaac.IsEnabled = haveQaac;
         AudioFdk.IsEnabled = haveFdk;
+        AudioOpus.IsEnabled = !_simpleMode && FfmpegEncoders.Supports(ffmpeg, "libopus");
+        AudioVorbis.IsEnabled = !_simpleMode && FfmpegEncoders.Supports(ffmpeg, "libvorbis");
+        AudioFfmpeg.IsEnabled = _simpleMode || FfmpegEncoders.Supports(ffmpeg, "aac");
+        foreach (var (button, name) in new[] { (AudioFdk, "libfdk_aac"), (AudioOpus, "libopus"), (AudioVorbis, "libvorbis"), (AudioFfmpeg, "aac") })
+        {
+            if (!button.IsEnabled) button.ToolTip = $"The selected ffmpeg build does not include {name}.";
+            button.Checked += OnAudioChanged;
+        }
+        AudioQaac.Checked += OnAudioChanged;
+        if (!haveQaac) AudioQaac.ToolTip = "qaac was not found. Set its path in File → Options.";
 
         // Keep an explicit saved choice if it is available; otherwise prefer qaac, then FDK, then native.
         RadioButton chosen = _simpleMode ? AudioFfmpeg : s.Audio switch
         {
             AudioEncoder.Qaac when haveQaac => AudioQaac,
             AudioEncoder.FdkAac when haveFdk => AudioFdk,
-            AudioEncoder.FfmpegAac when ffmpeg != null => AudioFfmpeg,
+            AudioEncoder.FfmpegAac when AudioFfmpeg.IsEnabled => AudioFfmpeg,
+            AudioEncoder.Opus when AudioOpus.IsEnabled => AudioOpus,
+            AudioEncoder.Vorbis when AudioVorbis.IsEnabled => AudioVorbis,
             _ => haveQaac ? AudioQaac : haveFdk ? AudioFdk : AudioFfmpeg,
         };
         chosen.IsChecked = true;
-        UpdateCrfHint();
+        foreach (var encoder in Enum.GetValues<VideoEncoder>())
+        {
+            bool available = _simpleMode ? encoder == VideoEncoder.X264 : FfmpegEncoders.Supports(ffmpeg, VideoEncoding.Name(encoder));
+            VideoBox.Items.Add(new ComboBoxItem
+            {
+                Content = encoder switch
+                {
+                    VideoEncoder.X264 => "libx264 (H.264)", VideoEncoder.X265 => "libx265 (H.265 / HEVC)",
+                    VideoEncoder.Vp9 => "libvpx-vp9 (VP9)", VideoEncoder.SvtAv1 => "libsvtav1 (AV1)", _ => "libaom-av1 (AV1)",
+                },
+                Tag = encoder, IsEnabled = available,
+                ToolTip = available ? null : $"The selected ffmpeg build does not include {VideoEncoding.Name(encoder)}.",
+            });
+        }
+        VideoBox.SelectedItem = VideoBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (VideoEncoder)i.Tag == s.Video && i.IsEnabled)
+            ?? VideoBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => i.IsEnabled);
+        if (VideoBox.SelectedItem is ComboBoxItem item) _draft.Video = (VideoEncoder)item.Tag;
+        ContainerBox.SelectedIndex = s.Container == VideoContainer.Mkv ? 1 : 0;
+        _ready = true;
+        LoadVideoControls();
+        UpdateContainer();
+        UpdateAudioControls();
     }
 
     private void OnPresetChanged(object sender, SelectionChangedEventArgs e)
     {
         if (PresetHint == null) return;
+        if (_ready && !_loadingControls && PresetBox.SelectedItem is string speed)
+            VideoEncoding.SetControls(_draft, (int)CrfSlider.Value, speed);
+        UpdatePresetHint();
+    }
+
+    private void UpdatePresetHint()
+    {
+        if (_draft != null && _draft.Video is not (VideoEncoder.X264 or VideoEncoder.X265))
+        {
+            PresetHint.Text = "lower = slower encoding / better compression; higher = faster";
+            return;
+        }
         PresetHint.Text = (PresetBox.SelectedItem as string) switch
         {
             "ultrafast" => "fastest encoding, much larger files",
@@ -95,28 +160,123 @@ public partial class ExportDialog : Window
         };
     }
 
-    private void OnCrfChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdateCrfHint();
+    private void OnCrfChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_ready && !_loadingControls && PresetBox.SelectedItem is string speed)
+            VideoEncoding.SetControls(_draft, (int)CrfSlider.Value, speed);
+        UpdateCrfHint();
+    }
+
+    private void OnVideoChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_ready || VideoBox.SelectedItem is not ComboBoxItem item) return;
+        _draft.Video = (VideoEncoder)item.Tag;
+        LoadVideoControls();
+        UpdateContainer();
+    }
+
+    private void LoadVideoControls()
+    {
+        _loadingControls = true;
+        try
+        {
+            PresetBox.Items.Clear();
+            foreach (string speed in VideoEncoding.Speeds(_draft.Video)) PresetBox.Items.Add(speed);
+            PresetBox.SelectedItem = VideoEncoding.Speed(_draft);
+            if (PresetBox.SelectedItem == null) PresetBox.SelectedIndex = 0;
+            CrfSlider.Minimum = _simpleMode ? 14 : 0;
+            CrfSlider.Maximum = _simpleMode ? 35 : VideoEncoding.MaxCrf(_draft.Video);
+            CrfSlider.Value = Math.Clamp(VideoEncoding.Quality(_draft), (int)CrfSlider.Minimum, (int)CrfSlider.Maximum);
+            Vp9TwoPassBox.Visibility = !_simpleMode && _draft.Video == VideoEncoder.Vp9 ? Visibility.Visible : Visibility.Collapsed;
+            bool tune = !_simpleMode && _draft.Video == VideoEncoder.X264;
+            TuneLabel.Visibility = TunePanel.Visibility = tune ? Visibility.Visible : Visibility.Collapsed;
+            PresetLabel.Text = _draft.Video switch
+            {
+                VideoEncoder.X264 => "x264 preset", VideoEncoder.X265 => "x265 preset",
+                VideoEncoder.SvtAv1 => "SVT-AV1 preset", VideoEncoder.Vp9 => "Speed", _ => "Speed (cpu-used)",
+            };
+            UpdateCrfHint();
+            UpdatePresetHint();
+        }
+        finally { _loadingControls = false; }
+    }
+
+    private AudioEncoder SelectedAudio => AudioOpus.IsChecked == true ? AudioEncoder.Opus
+        : AudioVorbis.IsChecked == true ? AudioEncoder.Vorbis : AudioFdk.IsChecked == true ? AudioEncoder.FdkAac
+        : AudioQaac.IsChecked == true ? AudioEncoder.Qaac : AudioEncoder.FfmpegAac;
+
+    private void OnAudioChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_ready) return;
+        UpdateAudioControls();
+        UpdateContainer();
+    }
+
+    private void UpdateAudioControls()
+    {
+        foreach (var (button, box) in new[] { (AudioFfmpeg, AacBox), (AudioFdk, FdkBox), (AudioQaac, QaacBox), (AudioOpus, OpusBox), (AudioVorbis, VorbisBox) })
+            box.IsEnabled = button.IsChecked == true && button.IsEnabled;
+    }
+    private void OnContainerChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_ready || _loadingControls) return;
+        _draft.Container = ContainerBox.SelectedIndex == 1 ? VideoContainer.Mkv : VideoContainer.Mp4;
+        UpdateOutputExtension();
+    }
+
+    private void UpdateContainer()
+    {
+        bool forced = VideoEncoding.RequiresMkv(_draft.Video, SelectedAudio);
+        _loadingControls = true;
+        ContainerBox.IsEnabled = !forced;
+        ContainerBox.SelectedIndex = forced || _draft.Container == VideoContainer.Mkv ? 1 : 0;
+        ContainerHint.Text = forced ? "VP9 / Vorbis exports use MKV for compatibility." : "";
+        _loadingControls = false;
+        UpdateOutputExtension();
+    }
+
+    private void UpdateOutputExtension()
+    {
+        var s = _draft.Clone();
+        s.Audio = SelectedAudio;
+        if (!string.IsNullOrWhiteSpace(OutputBox.Text)) OutputBox.Text = Path.ChangeExtension(OutputBox.Text.Trim().Trim('"'), VideoEncoding.Extension(s));
+    }
 
     private void UpdateCrfHint()
     {
         if (CrfValue == null) return;
         int crf = (int)CrfSlider.Value;
         CrfValue.Text = crf.ToString(CultureInfo.InvariantCulture);
-        CrfHint.Text = crf switch
+        var encoder = _draft?.Video ?? VideoEncoder.X264;
+        CrfHint.Text = QualityHint(encoder, crf);
+        CrfHint.TextWrapping = TextWrapping.Wrap;
+        CrfHint.ToolTip = encoder == VideoEncoder.X264 ? null
+            : "Approximate quality guide based on x264 comparisons; results vary with source and preset. Lower CRF means higher quality.";
+    }
+
+    internal static string QualityHint(VideoEncoder encoder, int crf)
+    {
+        // Approximate bucket boundaries interpolated/extrapolated from the user's comparisons:
+        // x264 19/23/27 ≈ x265 24/28/32, AOM/SVT 23/30/40, VP9 25/32/38.
+        var (lossless, high, good, smaller) = encoder switch
         {
-            <= 18 => "visually lossless, large file",
-            <= 22 => "high quality",
-            <= 26 => "good quality",
-            <= 30 => "smaller file, visible loss",
-            _ => "small file, low quality",
+            VideoEncoder.X265 => (23, 27, 31, 35),
+            VideoEncoder.AomAv1 or VideoEncoder.SvtAv1 => (21, 28, 37, 47),
+            VideoEncoder.Vp9 => (23, 30, 36, 42),
+            _ => (18, 22, 26, 30),
         };
+        return crf <= lossless ? "visually lossless, large file"
+            : crf <= high ? "high quality"
+            : crf <= good ? "good quality"
+            : crf <= smaller ? "smaller file, visible loss"
+            : "small file, low quality";
     }
 
     private void OnBrowse(object sender, RoutedEventArgs e)
     {
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
-            Filter = "MP4 video (*.mp4)|*.mp4",
+            Filter = VideoEncoding.Extension(ReadContainerSettings()) == ".mkv" ? "MKV video (*.mkv)|*.mkv" : "MP4 video (*.mp4)|*.mp4",
             FileName = Path.GetFileName(OutputBox.Text),
             InitialDirectory = Path.GetDirectoryName(OutputBox.Text),
         };
@@ -129,28 +289,21 @@ public partial class ExportDialog : Window
         string? ffmpeg = Tools.Ffmpeg;
         if (ffmpeg == null) { ErrorText.Text = "ffmpeg.exe was not found. Set it in File → Options."; return; }
 
-        var s = new ExportSettings
+        ExportSettings s;
+        try { s = ReadSettings(); }
+        catch (Exception ex) { ErrorText.Text = ex.Message; return; }
+        if (!FfmpegEncoders.Supports(ffmpeg, VideoEncoding.Name(s.Video)))
+        { ErrorText.Text = $"This ffmpeg build does not include {VideoEncoding.Name(s.Video)}."; return; }
+        string? audioName = s.Audio switch
         {
-            OutputPath = OutputBox.Text.Trim().Trim('"'),
-            Crf = (int)CrfSlider.Value,
-            Preset = (string)PresetBox.SelectedItem,
-            Tune = _simpleMode || TuneBox.SelectedIndex <= 0 ? "" : (string)TuneBox.SelectedItem,
-            Audio = _simpleMode ? AudioEncoder.FfmpegAac : AudioFdk.IsChecked == true ? AudioEncoder.FdkAac
-                : AudioQaac.IsChecked == true ? AudioEncoder.Qaac
-                : AudioEncoder.FfmpegAac,
+            AudioEncoder.FfmpegAac => "aac", AudioEncoder.FdkAac => "libfdk_aac",
+            AudioEncoder.Opus => "libopus", AudioEncoder.Vorbis => "libvorbis", _ => null,
         };
-        if (!_simpleMode)
-        {
-            if (!int.TryParse(FdkBox.Text, out int fdkVbr) || fdkVbr is < 1 or > 5) { ErrorText.Text = "FDK AAC VBR must be 1–5."; return; }
-            if (!int.TryParse(QaacBox.Text, out int q) || q is < 0 or > 127) { ErrorText.Text = "qaac quality must be 0–127."; return; }
-            if (!int.TryParse(AacBox.Text, out int kbps) || kbps is < 32 or > 512) { ErrorText.Text = "AAC bitrate must be 32–512 kbps."; return; }
-            s.FdkVbr = fdkVbr;
-            s.QaacTvbr = q;
-            s.AacBitrateKbps = kbps;
-        }
-        else s.AacBitrateKbps = Math.Clamp(_settings.Export.AacBitrateKbps, 32, 512);
+        if (audioName != null && !FfmpegEncoders.Supports(ffmpeg, audioName))
+        { ErrorText.Text = $"This ffmpeg build does not include {audioName}."; return; }
         if (s.OutputPath.Length == 0 || !Path.IsPathRooted(s.OutputPath)) { ErrorText.Text = "Choose where to save the video."; return; }
-        if (!s.OutputPath.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) s.OutputPath += ".mp4";
+        s.OutputPath = Path.ChangeExtension(s.OutputPath, VideoEncoding.Extension(s));
+        OutputBox.Text = s.OutputPath;
         if (File.Exists(s.OutputPath) &&
             MessageBox.Show(this, $"{Path.GetFileName(s.OutputPath)} already exists. Replace it?", "Export",
                 MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
@@ -159,17 +312,7 @@ public partial class ExportDialog : Window
         if (script == null) { ErrorText.Text = error ?? "Nothing to export."; return; }
 
         // Remember choices (not the output path).
-        var keep = s.Clone();
-        if (_simpleMode)
-        {
-            // Simple exports use no tune + native AAC without replacing advanced preferences.
-            keep.Tune = _settings.Export.Tune;
-            keep.Audio = _settings.Export.Audio;
-            keep.QaacTvbr = _settings.Export.QaacTvbr;
-            keep.FdkVbr = _settings.Export.FdkVbr;
-        }
-        keep.OutputPath = "";
-        _settings.Export = keep;
+        _settings.Export = RememberSettings(s);
         _settings.Save();
 
         IReadOnlyList<ExportStep> steps;
@@ -215,11 +358,56 @@ public partial class ExportDialog : Window
         finally
         {
             TryDelete(script);
-            foreach (var f in ExportPlan.TempFiles(_tempDir)) TryDelete(f);
+            foreach (var f in ExportPlan.TempFiles(_tempDir, steps)) TryDelete(f);
             _cts.Dispose();
             _cts = null;
             SetRunning(false);
         }
+    }
+
+    private ExportSettings ReadContainerSettings()
+    {
+        var s = _draft.Clone();
+        s.Audio = SelectedAudio;
+        return s;
+    }
+
+    internal ExportSettings ReadSettings()
+    {
+        if (VideoBox.SelectedItem is not ComboBoxItem { IsEnabled: true } || PresetBox.SelectedItem is not string speed)
+            throw new InvalidOperationException("No supported video encoder is available.");
+        var s = ReadContainerSettings();
+        VideoEncoding.SetControls(s, (int)CrfSlider.Value, speed);
+        s.OutputPath = OutputBox.Text.Trim().Trim('"');
+        s.Tune = _simpleMode || TuneBox.SelectedIndex <= 0 ? "" : (string)TuneBox.SelectedItem;
+        s.ExtraArguments = _simpleMode ? "" : ExtraBox.Text.Trim();
+        s.Vp9TwoPass = !_simpleMode && Vp9TwoPassBox.IsChecked == true;
+        FfmpegArguments.Parse(s.ExtraArguments);
+        if (_simpleMode) s.AacBitrateKbps = Math.Clamp(_settings.Export.AacBitrateKbps, 32, 512);
+        else switch (s.Audio)
+        {
+            case AudioEncoder.FfmpegAac: s.AacBitrateKbps = ReadNumber(AacBox, 32, 512, "AAC bitrate (kbps)"); break;
+            case AudioEncoder.FdkAac: s.FdkVbr = ReadNumber(FdkBox, 1, 5, "FDK AAC VBR"); break;
+            case AudioEncoder.Qaac: s.QaacTvbr = ReadNumber(QaacBox, 0, 127, "qaac quality"); break;
+            case AudioEncoder.Opus: s.OpusBitrateKbps = ReadNumber(OpusBox, 6, 512, "Opus bitrate (kbps)"); break;
+            case AudioEncoder.Vorbis: s.VorbisQuality = ReadNumber(VorbisBox, -1, 10, "Vorbis quality"); break;
+        }
+        return s;
+    }
+
+    internal ExportSettings RememberSettings(ExportSettings s)
+    {
+        var keep = _simpleMode ? _settings.Export.Clone() : s.Clone();
+        if (_simpleMode) { keep.Crf = s.Crf; keep.Preset = s.Preset; }
+        keep.OutputPath = "";
+        return keep;
+    }
+
+    private static int ReadNumber(TextBox box, int min, int max, string label)
+    {
+        if (!int.TryParse(box.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) || value < min || value > max)
+            throw new InvalidOperationException($"{label} must be {min}–{max}.");
+        return value;
     }
 
     private void SetRunning(bool running)
