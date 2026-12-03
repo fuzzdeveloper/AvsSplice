@@ -35,8 +35,7 @@ public partial class MainWindow
             Filter = MediaFileFilter,
             CheckFileExists = true,
             FileName = m.FileName,
-            InitialDirectory = FolderOf(m.Path) ?? (_projectPath != null ? Path.GetDirectoryName(_projectPath) : null)
-                ?? (_project.Media.FirstOrDefault(x => File.Exists(x.Path)) is { } first ? Path.GetDirectoryName(first.Path) : null),
+            InitialDirectory = FolderOf(m.Path) ?? DefaultBrowseFolder,
         };
         if (dlg.ShowDialog(this) != true) return;
         string path = Path.GetFullPath(dlg.FileName);

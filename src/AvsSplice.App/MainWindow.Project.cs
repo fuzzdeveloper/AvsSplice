@@ -272,12 +272,28 @@ public partial class MainWindow
         SetStatus(_matchFirstClip ? "New project – its format will match the first video you add." : "New project.");
     }
 
+    /// <summary>
+    /// Where a file dialog starts when nothing more specific applies: the project folder, else the
+    /// first media item's folder, else the user's Videos folder — the same fallback Export uses.
+    /// Null when even Videos cannot be resolved, leaving it to the shell's own default.
+    /// </summary>
+    private string? DefaultBrowseFolder
+    {
+        get
+        {
+            string? dir = _projectPath != null ? Path.GetDirectoryName(_projectPath)
+                : _project.Media.FirstOrDefault() is { } m ? FolderOf(m.Path) : null;
+            if (!string.IsNullOrEmpty(dir)) return dir;
+            return Environment.GetFolderPath(Environment.SpecialFolder.MyVideos) is { Length: > 0 } videos ? videos : null;
+        }
+    }
+
     private void OnOpen(object sender, ExecutedRoutedEventArgs e)
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
             Filter = "AvsSplice projects (*.avsproj)|*.avsproj",
-            InitialDirectory = _projectPath != null ? Path.GetDirectoryName(_projectPath) : null,
+            InitialDirectory = DefaultBrowseFolder,
         };
         if (dlg.ShowDialog(this) != true) return;
         if (IsProjectPath(dlg.FileName)) OpenProject(dlg.FileName);
@@ -349,8 +365,7 @@ public partial class MainWindow
             {
                 Filter = "AvsSplice project (*.avsproj)|*.avsproj",
                 FileName = path != null ? Path.GetFileName(path) : "project.avsproj",
-                InitialDirectory = path != null ? Path.GetDirectoryName(path)
-                    : _project.Media.FirstOrDefault() is { } m ? Path.GetDirectoryName(m.Path) : null,
+                InitialDirectory = path != null ? Path.GetDirectoryName(path) : DefaultBrowseFolder,
             };
             if (dlg.ShowDialog(this) != true) return false;
             path = dlg.FileName;
@@ -432,6 +447,7 @@ public partial class MainWindow
         {
             Multiselect = true,
             Filter = MediaFileFilter,
+            InitialDirectory = DefaultBrowseFolder,
         };
         if (dlg.ShowDialog(this) == true) ImportMedia(dlg.FileNames);
     }
@@ -1162,7 +1178,7 @@ public partial class MainWindow
     {
         if (SelectedMedia is not { } m) return;
         int uses = Uses(m);
-        if (uses > 0 && MessageBox.Show(this, $"{m.FileName} is used {uses} time(s) on the timeline(s) — as a clip, an overlay, text or audio, or as an audio replacement. Remove it and those uses?", "Remove media",
+        if (uses > 0 && MessageBox.Show(this, $"{m.FileName} is used {uses} time(s) on the timeline(s). Remove it and those uses?", "Remove media",
                 MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         Checkpoint("Remove media");
         Edits.RemoveMedia(_project, m);
