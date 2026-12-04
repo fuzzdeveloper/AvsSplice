@@ -46,7 +46,13 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   Preview), `AddAudioClip`, `AddOverlay` (+`CentreOverlay`), `AddBox`, `AddBlur`, `AddText`, the
   "Add ▾" bar menu (`OnAddButtonClick`/`OnAddMenuOpened`), delete of any selected item,
   audio-only import, "Replace audio with" bin submenu.
-- Media bin: mutable `MediaRow`s with property-change updates, rebuilt only when media ids/order
+- Media bin: `Controls/MediaBinPanel.xaml(.cs)` owns the complete bin UI, mutable `MediaRow`s,
+  selection, context-menu presentation and drag initiation. `IMediaBinEditor` supplies live
+  context and editor operations; imports/probing/relinking, source/timeline coordination and
+  undo remain in the window (`MainWindow.MediaBin.cs`/`MainWindow.Project.cs`). Fields and menus
+  now have the control's XAML namescope; names and layout are unchanged. Rebuilding rows and
+  clearing an unrelated highlight suppress selection notifications so Source does not switch
+  during those operations. Mutable rows have property-change updates, rebuilt only when media ids/order
   change (so edits do not destroy the row under the mouse). Import uses ffprobe for regular
   media and `MediaMeasurer` for exact normalised counts; `.avs` files (drop or Ctrl+I) take
   metadata from `MediaMeasurer` and must return video. A matching fps makes the native count
@@ -481,10 +487,10 @@ item's lane keeps other items, and the height follows.
 - `Theme.cs`: dark native title bar via DwmSetWindowAttribute (DWMWA_USE_IMMERSIVE_DARK_MODE) on
   source initialization; older Windows may keep the native caption. Main window only.
 - `Themes/MainWindowDark.xaml`: always-dark palette and templates merged through
-  `Themes/EditorControls.xaml` into **MainWindow and InspectorPanel resources only**
+  `Themes/EditorControls.xaml` into **MainWindow, InspectorPanel and MediaBinPanel resources only**
   (dialogs/file pickers stay native). `EditorControls.xaml` also owns the shared `BarButton`
-  style; the inspector merges it locally so its static style references resolve before
-  attachment to the window. Covers menus/context menus,
+  style; the inspector and bin merge it locally so their static style references resolve
+  before attachment to the window. Covers menus/context menus,
   inputs, buttons/toggles, tabs, checkboxes, lists, group boxes, tooltips, scrollbars and
   horizontal preview sliders, keeping WPF parts and adding hover/focus/selection/disabled
   states. `GridSplitter`s use `DarkButton` and the neutral-grey `DarkSplitterHover` (`#555555`)

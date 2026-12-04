@@ -3,7 +3,7 @@
     <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="MainWindowDark.xaml" />
     </ResourceDictionary.MergedDictionaries>
-    <!-- Shared shell/inspector buttons; dialogs deliberately do not merge this dictionary. -->
+    <!-- Shared editor-panel buttons; dialogs deliberately do not merge this dictionary. -->
     <Style x:Key="BarButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="Margin" Value="0,0,4,0" />
         <Setter Property="Padding" Value="8,2" />

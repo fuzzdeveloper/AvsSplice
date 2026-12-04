@@ -6,6 +6,18 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Media-bin control extraction (implemented; visual review left to user). The entire bin now
+lives in `Controls/MediaBinPanel.xaml(.cs)`, including mutable `MediaRow`s, in-place refresh,
+selection preservation, context-menu presentation, mode/format-pending UI and drag initiation.
+`IMediaBinEditor` supplies live context and editor operations; imports/probing, relinking,
+source/timeline coordination, project edits and undo stay in the window. `MainWindow.MediaBin.cs`
+contains the adapter and settled-row/source-tab refresh. The shell uses selected ids and
+selection/focus methods rather than child controls; local styles come from `EditorControls.xaml`.
+No intended layout or behaviour changes. `MainWindow.xaml` is now 222 lines (down from 272).
+Six new STA tests cover rows/selection, menus/requests, resources, open-group additions/undo
+and silent bin-highlight clearing; relink tests use the new namescope. Clean build; all 637
+tests pass. No real-app visual checks or simulated drags; manual review left to the user.
+
 Inspector control extraction (implemented; visual review left to user). The right-hand
 inspector and its local styles now live in `Controls/InspectorPanel.xaml(.cs)`, based on the
 former `MainWindow.Inspector.cs` implementation. `InspectorPanel.Motion.cs` owns shared

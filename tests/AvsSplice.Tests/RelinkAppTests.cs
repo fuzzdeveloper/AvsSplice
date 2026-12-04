@@ -41,8 +41,7 @@ public class RelinkAppTests : IDisposable
     private static string StatusOf(MainWindow w) => ((TextBlock)w.FindName("StatusText")).Text;
 
     private static List<MediaRow> RowsOf(MainWindow w) =>
-        ((IEnumerable<MediaRow>)typeof(MainWindow).GetField("_mediaRows", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .GetValue(w)!).ToList();
+        ((ListBox)((MediaBinPanel)w.FindName("MediaBin")).FindName("MediaList")).Items.Cast<MediaRow>().ToList();
 
     /// <summary>Swaps the project in without the window's normal open path (which opens the preview).</summary>
     private static void UseProject(MainWindow w, Project project)

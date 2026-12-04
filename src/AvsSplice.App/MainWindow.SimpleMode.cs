@@ -42,7 +42,7 @@ public partial class MainWindow
         foreach (var element in new UIElement[]
         {
             ScriptTab, ViewScript, EditAddOverlay, EditAddBox, EditAddBlur,
-            AddMenuOverlay, AddMenuBox, AddMenuBlur, AddAsOverlayMenu,
+            AddMenuOverlay, AddMenuBox, AddMenuBlur,
             GroupButton, EditGroup, EditUngroup, ProjectCustomCodeMenu,
         }) element.Visibility = advanced;
         if (SimpleMode) SetMultiSelect(false);

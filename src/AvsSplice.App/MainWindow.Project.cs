@@ -1,11 +1,8 @@
-using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 using AvsSplice.App.Controls;
 using AvsSplice.Core;
 using AvsSplice.Core.Generation;
@@ -15,34 +12,6 @@ using AvsSplice.FrameServer;
 
 namespace AvsSplice.App;
 
-/// <summary>Row in the media bin. Mutable so refreshes update it in place instead of
-/// replacing the ListBox item under the mouse/selection.</summary>
-public sealed class MediaRow(string id) : INotifyPropertyChanged
-{
-    private string _title = "", _details = "", _status = "", _path = "";
-    private Brush _statusBrush = Brushes.Transparent;
-
-    public string Id { get; } = id;
-    public string Title { get => _title; set => Set(ref _title, value); }
-    public string Details { get => _details; set => Set(ref _details, value); }
-    public string Status { get => _status; set => Set(ref _status, value); }
-    public Brush StatusBrush { get => _statusBrush; set => Set(ref _statusBrush, value); }
-    public string Path { get => _path; set => Set(ref _path, value); }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    /// <summary>UI Automation names the list item after the data object, so the row reads as the
-    /// file name instead of the type name.</summary>
-    public override string ToString() => string.IsNullOrEmpty(_title) ? _path : _title;
-
-    private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return;
-        field = value;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
-    }
-}
-
 public partial class MainWindow
 {
     private Project _project = new();
@@ -50,7 +19,6 @@ public partial class MainWindow
     private bool _dirty;
     private bool _matchFirstClip;
     private readonly UndoHistory _history = new();
-    private readonly ObservableCollection<MediaRow> _mediaRows = [];
     /// <summary>Transient per-media status ("Indexing…", errors).</summary>
     private readonly Dictionary<string, (string Text, bool Error)> _mediaStatus = [];
 
@@ -58,7 +26,6 @@ public partial class MainWindow
     private MediaItem? _sourceMedia;
     private Segment? _sourceSegment;
     private int? _markIn, _markOut;
-    private bool _refreshingBin;
 
     // Media files are re-probed when their size/last-write time differs from the stored stamp.
     private bool _mediaFileCheckRunning;
@@ -83,8 +50,7 @@ public partial class MainWindow
         _sourceSegment = null;
         _markIn = _markOut = null;
         SetMode(PreviewMode.Timeline);
-        MediaList.SelectedItem = null;
-        MediaList.ItemsSource = _mediaRows;
+        MediaBin.ClearSelection();
         Timeline.Project = project;
         Timeline.Selection = TimelineSel.None;
         Timeline.Playhead = 0;
@@ -176,7 +142,7 @@ public partial class MainWindow
         EditAddOverlay.IsEnabled = EditAddBox.IsEnabled = EditAddBlur.IsEnabled = !pending;
         AddMenuEmpty.IsEnabled = AddMenuText.IsEnabled = !pending;
         AddMenuOverlay.IsEnabled = AddMenuBox.IsEnabled = AddMenuBlur.IsEnabled = !pending;
-        AddMediaButton.IsEnabled = AddToTimelineMenu.IsEnabled = !pending;
+        MediaBin.ApplyPresentation();
         UpdateClipboardMenu();
         UpdateMarks();
     }
@@ -442,7 +408,9 @@ public partial class MainWindow
     internal const string MediaFileFilter =
         "Video, audio, images and AviSynth scripts|*.avs;*.mp4;*.mkv;*.avi;*.mov;*.webm;*.m4v;*.ts;*.mts;*.m2ts;*.wmv;*.flv;*.mpg;*.mpeg;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.wav;*.mp3;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.wma;*.ac3|All files (*.*)|*.*";
 
-    private void OnImport(object sender, ExecutedRoutedEventArgs e)
+    private void OnImport(object sender, ExecutedRoutedEventArgs e) => ChooseMediaToImport();
+
+    private void ChooseMediaToImport()
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
@@ -815,58 +783,6 @@ public partial class MainWindow
 
     // ---- Media bin ---------------------------------------------------------------------------------
 
-    private void RefreshBin()
-    {
-        // Refreshing rows briefly clears WPF selection. Don't hide/switch the Source tab for that.
-        _refreshingBin = true;
-        try { RebuildMediaRows(); }
-        finally { _refreshingBin = false; }
-        UpdateSourceTab();
-    }
-
-    private void RebuildMediaRows()
-    {
-        // Replacing rows on every edit made WPF destroy the item under the mouse and cleared
-        // its selection for a moment. Keep the same row objects while the ids are unchanged.
-        bool sameIds = _mediaRows.Count == _project.Media.Count;
-        for (int i = 0; sameIds && i < _mediaRows.Count; i++)
-            sameIds = _mediaRows[i].Id == _project.Media[i].Id;
-
-        if (!sameIds)
-        {
-            string? selected = (MediaList.SelectedItem as MediaRow)?.Id;
-            _mediaRows.Clear();
-            foreach (var m in _project.Media)
-            {
-                var row = new MediaRow(m.Id);
-                UpdateMediaRow(row, m);
-                _mediaRows.Add(row);
-            }
-            if (selected != null) SelectMedia(selected);
-            return;
-        }
-
-        for (int i = 0; i < _project.Media.Count; i++) UpdateMediaRow(_mediaRows[i], _project.Media[i]);
-    }
-
-    private void UpdateMediaRow(MediaRow row, MediaItem m)
-    {
-        string details = m.Info?.ToString() ?? "";
-        if (m.IsScript) details = $"AviSynth script, {details}";
-        if (m.Kind == MediaKind.Image) details = $"image, {m.Info?.Width}×{m.Info?.Height}" + (m.Info?.HasAlpha == true ? ", alpha" : "");
-        if (m.FramesAt(_project.Settings.Fps) is int n) details += $"\n{(m.IsMeasured(_project.Settings.Fps) ? "" : "~")}{n} frames";
-        var (status, error) = _mediaStatus.TryGetValue(m.Id, out var st) ? st : ("", false);
-        int uses = Uses(m);
-        if (status == "" && uses > 0) status = $"used {uses}×";
-        if (m.AudioReplacementId != null && _project.FindMedia(m.AudioReplacementId) is { } rep)
-            status = (status.Length > 0 ? status + ", " : "") + $"audio from {rep.FileName}";
-        row.Title = m.FileName;
-        row.Details = details;
-        row.Status = status;
-        row.StatusBrush = (Brush)FindResource(error ? "DarkError" : "DarkAccent");
-        row.Path = m.Path;
-    }
-
     /// <summary>Segments, audio clips and audio replacements using a media item.</summary>
     private int Uses(MediaItem m)
     {
@@ -877,13 +793,9 @@ public partial class MainWindow
         return uses;
     }
 
-    private void SelectMedia(string id)
-    {
-        var row = _mediaRows.FirstOrDefault(r => r.Id == id);
-        if (row != null) MediaList.SelectedItem = row;
-    }
+    private void SelectMedia(string id) => MediaBin.SelectMedia(id);
 
-    private MediaItem? SelectedMedia => MediaList.SelectedItem is MediaRow r ? _project.FindMedia(r.Id) : null;
+    private MediaItem? SelectedMedia => MediaBin.SelectedMediaId is { } id ? _project.FindMedia(id) : null;
 
     /// <summary>
     /// The media bin highlight and the timeline selection are separate things, and the inspector's
@@ -897,9 +809,7 @@ public partial class MainWindow
         if (Timeline.Selection.Kind == TimelineItemKind.None) return;
         if (SelectedMedia is not { } highlighted) return;
         if (TimelineSelectionMediaId() == highlighted.Id) return;
-        _refreshingBin = true; // don't let the clear swap the Source tab out from under the user
-        try { MediaList.SelectedItem = null; }
-        finally { _refreshingBin = false; }
+        MediaBin.ClearSelection(notify: false); // keep the open Source tab unchanged
     }
 
     /// <summary>Media id behind the selected timeline item (null for groups, empty clips and text).</summary>
@@ -916,59 +826,12 @@ public partial class MainWindow
         };
     }
 
-    private void OnMediaSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        RefreshMediaInfo();
-        if (!_refreshingBin) UpdateSourceTab();
-    }
-
-    private void OnMediaDoubleClick(object sender, MouseButtonEventArgs e)
+    private void ActivateSelectedMedia()
     {
         if (SelectedMedia is not { } m) return;
         // A row whose file is gone has nothing to show, so double-click offers to locate it.
         if (File.Exists(m.Path)) ShowSource(m, null);
         else _ = LocateMediaAsync(promptSiblings: true);
-    }
-
-    // ---- Audio replacement (media bin context menu) ----
-
-    private void OnReplaceAudioMenuOpened(object sender, RoutedEventArgs e)
-    {
-        ReplaceAudioMenu.Items.Clear();
-        var m = SelectedMedia;
-        if (m == null || m.Kind != MediaKind.Video) return;
-        void Add(string header, string? id, bool enabled = true)
-        {
-            var item = new MenuItem { Header = header.Replace("_", "__"), IsCheckable = true, IsChecked = m.AudioReplacementId == id, IsEnabled = enabled };
-            item.Click += (_, _) => SetAudioReplacement(m, id);
-            ReplaceAudioMenu.Items.Add(item);
-        }
-        Add(m.Info?.HasAudio == false ? "(none – silence)" : "(the file's own audio)", null);
-        var others = _project.Media.Where(o => o != m && o.CanProvideAudio).ToList();
-        if (others.Count > 0) ReplaceAudioMenu.Items.Add(new Separator());
-        foreach (var o in others) Add(o.FileName, o.Id);
-    }
-
-    private void OnMediaContextMenuOpening(object sender, ContextMenuEventArgs e)
-    {
-        var selected = SelectedMedia;
-        ReplaceAudioMenu.IsEnabled = !_matchFirstClip && selected is { Kind: MediaKind.Video };
-        // Media file ▸: Reload reads the same file again; the next entry relinks this row and
-        // renames itself; the last one (only when several files are missing, so it is never a
-        // duplicate of the row command) relinks the whole bin from one folder.
-        int missing = _project.Media.Count(m => !File.Exists(m.Path));
-        bool batch = missing > 1;
-        MediaFileMenu.IsEnabled = selected != null || batch;
-        ReloadMediaMenu.IsEnabled = selected is { } media && File.Exists(media.Path);
-        RelinkMediaMenu.IsEnabled = selected != null;
-        RelinkMediaMenu.Header = selected is { } relink && !File.Exists(relink.Path) ? "Locate file…" : "Replace file…";
-        LocateMissingMediaMenu.Visibility = batch ? Visibility.Visible : Visibility.Collapsed;
-        LocateMissingMediaMenu.Header = $"Locate all missing media ({missing})…";
-        AddToTimelineMenu.IsEnabled = AddAsAudioMenu.IsEnabled = !_matchFirstClip;
-        AddAsOverlayMenu.IsEnabled = !_matchFirstClip && selected is { Kind: MediaKind.Video or MediaKind.Image };
-        AddAsAudioMenu.Visibility = selected is { Kind: MediaKind.Video, CanProvideAudio: true } ? Visibility.Visible : Visibility.Collapsed;
-        // Keep the submenu arrow: it is filled when opened.
-        if (ReplaceAudioMenu.Items.Count == 0) ReplaceAudioMenu.Items.Add(new MenuItem { Header = "(none)" });
     }
 
     private void SetAudioReplacement(MediaItem m, string? id)
@@ -978,26 +841,6 @@ public partial class MainWindow
         m.AudioReplacementId = id;
         ProjectChanged();
         SetStatus(id == null ? $"{m.FileName} uses its own audio." : $"{m.FileName} now uses the audio of {_project.FindMedia(id)?.FileName}.");
-    }
-
-    private void OnMediaShowSource(object sender, RoutedEventArgs e) => ShowSelectedSource();
-
-    private Point _binDragStart;
-    private void OnMediaMouseDown(object sender, MouseButtonEventArgs e) => _binDragStart = e.GetPosition(MediaList);
-
-    private void OnMediaMouseMove(object sender, MouseEventArgs e)
-    {
-        if (e.LeftButton != MouseButtonState.Pressed || SelectedMedia is not { } m) return;
-        var d = e.GetPosition(MediaList) - _binDragStart;
-        if (Math.Abs(d.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(d.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-        if (e.OriginalSource is DependencyObject src && FindAncestor<ListBoxItem>(src) == null) return;
-        DragDrop.DoDragDrop(MediaList, new DataObject(TimelineView.MediaDragFormat, m.Id), DragDropEffects.Copy);
-    }
-
-    private static T? FindAncestor<T>(DependencyObject? d) where T : DependencyObject
-    {
-        while (d != null && d is not T) d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
-        return d as T;
     }
 
     private void OnAddSelectedMedia(object sender, RoutedEventArgs e)
@@ -1172,8 +1015,6 @@ public partial class MainWindow
         SetStatus($"Added {m.FileName} [{seg.In}..{seg.Out}] at {Timecode.Format(_project.Settings.Fps.SecondsFor(starts[idx]))}.");
         if (_mode == PreviewMode.Timeline) _modeFrames[PreviewMode.Timeline] = starts[idx];
     }
-
-    private void OnRemoveMedia(object sender, RoutedEventArgs e) => RemoveSelectedMedia();
 
     private void RemoveSelectedMedia()
     {

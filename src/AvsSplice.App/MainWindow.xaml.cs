@@ -74,6 +74,8 @@ public partial class MainWindow : Window
         Timeline.ViewChanged += SyncTimelineScroll;
 
         Inspector.Attach(this);
+        MediaBin.Attach(this);
+        MediaBin.SelectionChanged += () => { RefreshMediaInfo(); UpdateSourceTab(); };
         PreviewKeyDown += OnPreviewKeyDown;
         Activated += (_, _) => QueueMediaFileCheck();
         Closing += OnClosing;
@@ -341,7 +343,7 @@ public partial class MainWindow : Window
                 // unless a list, combo box, slider or menu has the keys.
                 case Key.Up or Key.Down when Keyboard.FocusedElement is not (ListBoxItem or ListBox or ComboBox or ComboBoxItem or Slider or MenuItem):
                     Timeline.SelectAdjacentItem(e.Key == Key.Up ? -1 : 1); e.Handled = true; return;
-                case Key.Delete when Keyboard.FocusedElement is not ListBoxItem && Keyboard.FocusedElement != MediaList:
+                case Key.Delete when Keyboard.FocusedElement is not ListBoxItem && !MediaBin.IsListFocused:
                     DeleteSelectedSegment(); e.Handled = true; return;
                 case Key.Delete:
                     RemoveSelectedMedia(); e.Handled = true; return;

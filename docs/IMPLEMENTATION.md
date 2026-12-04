@@ -508,7 +508,8 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 | File | Holds |
 | --- | --- |
 | `MainWindow.xaml(.cs)` | layout, tabs, timeline regeneration (250 ms debounce to `%TEMP%\AvsSplice\<pid>\timeline.avs`), keyboard shortcuts (Ctrl+C/V/X/D forward to `MainWindow.Clipboard.cs`) |
-| `MainWindow.Project.cs` | new/open/save (`<name>.avs` beside the `.avsproj`), import, media bin, source viewer, add/split/delete, undo/redo |
+| `MainWindow.Project.cs` | new/open/save (`<name>.avs` beside the `.avsproj`), import/probing, media edits, source viewer, add/split/delete, undo/redo |
+| `MainWindow.MediaBin.cs` | bin refresh/source-tab coordination and explicit `IMediaBinEditor` adapter |
 | `MainWindow.Relink.cs` | Locate/Replace file for one bin item, batch Locate missing media, relink probing/apply |
 | `MainWindow.Clipboard.cs` | copy/paste/cut/duplicate of the selected item, Edit-menu enable state; in-process clipboard kept across projects |
 | `MainWindow.Inspector.cs` | selected-item accessors, inspector refresh coordination and explicit `IInspectorEditor` adapter |
@@ -530,8 +531,17 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   regeneration and dialogs. Its `RefreshInspector` wrapper also updates preview drag targets.
   New-text focus goes through `Inspector.FocusTextBody`, not the child TextBox. Fields now have
   the control's XAML namescope: tests find `Inspector` on the window, then find fields on it.
+- `Controls/MediaBinPanel.xaml(.cs)` owns the bin's header/list/template, mutable `MediaRow`s,
+  selection-preserving row updates, context-menu presentation, Simple-mode/format-pending UI
+  and drag initiation (the existing `TimelineView.MediaDragFormat` media-id payload). The
+  internal `IMediaBinEditor` supplies live context/status/usage queries and editor operations;
+  imports, probing, relinking, source loading, project edits and undo stay in the window. The
+  shell accesses selected ids and selection/focus methods, never child controls. Row rebuilding
+  and deliberate silent clears do not raise selection notifications, avoiding transient Source
+  tab changes; `RefreshBin` updates Source once after the rows settle. Tests find `MediaBin` on
+  the window, then `MediaList`/menus/buttons in its local XAML namescope.
 - `Themes/EditorControls.xaml` merges `MainWindowDark.xaml` and defines the shared `BarButton`
-  style. Both the window and inspector merge it so local StaticResource/BasedOn references
+  style. The window, inspector and media bin merge it so local StaticResource/BasedOn references
   resolve during the control's construction, before it joins the window. Inspector-specific
   styles remain local; dialogs keep native styles.
 - Every add/edit/delete path targets `CurrentTimeline` (the project timeline or the open
@@ -567,7 +577,14 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   peers, status lines, dialogs and the inspector all use them.
 - Simple mode hides overlay/group UI and Script without mutating the project.
 
-## Tests (`tests/AvsSplice.Tests`, 631 tests)
+## Tests (`tests/AvsSplice.Tests`, 637 tests)
+
+- `MediaBinPanelTests` (6, STA): standalone resource loading, in-place row/status updates,
+  selection preservation and notification suppression, context-menu states for missing files,
+  media kinds, Simple mode and undecided format, audio replacement ids/checked states/escaped
+  names, button/menu forwarding, and undoable additions to an open group through the real
+  editor boundary (including silent highlight clearing for unrelated timeline selections).
+  No mouse gestures or startup dialogs. `RelinkAppTests` read rows through the control namescope.
 
 - `InspectorPanelTests` (5, STA): control-local namescope and standalone resource loading,
   segment/overlay/text/audio lost-focus commits through the editor boundary, invalid-input
