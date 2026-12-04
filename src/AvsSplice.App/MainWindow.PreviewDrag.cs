@@ -73,8 +73,8 @@ public partial class MainWindow
 
     private void OnPreviewKeyframeNodeDelete(int frame)
     {
-        if (SelectedOverlay is { IsAnimated: true } o) DeleteOverlayKeyframe(o, frame - o.Start);
-        else if (SelectedText is { IsAnimated: true } t) DeleteTextKeyframe(t, frame - t.Start);
+        if (SelectedOverlay is { IsAnimated: true } o) DeleteMotionKeyframe(o, frame - o.Start);
+        else if (SelectedText is { IsAnimated: true } t) DeleteMotionKeyframe(t, frame - t.Start);
     }
 
     /// <summary>The overlay picture's displayed size, matching the generator (native size unless stretched).</summary>
@@ -97,7 +97,7 @@ public partial class MainWindow
     {
         if (SelectedOverlay is { } overlay)
         {
-            MoveSelectedOverlay(overlay, (int)Math.Round(x), (int)Math.Round(y), "Move overlay");
+            MoveSelectedMotion(overlay, (int)Math.Round(x), (int)Math.Round(y), "Move overlay");
             return;
         }
 
@@ -105,7 +105,7 @@ public partial class MainWindow
         {
             if (text.IsAnimated)
             {
-                MoveSelectedText(text, (int)Math.Round(x), (int)Math.Round(y), "Move text");
+                MoveSelectedMotion(text, (int)Math.Round(x), (int)Math.Round(y), "Move text");
                 return;
             }
             double nx = Math.Round(x), ny = Math.Round(y);

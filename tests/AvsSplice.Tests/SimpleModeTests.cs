@@ -180,11 +180,11 @@ public class SimpleModeTests
             var timeline = (TimelineView)window.FindName("Timeline");
             timeline.Project = project;
             timeline.SelectedIndex = 1;
-            void Refresh(string method, object item) => typeof(MainWindow)
-                .GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [item]);
+            void Refresh(string method, object item) => typeof(InspectorPanel)
+                .GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window.FindName("Inspector"), [item]);
             void Check(string name, int frames, bool readOnly)
             {
-                var box = (TextBox)window.FindName(name);
+                var box = (TextBox)((InspectorPanel)window.FindName("Inspector")).FindName(name);
                 Assert.Equal(readOnly, box.IsReadOnly);
                 Assert.Equal(TimingInput.Format(frames, Rational.Fps30, simple), box.Text);
                 Assert.DoesNotContain("frame", box.ToolTip?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
@@ -194,7 +194,7 @@ public class SimpleModeTests
             Check("SegLength", 97, true);
             Check("SegIn", 30, false);
             Check("SegOut", 126, false);
-            var range = ((TextBlock)window.FindName("SegProjectRange")).Text;
+            var range = ((TextBlock)((InspectorPanel)window.FindName("Inspector")).FindName("SegProjectRange")).Text;
             Assert.Contains("Position: 90–186", range);
             Assert.Contains("Length: 97/", range); // Summaries keep their original frame details.
 
@@ -240,9 +240,9 @@ public class SimpleModeTests
                 settings.SimpleMode = simple;
                 typeof(MainWindow).GetMethod("ApplySimpleMode", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
                 var expected = simple ? Visibility.Collapsed : Visibility.Visible;
-                Assert.Equal(expected, ((Button)window.FindName("ProjectOpeningCodeButton")).Visibility);
+                Assert.Equal(expected, ((Button)((InspectorPanel)window.FindName("Inspector")).FindName("ProjectOpeningCodeButton")).Visibility);
                 Assert.Equal(expected, ((MenuItem)window.FindName("ProjectCustomCodeMenu")).Visibility);
-                Assert.Equal(Visibility.Visible, ((Button)window.FindName("ProjectSettingsButton")).Visibility);
+                Assert.Equal(Visibility.Visible, ((Button)((InspectorPanel)window.FindName("Inspector")).FindName("ProjectSettingsButton")).Visibility);
                 if (simple)
                     typeof(MainWindow).GetMethod("OpenProjectCustomCode", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
                 Assert.Equal(original, AvsSplice.Core.ProjectFile.Serialize(project));
@@ -282,9 +282,9 @@ public class SimpleModeTests
                 typeof(MainWindow).GetMethod("SetGroupPath", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [path]);
                 typeof(MainWindow).GetMethod("RefreshInspector", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
                 Assert.Equal(path == "" ? Visibility.Visible : Visibility.Collapsed,
-                    ((TextBlock)window.FindName("ProjectFormatText")).Visibility);
+                    ((TextBlock)((InspectorPanel)window.FindName("Inspector")).FindName("ProjectFormatText")).Visibility);
                 Assert.Equal(path == "" ? "Project" : "Group (Clip 05 - usage)",
-                    ((GroupBox)window.FindName("ProjectPanel")).Header);
+                    ((GroupBox)((InspectorPanel)window.FindName("Inspector")).FindName("ProjectPanel")).Header);
             }
         }
         finally

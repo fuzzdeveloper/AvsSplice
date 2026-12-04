@@ -107,7 +107,15 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
 
 ## Inspector
 
-(`MainWindow.Inspector.cs`, plus `MainWindow.xaml`)
+(`Controls/InspectorPanel.xaml(.cs)`, `Controls/InspectorPanel.Motion.cs`;
+window integration in `MainWindow.Inspector.cs`)
+
+- The entire right-hand scrollable inspector is one `InspectorPanel` UserControl. The shell
+  retains its column/splitter, but not its fields. `IInspectorEditor` supplies live context and
+  editor operations; undo, regeneration, group navigation, dialogs and shared preview/inspector
+  motion edits remain in `MainWindow`. The control owns field refresh/commits, its Simple-mode
+  visibility, and local styles. Tests use `window.FindName("Inspector")`, then the control's
+  `FindName` for fields. Layout, field names and UI Automation ids are unchanged.
 
 - Panels: segment (incl. group clips), overlay, text, audio clip, multi-selection summary,
   project fades, media info. Commits on Enter (Ctrl+Enter for multiline text) or lost focus with
@@ -162,7 +170,7 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   loader. These functions are defined before project start custom code and its helpers; project end
   code runs after the timeline and is not emitted in group previews (see
   `IMPLEMENTATION.md` for parameters).
-- **Overlay animation** (`MainWindow.OverlayAnimation.cs`): an `OverlayAnimate` ToggleButton right of
+- **Overlay animation** (`Controls/InspectorPanel.Motion.cs`): an `OverlayAnimate` ToggleButton right of
   `OverlayCodeButton`, then `OverlayAnimPanel` below the buttons: info line (keyframe count,
   keyframe/frame at the playhead, or "playhead outside"), ◀ / Add keyframe / Delete keyframe / ▶
   (`OverlayKeyButtons`; ◀/▶ seek via `OnTimelineSeek`), an `OverlayEasingBox` for the move under
@@ -179,7 +187,7 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   alone needs no confirmation; hidden keyframes count too. Toggling it on starts clean from
   the current X/Y. Everything is
   hidden in Simple mode because `SelectedOverlay` is null there.
-- **Text animation** (`MainWindow.TextAnimation.cs`): identical controls below the text
+- **Text animation** (`Controls/InspectorPanel.Motion.cs`): identical controls below the text
   properties (`TextAnimate`, `TextAnimPanel`, keyframe buttons and easing). X/Y represent
   the animated alignment anchor; empty static coordinates are resolved to the alignment
   defaults on enabling. The same removal confirmation applies to text.
@@ -189,10 +197,11 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   selection/deletion (no resize). Text motion controls/path indicators are hidden in Simple
   mode, but existing motion still renders. Text start-edge trims preserve timeline motion
   just like overlays; moving the item moves the whole animation.
-- `MainWindow.Motion.cs` owns the shared motion inspector refresh, frame calculations,
-  position edits, Animate toggle, keyframe add/delete/navigation and easing commits, using
-  `IPositionMotion` and a `MotionControls` bundle. `MainWindow.OverlayAnimation.cs` and
-  `MainWindow.TextAnimation.cs` only bind their controls/selections and forward events.
+- `Controls/InspectorPanel.Motion.cs` owns shared motion presentation and event wrappers,
+  using `IPositionMotion` and a `MotionControls` bundle. `MainWindow.Motion.cs` keeps position
+  edits, Animate toggle, keyframe add/delete/navigation and easing commits, shared by the
+  inspector and preview gestures; it takes model values rather than UI controls. The control
+  forwards edits through `IInspectorEditor`, and the window sends playhead refresh notifications.
   The common logic preserves static text's nullable/fractional X/Y and resolves its default
   anchor when enabling animation; there is no duplicated keyframe UI implementation.
 
@@ -471,8 +480,11 @@ item's lane keeps other items, and the height follows.
   provides mode-aware Help.
 - `Theme.cs`: dark native title bar via DwmSetWindowAttribute (DWMWA_USE_IMMERSIVE_DARK_MODE) on
   source initialization; older Windows may keep the native caption. Main window only.
-- `Themes/MainWindowDark.xaml`: always-dark palette and templates merged into
-  **MainWindow.Resources only** (dialogs/file pickers stay native). Covers menus/context menus,
+- `Themes/MainWindowDark.xaml`: always-dark palette and templates merged through
+  `Themes/EditorControls.xaml` into **MainWindow and InspectorPanel resources only**
+  (dialogs/file pickers stay native). `EditorControls.xaml` also owns the shared `BarButton`
+  style; the inspector merges it locally so its static style references resolve before
+  attachment to the window. Covers menus/context menus,
   inputs, buttons/toggles, tabs, checkboxes, lists, group boxes, tooltips, scrollbars and
   horizontal preview sliders, keeping WPF parts and adding hover/focus/selection/disabled
   states. `GridSplitter`s use `DarkButton` and the neutral-grey `DarkSplitterHover` (`#555555`)
@@ -504,7 +516,7 @@ item's lane keeps other items, and the height follows.
   both modes. `AssemblyInfo.cs` gives tests access to internal app types.
 - `Controls/ColorHexBox`: TextBox subclass preserving named fields, editing and automation, with
   `PART_PickerButton` in its template and a read-only swatch brush updated as the hex changes.
-  `MainWindow.Resources.ColorInspectorBox` inherits `InspectorBox`, placing the 24 px
+  `InspectorPanel.Resources.ColorInspectorBox` inherits `InspectorBox`, placing the 24 px
   vertically-stretched button beside `PART_ContentHost` in the original cell; colour fields have
   a user-tuned MinWidth of 76 px and the inspector defaults to 310 px wide. Used by all seven hex
   fields including the optional text outline; `HookInspector` commits `ColorChosen` immediately

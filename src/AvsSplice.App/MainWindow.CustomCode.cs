@@ -52,12 +52,6 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Refreshes the project-wide inspector buttons.</summary>
-    private void RefreshCustomCodePanel()
-    {
-        ProjectWideButtons.Visibility = CurrentGroup == null ? Visibility.Visible : Visibility.Collapsed;
-    }
-
     private void OnProjectCustomCode(object sender, RoutedEventArgs e) => OpenProjectCustomCode();
 
     private void OpenProjectCustomCode()

@@ -73,7 +73,7 @@ public partial class MainWindow : Window
         Timeline.OverlayDropped += OnOverlayDroppedOnTimeline;
         Timeline.ViewChanged += SyncTimelineScroll;
 
-        HookInspector();
+        Inspector.Attach(this);
         PreviewKeyDown += OnPreviewKeyDown;
         Activated += (_, _) => QueueMediaFileCheck();
         Closing += OnClosing;
@@ -240,8 +240,7 @@ public partial class MainWindow : Window
         _modeFrames[_mode] = frame;
         if (_mode == PreviewMode.Timeline) Timeline.Playhead = frame;
         RefreshPreviewDragTarget();
-        if (SelectedOverlay is { } overlay) RefreshOverlayMotion(overlay);
-        if (SelectedText is { } text) RefreshTextMotion(text);
+        Inspector.RefreshMotionAtPlayhead();
     }
 
     private void OnTimelineSeek(int frame)

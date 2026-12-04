@@ -511,9 +511,8 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 | `MainWindow.Project.cs` | new/open/save (`<name>.avs` beside the `.avsproj`), import, media bin, source viewer, add/split/delete, undo/redo |
 | `MainWindow.Relink.cs` | Locate/Replace file for one bin item, batch Locate missing media, relink probing/apply |
 | `MainWindow.Clipboard.cs` | copy/paste/cut/duplicate of the selected item, Edit-menu enable state; in-process clipboard kept across projects |
-| `MainWindow.Inspector.cs` | item/project/media-info panels and their commit rules |
-| `MainWindow.Motion.cs` | shared overlay/text motion inspector, editing, keyframe navigation and easing through `IPositionMotion` |
-| `MainWindow.OverlayAnimation.cs` / `MainWindow.TextAnimation.cs` | thin control/selection bindings and event wrappers for the shared motion logic |
+| `MainWindow.Inspector.cs` | selected-item accessors, inspector refresh coordination and explicit `IInspectorEditor` adapter |
+| `MainWindow.Motion.cs` | shared overlay/text motion edits, keyframe navigation and easing through `IPositionMotion`; no inspector controls |
 | `MainWindow.CustomCode.cs` | project start/end custom code and per-item code targets, dialog entry points and Apply/OK/Cancel commits |
 | `MainWindow.Groups.cs` | open-group stack and breadcrumb, multi-select, group/ungroup |
 | `MainWindow.Export.cs` | `ExportSource` + `ExportDialog` |
@@ -521,6 +520,20 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 | `MainWindow.SimpleMode.cs` | mode choice, persisted flag, visibility switching |
 | `MainWindow.Theme.cs` | dark native title bar |
 
+- `Controls/InspectorPanel.xaml(.cs)` owns the complete right-hand inspector, its styles,
+  field parsing/validation, commit/focus bookkeeping, Simple-mode presentation and media info.
+  `InspectorPanel.Motion.cs` owns shared overlay/text motion presentation and event wrappers.
+  The internal `IInspectorEditor` boundary supplies live project/timeline/selection/playhead
+  context and editor operations (undo checkpoints, change notifications, navigation, dialogs,
+  status and motion edits); no child controls or window reference cross it. The window attaches
+  itself once, forwards refresh/frame-change notifications, and keeps shared edits, undo,
+  regeneration and dialogs. Its `RefreshInspector` wrapper also updates preview drag targets.
+  New-text focus goes through `Inspector.FocusTextBody`, not the child TextBox. Fields now have
+  the control's XAML namescope: tests find `Inspector` on the window, then find fields on it.
+- `Themes/EditorControls.xaml` merges `MainWindowDark.xaml` and defines the shared `BarButton`
+  style. Both the window and inspector merge it so local StaticResource/BasedOn references
+  resolve during the control's construction, before it joins the window. Inspector-specific
+  styles remain local; dialogs keep native styles.
 - Every add/edit/delete path targets `CurrentTimeline` (the project timeline or the open
   group's content), and the timeline view + inspector follow the same context — that single
   swap is what makes groups editable rather than a second editor.
@@ -554,8 +567,14 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   peers, status lines, dialogs and the inspector all use them.
 - Simple mode hides overlay/group UI and Script without mutating the project.
 
-## Tests (`tests/AvsSplice.Tests`, 620 tests)
+## Tests (`tests/AvsSplice.Tests`, 631 tests)
 
+- `InspectorPanelTests` (5, STA): control-local namescope and standalone resource loading,
+  segment/overlay/text/audio lost-focus commits through the editor boundary, invalid-input
+  restoration, coalesced undo and dark read-only field styling. Uses an off-screen inspector
+  presentation source without showing the main window or simulating mouse input. Existing
+  `SimpleModeTests` and `MotionInspectorTests` cover timing units, group/project presentation,
+  custom-code visibility and both motion UIs through the extracted control.
 - `ClipboardTests` (15): copy/paste/duplicate of every item kind, placement rules, deep group
   copies and `Foo copy`/`Foo copy2` naming, keyframes/custom code/transitions, cross-project
   media resolution and missing-file refusal, fps rescale of ranges/text/keyframes, clipboard

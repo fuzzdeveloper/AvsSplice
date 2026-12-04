@@ -1438,7 +1438,7 @@ public partial class MainWindow
         ProjectChanged();
         SetStatus($"Added text at {Timecode.Format(fps.SecondsFor(start))} on text lane {t.Lane + 1}.");
         // Ready to type.
-        Dispatcher.BeginInvoke(() => { TextBody.Focus(); TextBody.SelectAll(); }, System.Windows.Threading.DispatcherPriority.Input);
+        Dispatcher.BeginInvoke(Inspector.FocusTextBody, System.Windows.Threading.DispatcherPriority.Input);
     }
 
     private void OnAddText(object sender, RoutedEventArgs e) => AddText();
@@ -1446,7 +1446,7 @@ public partial class MainWindow
     private void OnTimelineItemDoubleClicked(TimelineSel item)
     {
         if (item.Kind == TimelineItemKind.Segment) EditSegmentInSource(item.Index);
-        else if (item.Kind == TimelineItemKind.Text) { TextBody.Focus(); TextBody.SelectAll(); }
+        else if (item.Kind == TimelineItemKind.Text) Inspector.FocusTextBody();
     }
 
     private void OnDeleteSegment(object sender, RoutedEventArgs e) => DeleteSelectedSegment();

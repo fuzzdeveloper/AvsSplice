@@ -36,12 +36,13 @@ public class MotionInspectorTests
             timeline.Selection = new TimelineSel(text ? TimelineItemKind.Text : TimelineItemKind.Overlay, 0);
             timeline.Playhead = 10;
             Invoke(window, "RefreshInspector");
+            var inspector = (InspectorPanel)window.FindName("Inspector");
             string prefix = text ? "Text" : "Overlay";
-            var toggle = (ToggleButton)window.FindName(prefix + "Animate");
-            var panel = (StackPanel)window.FindName(prefix + "AnimPanel");
-            if (text) Assert.Equal("", ((TextBox)window.FindName("TextX")).Text);
+            var toggle = (ToggleButton)inspector.FindName(prefix + "Animate");
+            var panel = (StackPanel)inspector.FindName(prefix + "AnimPanel");
+            if (text) Assert.Equal("", ((TextBox)inspector.FindName("TextX")).Text);
             toggle.IsChecked = true;
-            Invoke(window, "On" + prefix + "AnimateClick", toggle, new RoutedEventArgs());
+            Invoke(inspector, "On" + prefix + "AnimateClick", toggle, new RoutedEventArgs());
             Assert.True(item.IsAnimated);
             Assert.Equal(text ? (160, 238) : (10, 20), item.PositionAt(0));
             Assert.Equal(Visibility.Visible, panel.Visibility);
@@ -50,42 +51,42 @@ public class MotionInspectorTests
             int confirmationCalls = 0;
             Func<bool> rejectRemoval = () => { confirmationCalls++; return false; };
             toggle.IsChecked = false;
-            Invoke(window, "ToggleMotion", item, toggle, rejectRemoval);
+            Invoke(inspector, "ToggleMotion", item, toggle, rejectRemoval);
             Assert.False(item.IsAnimated);
             Assert.Equal(0, confirmationCalls);
             toggle.IsChecked = true;
-            Invoke(window, "On" + prefix + "AnimateClick", toggle, new RoutedEventArgs());
+            Invoke(inspector, "On" + prefix + "AnimateClick", toggle, new RoutedEventArgs());
 
             // Updating the automatic seed is also an edit worth protecting.
-            Invoke(window, "MoveSelected" + prefix, item, 50, 60, "Move " + prefix);
+            Invoke(window, "MoveSelectedMotion", item, 50, 60, "Move " + prefix);
             Assert.Single(item.Keyframes);
             toggle.IsChecked = false;
-            Invoke(window, "ToggleMotion", item, toggle, rejectRemoval);
+            Invoke(inspector, "ToggleMotion", item, toggle, rejectRemoval);
             Assert.True(item.IsAnimated);
             Assert.True(toggle.IsChecked);
             Assert.Equal(1, confirmationCalls);
 
             timeline.Playhead = 20;
-            Invoke(window, "MoveSelected" + prefix, item, 100, 80, "Move " + prefix);
+            Invoke(window, "MoveSelectedMotion", item, 100, 80, "Move " + prefix);
             Assert.Equal((100, 80), item.PositionAt(10));
             Assert.Equal(2, item.Keyframes.Count);
-            Assert.Equal("100", ((TextBox)window.FindName(prefix + "X")).Text);
-            Assert.True(((Button)window.FindName(prefix + "DeleteKey")).IsEnabled);
+            Assert.Equal("100", ((TextBox)inspector.FindName(prefix + "X")).Text);
+            Assert.True(((Button)inspector.FindName(prefix + "DeleteKey")).IsEnabled);
             timeline.Playhead = 10;
             Invoke(window, "RefreshInspector");
-            var easing = (ComboBox)window.FindName(prefix + "EasingBox");
+            var easing = (ComboBox)inspector.FindName(prefix + "EasingBox");
             Assert.True(easing.IsEnabled);
             easing.SelectedIndex = 1; // Real SelectionChanged forwards to the shared easing commit.
             Assert.Equal(KeyframeEasing.EaseIn, item.Keyframes[0].Easing);
             timeline.Playhead = 20;
 
             timeline.Playhead = 0;
-            Invoke(window, "MoveSelected" + prefix, item, 0, 0, "Move " + prefix);
+            Invoke(window, "MoveSelectedMotion", item, 0, 0, "Move " + prefix);
             Assert.Equal(2, item.Keyframes.Count); // Outside the item: no keyframe.
             timeline.Playhead = 20;
-            Invoke(window, "On" + prefix + "DeleteKeyframe", null, new RoutedEventArgs());
+            Invoke(inspector, "On" + prefix + "DeleteKeyframe", null, new RoutedEventArgs());
             Assert.Single(item.Keyframes);
-            Invoke(window, "On" + prefix + "AddKeyframe", null, new RoutedEventArgs());
+            Invoke(inspector, "On" + prefix + "AddKeyframe", null, new RoutedEventArgs());
             Assert.Equal(2, item.Keyframes.Count);
 
             var shown = item.PositionAt(10);
@@ -94,7 +95,7 @@ public class MotionInspectorTests
             var undoLabel = history.GetType().GetProperty("UndoLabel")!;
             var previousUndoLabel = undoLabel.GetValue(history);
             toggle.IsChecked = false;
-            Invoke(window, "ToggleMotion", item, toggle, rejectRemoval);
+            Invoke(inspector, "ToggleMotion", item, toggle, rejectRemoval);
             Assert.True(toggle.IsChecked);
             Assert.Equal(beforeCancel, ProjectFile.Serialize(project));
             Assert.Equal(previousUndoLabel, undoLabel.GetValue(history));
@@ -103,7 +104,7 @@ public class MotionInspectorTests
 
             toggle.IsChecked = false;
             Func<bool> acceptRemoval = () => { confirmationCalls++; return true; };
-            Invoke(window, "ToggleMotion", item, toggle, acceptRemoval);
+            Invoke(inspector, "ToggleMotion", item, toggle, acceptRemoval);
             Assert.Equal(3, confirmationCalls);
             Assert.False(item.IsAnimated);
             Assert.Equal(shown, item.PositionAt(0));
@@ -119,8 +120,8 @@ public class MotionInspectorTests
 
     private static object Field(MainWindow window, string name) =>
         typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
-    private static void Invoke(MainWindow window, string name, params object?[] args) =>
-        typeof(MainWindow).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, args);
+    private static void Invoke(object target, string name, params object?[] args) =>
+        target.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(target, args);
 
     private static void OnSta(Action action)
     {

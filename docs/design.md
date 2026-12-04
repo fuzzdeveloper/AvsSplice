@@ -6,6 +6,20 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Inspector control extraction (implemented; visual review left to user). The right-hand
+inspector and its local styles now live in `Controls/InspectorPanel.xaml(.cs)`, based on the
+former `MainWindow.Inspector.cs` implementation. `InspectorPanel.Motion.cs` owns shared
+text/overlay animation presentation; `MainWindow.Motion.cs` retains the model edits shared
+with preview gestures. An internal `IInspectorEditor` exposes live editing context and editor
+operations without exposing window/child controls. The window keeps undo, regeneration,
+navigation and dialogs; inspector fields own their new XAML namescope. Shared shell/inspector
+resources load through `Themes/EditorControls.xaml`, keeping native dialogs unchanged.
+`MainWindow.xaml` shrank from 681 to 272 lines. No intended layout or behaviour changes.
+Five new STA tests cover extraction/resource loading and all four item kinds' lost-focus
+commits, invalid-value restoration and coalesced undo; existing mode/group/motion regressions
+were updated for the control boundary. Clean build; all 631 tests pass. No real-app manual
+UI checks or mouse gestures; visual review remains with the user.
+
 Project custom code at both ends (implemented; UI review left to user). The project-level
 Custom AviSynth code dialog edits two independent blocks, selected with an `Insert at:`
 combobox (`Start`/`End`; per-item dialogs hide it). **Start** code keeps the existing position
