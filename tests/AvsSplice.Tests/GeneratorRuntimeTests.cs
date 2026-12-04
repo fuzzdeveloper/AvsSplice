@@ -13,8 +13,8 @@ namespace AvsSplice.Tests;
 /// </summary>
 public class GeneratorRuntimeTests(ITestOutputHelper output)
 {
-    private const string FfprobePath = @"C:\Users\Fuzz\bin\ffprobe.exe";
-    private static string? Ffms2Path => TestSourceTools.Discover().Ffms2Path;
+    private static string? FfprobePath => TestSourceTools.Ffprobe();
+    private static string? Ffms2Path => TestSourceTools.Ffms2();
 
     private static string? VidsDir
     {
@@ -40,7 +40,7 @@ public class GeneratorRuntimeTests(ITestOutputHelper output)
 
     private static async Task<MediaItem> Import(Project p, string path)
     {
-        var info = await new MediaProber(FfprobePath).ProbeAsync(path);
+        var info = await new MediaProber(FfprobePath!).ProbeAsync(path);
         var m = new MediaItem { Id = p.NewId("m"), Path = path, Info = info, Kind = MediaProber.GuessKind(path, info) };
         p.Media.Add(m);
         return m;

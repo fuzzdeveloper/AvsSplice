@@ -25,13 +25,10 @@ Update the relevant file when the structure changes.
   `artifacts\installer\AvsSplice-<version>-setup.exe`; the version also sets the assembly
   version. `artifacts\` is gitignored and the output is unsigned.
 - Runtime dependencies: AviSynth+ 3.7.4 x64 (`C:\Windows\System32\AviSynth.dll`, C API
-  interface 11), FFMS2 (`C:\Users\Fuzz\bin\ffms\x64\ffms2.dll`), ffprobe/ffmpeg and optional
-  qaac (all under `C:\Users\Fuzz\bin`). Tool path order: File → Options, app dir, PATH.
-- Optional second source plugin: L-SMASH Works 1310 x64 built against FFmpeg n9.1 shared
-  libraries (`C:\Users\Fuzz\bin\lsmash\x64\LSMASHSource.dll`; keep avcodec-63, avformat-63,
-  avutil-61, swresample-7, swscale-10 beside it). Project settings offers FFMS2 or **L-SMASH**
-  below Frame rate; Simple hides and preserves the choice. New projects default to L-SMASH only
-  when FFMS2 is missing; saved choices are never overwritten.
+  interface 11), FFMS2 (`ffms2.dll`), ffprobe/ffmpeg and optional qaac.
+  Tool path search order: File → Options, app dir, PATH, tools subdir (under app dir).
+- Optional second source plugin: L-SMASH Works 1310 x64 (`LSMASHSource.dll`). Project settings
+  offers FFMS2 or **L-SMASH**. Simple hides and preserves the choice. New projects default to L-SMASH only when FFMS2 is missing; saved choices are never overwritten.
 - `StartupRequirements.Check` shows one non-fatal warning listing every missing item (AviSynth+,
   FFmpeg, FFprobe, both plugins) and points at File → Options. AviSynth is probed with
   `ScriptEnvironment` (same loader/interface as preview, no evaluation); tools and plugin DLLs

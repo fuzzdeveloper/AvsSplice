@@ -19,9 +19,11 @@ public class SourceLoaderCollection;
 [Collection("Source loader")]
 public class SourceLoaderTests(ITestOutputHelper output)
 {
-    private const string Plugin = @"C:\Users\Fuzz\bin\lsmash\x64\LSMASHSource.dll";
-    private const string Probe = @"C:\Users\Fuzz\bin\ffprobe.exe";
-    private static readonly GeneratorOptions Options = new() { LsmashPath = Plugin, Ffms2Path = "must-not-load.dll" };
+    // Script-generation cases only need a path, so fall back to a conventional one when the
+    // plugin is not installed; runtime cases check that the resolved file really exists.
+    private static string Plugin => TestSourceTools.Lsmash() ?? @"C:\plugins\LSMASHSource.dll";
+    private static string? Probe => TestSourceTools.Ffprobe();
+    private static GeneratorOptions Options => new() { LsmashPath = Plugin, Ffms2Path = "must-not-load.dll" };
 
     private static Project Project() => new() { Settings = new() { SourceLoader = SourceLoader.LSMASHWorks, Width = 320, Height = 240 } };
     private static MediaItem Video(Project p) {
@@ -236,12 +238,12 @@ public class SourceLoaderTests(ITestOutputHelper output)
     public async Task LsmashTimelineWorksThroughPreviewHostAndFfmpegExport()
     {
         string? path = MediaPath("essendon-simulated-kiosk.mp4");
-        string ffmpeg = @"C:\Users\Fuzz\bin\ffmpeg.exe";
+        string? ffmpeg = TestSourceTools.Ffmpeg();
         if (!File.Exists(path) || !File.Exists(Plugin) || !File.Exists(Probe) || !File.Exists(ffmpeg)) {
             output.WriteLine("SKIPPED: media/tools unavailable"); return;
         }
         var p = Project();
-        var m = new MediaItem { Id = "m1", Path = path!, Kind = MediaKind.Video, Info = await new MediaProber(Probe).ProbeAsync(path!) };
+        var m = new MediaItem { Id = "m1", Path = path!, Kind = MediaKind.Video, Info = await new MediaProber(Probe!).ProbeAsync(path!) };
         p.Media.Add(m);
         Edits.AddSegment(p, m, 100, 129);
         var overlay = Edits.AddOverlay(p, m, 5, 10);
@@ -266,8 +268,8 @@ public class SourceLoaderTests(ITestOutputHelper output)
                 OutputPath = Path.Combine(dir, "out.mp4"), Preset = "ultrafast", Audio = AvsSplice.Core.Export.AudioEncoder.FfmpegAac
             };
             await new AvsSplice.Core.Export.ExportRunner().RunAsync(
-                AvsSplice.Core.Export.ExportPlan.Build(settings, script, dir, ffmpeg, ""), 1, CancellationToken.None);
-            var exported = await new MediaProber(Probe).ProbeAsync(settings.OutputPath);
+                AvsSplice.Core.Export.ExportPlan.Build(settings, script, dir, ffmpeg!, ""), 1, CancellationToken.None);
+            var exported = await new MediaProber(Probe!).ProbeAsync(settings.OutputPath);
             Assert.Equal("h264", exported.VideoCodec); Assert.Equal("aac", exported.AudioCodec);
             Assert.Equal((320, 240), (exported.Width, exported.Height));
             Assert.InRange(exported.DurationSeconds, 0.95, 1.1);
@@ -282,7 +284,7 @@ public class SourceLoaderTests(ITestOutputHelper output)
             output.WriteLine("SKIPPED: delayed-audio media/tools unavailable"); return;
         }
         var p = Project();
-        var m = new MediaItem { Id = "m1", Path = path!, Kind = MediaKind.Video, Info = await new MediaProber(Probe).ProbeAsync(path!) };
+        var m = new MediaItem { Id = "m1", Path = path!, Kind = MediaKind.Video, Info = await new MediaProber(Probe!).ProbeAsync(path!) };
         p.Media.Add(m);
         using var env = new ScriptEnvironment();
         using var preview = env.Eval(ScriptGenerator.GenerateMediaPreview(p, m, options: Options).Text);
@@ -317,7 +319,7 @@ public class SourceLoaderTests(ITestOutputHelper output)
         string? path = MediaPath(file);
         if (!File.Exists(path) || !File.Exists(Plugin) || !File.Exists(Probe)) { output.WriteLine("SKIPPED: media/plugin/probe unavailable"); return; }
         var p = Project(); p.Settings.Fps = new(30000, 1001);
-        var info = await new MediaProber(Probe).ProbeAsync(path!);
+        var info = await new MediaProber(Probe!).ProbeAsync(path!);
         var m = new MediaItem { Id = "m1", Path = path!, Kind = MediaProber.GuessKind(path!, info), Info = info };
         p.Media.Add(m);
         var g = ScriptGenerator.GenerateMediaPreview(p, m, options: Options);

@@ -23,9 +23,9 @@ namespace AvsSplice.Tests;
 /// </summary>
 public class GroupEquivalenceTests(ITestOutputHelper output)
 {
-    private const string FfprobePath = @"C:\Users\Fuzz\bin\ffprobe.exe";
-    private const string Ffms2Path = @"C:\Users\Fuzz\bin\ffms\x64\ffms2.dll";
-    private const string LsmashPath = @"C:\Users\Fuzz\bin\lsmash\x64\LSMASHSource.dll";
+    private static string? FfprobePath => TestSourceTools.Ffprobe();
+    private static string? Ffms2Path => TestSourceTools.Ffms2();
+    private static string? LsmashPath => TestSourceTools.Lsmash();
 
     /// <summary>
     /// Frames compared per pair (the first and last always are). Decoding a 1080p frame costs
@@ -313,7 +313,7 @@ public class GroupEquivalenceTests(ITestOutputHelper output)
         p.Settings.Height = 270;
         p.Settings.Resizer = "BilinearResize";
 
-        var prober = new MediaProber(FfprobePath);
+        var prober = new MediaProber(FfprobePath!);
         async Task<MediaItem> Import(string file)
         {
             string path = Path.Combine(media, file);
@@ -366,7 +366,7 @@ public class GroupEquivalenceTests(ITestOutputHelper output)
         p.Settings.Height = 270;
         p.Settings.Resizer = "BilinearResize";
 
-        var prober = new MediaProber(FfprobePath);
+        var prober = new MediaProber(FfprobePath!);
         async Task<MediaItem> Import(string file)
         {
             string path = Path.Combine(media, file);

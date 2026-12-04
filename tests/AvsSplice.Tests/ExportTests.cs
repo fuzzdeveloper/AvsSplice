@@ -10,11 +10,6 @@ namespace AvsSplice.Tests;
 
 public class ExportTests(ITestOutputHelper output)
 {
-    private const string Ffmpeg = @"C:\Users\Fuzz\bin\ffmpeg-built.exe";
-    private const string Qaac = @"C:\Users\Fuzz\bin\qaac.exe";
-    private const string Ffprobe = @"C:\Users\Fuzz\bin\ffprobe.exe";
-    private const string Ffms2 = @"C:\Users\Fuzz\bin\ffms\x64\ffms2.dll";
-
     [Fact]
     public void Plan_MatchesEncode64Bat()
     {
@@ -59,9 +54,13 @@ public class ExportTests(ITestOutputHelper output)
         string? vids = FindVids();
         string clip = vids != null ? Path.Combine(vids, "essendon-simulated-kiosk.mp4") : "";
         string small = vids != null ? Path.Combine(vids, "noaudio-low-res-clip.mp4") : "";
-        // The regular test ffmpeg has no libfdk_aac, so use the deps build for that case.
-        string ffmpeg = audio == AudioEncoder.FdkAac ? FindDepsFfmpeg() ?? "" : Ffmpeg;
-        if (!File.Exists(clip) || !File.Exists(small) || !File.Exists(ffmpeg) || !File.Exists(Qaac) || !File.Exists(Ffprobe))
+        string? ffmpeg = TestSourceTools.Ffmpeg(), qaac = TestSourceTools.Qaac();
+        string? probe = TestSourceTools.Ffprobe(), ffms2 = TestSourceTools.Ffms2();
+        // FDK is an optional part of the ffmpeg build, so skip when the resolved build lacks it.
+        string? neededEncoder = audio switch { AudioEncoder.FdkAac => "libfdk_aac", AudioEncoder.FfmpegAac => "aac", _ => null };
+        if (!File.Exists(clip) || !File.Exists(small) || !File.Exists(ffmpeg) || !File.Exists(qaac) ||
+            !File.Exists(probe) || !File.Exists(ffms2) ||
+            (neededEncoder != null && !FfmpegEncoders.Supports(ffmpeg, neededEncoder)))
         {
             output.WriteLine("SKIPPED: media or tools missing");
             return;
@@ -74,13 +73,13 @@ public class ExportTests(ITestOutputHelper output)
             var p = new Project();
             p.Settings.Width = 640;
             p.Settings.Height = 360;
-            var prober = new MediaProber(Ffprobe);
+            var prober = new MediaProber(probe!);
             var a = new MediaItem { Id = "m1", Path = clip, Kind = MediaKind.Video, Info = await prober.ProbeAsync(clip) };
             var b = new MediaItem { Id = "m2", Path = small, Kind = MediaKind.Video, Info = await prober.ProbeAsync(small) };
             p.Media.AddRange([a, b]);
             Edits.AddSegment(p, a, 100, 129).TransitionOut = new Transition { Kind = TransitionKind.Dissolve, Frames = 10 };
             Edits.AddSegment(p, b, 0, 29);
-            var g = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = Ffms2 });
+            var g = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = ffms2 });
             Assert.Equal(50, g.FrameCount);
             string avs = Path.Combine(dir, "t.avs");
             File.WriteAllText(avs, g.Text);
@@ -89,7 +88,7 @@ public class ExportTests(ITestOutputHelper output)
             var runner = new ExportRunner();
             double last = 0;
             runner.Progress += (f, _) => last = f;
-            await runner.RunAsync(ExportPlan.Build(s, avs, dir, ffmpeg, Qaac), p.Settings.Fps.SecondsFor(g.FrameCount), CancellationToken.None);
+            await runner.RunAsync(ExportPlan.Build(s, avs, dir, ffmpeg!, qaac!), p.Settings.Fps.SecondsFor(g.FrameCount), CancellationToken.None);
 
             Assert.Equal(1, last);
             var info = await prober.ProbeAsync(s.OutputPath);
@@ -109,7 +108,7 @@ public class ExportTests(ITestOutputHelper output)
     [Fact]
     public async Task FailingScript_ReportsFfmpegError()
     {
-        if (!File.Exists(Ffmpeg)) return;
+        if (TestSourceTools.Ffmpeg() is not { } ffmpeg) return;
         string dir = Path.Combine(Path.GetTempPath(), "avsed-export-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
@@ -118,7 +117,7 @@ public class ExportTests(ITestOutputHelper output)
             File.WriteAllText(avs, "ThisFilterDoesNotExist()");
             var s = new ExportSettings { OutputPath = Path.Combine(dir, "o.mp4"), Audio = AudioEncoder.FfmpegAac };
             var ex = await Assert.ThrowsAsync<ExportFailedException>(() =>
-                new ExportRunner().RunAsync(ExportPlan.Build(s, avs, dir, Ffmpeg, null), 1, CancellationToken.None));
+                new ExportRunner().RunAsync(ExportPlan.Build(s, avs, dir, ffmpeg, null), 1, CancellationToken.None));
             output.WriteLine(ex.Log);
             Assert.Contains("ThisFilterDoesNotExist", ex.Log);
         }
@@ -137,10 +136,4 @@ public class ExportTests(ITestOutputHelper output)
     }
 
     private static string? FindVids() => FindRoot() is { } root ? Path.Combine(root, "vids") : null;
-
-    private static string? FindDepsFfmpeg()
-    {
-        string? path = FindRoot() is { } root ? Path.Combine(root, "deps", "ffmpeg", "ffmpeg.exe") : null;
-        return path != null && File.Exists(path) ? path : null;
-    }
 }

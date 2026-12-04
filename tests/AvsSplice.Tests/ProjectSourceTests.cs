@@ -137,34 +137,36 @@ public class ProjectSourceTests(ITestOutputHelper output) : IDisposable
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 }
 
-/// <summary>Use the app's saved settings and discovery without leaking global test state.</summary>
+/// <summary>
+/// Resolve the app's external tools through its own settings and discovery (saved settings, then
+/// the app folder, PATH and a bundled tools folder) rather than hard-coding one machine's paths.
+/// Global test state is restored after each lookup.
+/// </summary>
 internal static class TestSourceTools
 {
-    public static GeneratorOptions Discover()
+    public static GeneratorOptions Discover() => new() { Ffms2Path = Ffms2(), LsmashPath = Lsmash() };
+
+    public static string? Ffmpeg() => WithSettings(() => Tools.Ffmpeg) ?? RepoBundled("ffmpeg.exe");
+    public static string? Ffprobe() => WithSettings(() => Tools.Ffprobe) ?? RepoBundled("ffprobe.exe");
+    public static string? Qaac() => WithSettings(() => Tools.Qaac);
+    public static string? Ffms2() => WithSettings(() => Tools.Ffms2);
+    public static string? Lsmash() => WithSettings(() => Tools.Lsmash);
+
+    private static T WithSettings<T>(Func<T> resolve)
     {
         var saved = Tools.Settings;
-        try
-        {
-            Tools.Settings = AppSettings.Load();
-            return new() { Ffms2Path = Tools.Ffms2, LsmashPath = Tools.Lsmash };
-        }
+        try { Tools.Settings = AppSettings.Load(); return resolve(); }
         finally { Tools.Settings = saved; }
     }
 
-    public static string? Ffmpeg()
+    /// <summary>Tools shipped in the repo (installer-extras\tools) for tests and the installer.</summary>
+    private static string? RepoBundled(string fileName)
     {
-        var saved = Tools.Settings;
-        try
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
         {
-            Tools.Settings = AppSettings.Load();
-            if (Tools.Ffmpeg is { } found) return found;
-            for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
-            {
-                string bundled = Path.Combine(d.FullName, "installer-extras", "tools", "ffmpeg.exe");
-                if (File.Exists(bundled)) return bundled;
-            }
-            return null;
+            string bundled = Path.Combine(d.FullName, "installer-extras", "tools", fileName);
+            if (File.Exists(bundled)) return bundled;
         }
-        finally { Tools.Settings = saved; }
+        return null;
     }
 }
