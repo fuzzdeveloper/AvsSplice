@@ -6,15 +6,24 @@
     <Grid Margin="14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <TextBlock x:Name="HintText" Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,8" />
-        <TextBox x:Name="CodeBox" Grid.Row="1" FontFamily="Consolas" FontSize="13"
+        <StackPanel x:Name="PlacementPanel" Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
+            <TextBlock Text="Insert at:" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <ComboBox x:Name="PlacementBox" Width="110" SelectionChanged="OnPlacementChanged"
+                      AutomationProperties.AutomationId="PlacementBox">
+                <ComboBoxItem Content="Start" Tag="start" />
+                <ComboBoxItem Content="End" Tag="end" />
+            </ComboBox>
+        </StackPanel>
+        <TextBlock x:Name="HintText" Grid.Row="1" TextWrapping="Wrap" Margin="0,0,0,8" />
+        <TextBox x:Name="CodeBox" Grid.Row="2" FontFamily="Consolas" FontSize="13"
                  AcceptsReturn="True" AcceptsTab="True" TextWrapping="NoWrap"
                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                  VerticalContentAlignment="Top" Padding="4" />
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
             <TextBlock x:Name="ApplyHint" Text="Apply commits an undoable edit and reloads the preview."
                        Foreground="Gray" VerticalAlignment="Center" Margin="0,0,12,0" />
             <Button x:Name="ApplyButton" Content="Apply" Width="80" Margin="0,0,8,0" Click="OnApply" />

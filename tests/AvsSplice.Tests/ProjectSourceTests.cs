@@ -15,10 +15,10 @@ public class ProjectSourceTests(ITestOutputHelper output) : IDisposable
     [Theory]
     [InlineData(SourceLoader.FFMS2)]
     [InlineData(SourceLoader.LSMASHWorks)]
-    public void Preamble_AlwaysLoadsOnlySelectedPluginBeforeWrappersAndOpeningCode(SourceLoader loader)
+    public void Preamble_AlwaysLoadsOnlySelectedPluginBeforeWrappersAndProjectStartCode(SourceLoader loader)
     {
         var p = new Project { Settings = new() { SourceLoader = loader } };
-        p.OpeningCode = "Assert(FunctionExists(\"ProjectVideoSource\"))\nAssert(FunctionExists(\"ProjectAudioSource\"))";
+        p.CustomCodeStart = "Assert(FunctionExists(\"ProjectVideoSource\"))\nAssert(FunctionExists(\"ProjectAudioSource\"))";
         var group = new Group { Id = "g1" };
         var image = new MediaItem { Id = "m1", Path = "image.bmp", Kind = MediaKind.Image };
         p.Media.Add(image);
@@ -35,16 +35,16 @@ public class ProjectSourceTests(ITestOutputHelper output) : IDisposable
             int load = text.IndexOf($"LoadPlugin(\"{selected}\")", StringComparison.Ordinal);
             int video = text.IndexOf("function ProjectVideoSource", StringComparison.Ordinal);
             int audio = text.IndexOf("function ProjectAudioSource", StringComparison.Ordinal);
-            int opening = text.IndexOf("# ---- project opening code", StringComparison.Ordinal);
+            int opening = text.IndexOf("# ---- project start custom code", StringComparison.Ordinal);
             Assert.True(load >= 0 && load < video && video < audio && audio < opening, text);
             Assert.DoesNotContain($"LoadPlugin(\"{other}\")", text);
         }
-        // Source previews omit opening code, but still provide both loader wrappers.
+        // Source previews omit project code, but still provide both loader wrappers.
         string preview = ScriptGenerator.GenerateMediaPreview(p, image, options: opts).Text;
         Assert.Contains($"LoadPlugin(\"{selected}\")", preview);
         Assert.Contains("function ProjectVideoSource", preview);
         Assert.Contains("function ProjectAudioSource", preview);
-        Assert.DoesNotContain("# ---- project opening code", preview);
+        Assert.DoesNotContain("# ---- project start custom code", preview);
     }
 
     [Theory]
@@ -81,7 +81,7 @@ public class ProjectSourceTests(ITestOutputHelper output) : IDisposable
         string path = AvsSyntax.Quote(media);
         string cache = AvsSyntax.Quote(Path.Combine(_dir, "custom-index"));
         var p = new Project { Settings = new() { SourceLoader = loader, Width = 32, Height = 32, Fps = new(10, 1), PixelType = PixelType.RGB32 } };
-        p.OpeningCode = $"""
+        p.CustomCodeStart = $"""
             avssplice_default_video = ProjectVideoSource({path})
             avssplice_default_audio = ProjectAudioSource({path})
             Assert(avssplice_default_video.FrameCount == 4)

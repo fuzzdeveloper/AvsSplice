@@ -229,7 +229,7 @@ public class SimpleModeTests
         try
         {
             var project = new Project { Settings = new() { Width = 32, Height = 32, PixelType = PixelType.RGB32 },
-                OpeningCode = "function avssplice_mode_test(clip c) { return c.Invert() }" };
+                CustomCodeStart = "function avssplice_mode_test(clip c) { return c.Invert() }" };
             Edits.AddEmptyClip(project, 5, 0x101010).CustomCode = "avssplice_mode_test()";
             typeof(MainWindow).GetField("_project", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, project);
             ((TimelineView)window.FindName("Timeline")).Project = project;
@@ -244,7 +244,7 @@ public class SimpleModeTests
                 Assert.Equal(expected, ((MenuItem)window.FindName("ProjectCustomCodeMenu")).Visibility);
                 Assert.Equal(Visibility.Visible, ((Button)window.FindName("ProjectSettingsButton")).Visibility);
                 if (simple)
-                    typeof(MainWindow).GetMethod("OpenProjectOpeningCode", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+                    typeof(MainWindow).GetMethod("OpenProjectCustomCode", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
                 Assert.Equal(original, AvsSplice.Core.ProjectFile.Serialize(project));
                 string script = AvsSplice.Core.Generation.ScriptGenerator.Generate(project).Text;
                 generated ??= script;

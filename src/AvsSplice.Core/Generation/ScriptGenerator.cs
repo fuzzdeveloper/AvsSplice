@@ -513,6 +513,7 @@ public sealed class ScriptGenerator
             if (end == 0)
             {
                 EmitEmpty();
+                EmitTimelineEnd(d);
                 return 0;
             }
             Line("# ---- main track (empty) ----");
@@ -520,6 +521,7 @@ public sealed class ScriptGenerator
                  $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\", color={Color(_s.BorderColor)})");
             length = end;
             EmitOverlays(length, d.Audio, d.Texts, d.Overlays, d.Tl);
+            EmitTimelineEnd(d);
             return length;
         }
 
@@ -662,7 +664,25 @@ public sealed class ScriptGenerator
         if (!single) Flush();
 
         EmitOverlays(length, d.Audio, d.Texts, d.Overlays, d.Tl);
+        EmitTimelineEnd(d);
         return length;
+    }
+
+    /// <summary>
+    /// Ends one timeline body: the project's end code (only for the top-level project timeline,
+    /// not group functions or group previews) and the <c>return last</c> that keeps the body a
+    /// valid function when it is emitted as a group.
+    /// </summary>
+    private void EmitTimelineEnd(TimelineData d)
+    {
+        if (d.Group == null && HasCode(_project.CustomCodeEnd))
+        {
+            Line();
+            Line("# ---- project end custom code ----");
+            EmitUserCode(_project.CustomCodeEnd, "");
+        }
+        Line();
+        Line("return last");
     }
 
     /// <summary>
@@ -684,9 +704,6 @@ public sealed class ScriptGenerator
             if (tl.FadeInFrames > 0) Line($"FadeIn0({Math.Min(tl.FadeInFrames, length)}, color={Color(tl.FadeColor)})");
             if (tl.FadeOutFrames > 0) Line($"FadeOut0({Math.Min(tl.FadeOutFrames, length)}, color={Color(tl.FadeColor)})");
         }
-
-        Line();
-        Line("return last");
     }
 
     /// <summary>
@@ -1403,7 +1420,7 @@ public sealed class ScriptGenerator
         Header();
         if (media.Kind == MediaKind.Audio)
         {
-            EmitSourcePreamble([media], includeOpeningCode: false);
+            EmitSourcePreamble([media], includeProjectCode: false);
             string a = AudioVar(media);
             string n = Prefix + "frames";
             string v = Prefix + "blank";
@@ -1415,7 +1432,7 @@ public sealed class ScriptGenerator
             return Result(media.Info is { } info ? Math.Max(1, (int)Math.Ceiling(info.DurationSeconds * _s.Fps.Value)) : 0);
         }
         NeedMainSourceAudio(media);
-        EmitSourcePreamble(AudioReplacement(media) is { } rep ? [media, rep] : [media], includeOpeningCode: false);
+        EmitSourcePreamble(AudioReplacement(media) is { } rep ? [media, rep] : [media], includeProjectCode: false);
         if (_audioMedia.Count > 0)
         {
             foreach (var m in _audioMedia) EmitAudioLoad(AudioVar(m), m);
@@ -1481,10 +1498,10 @@ public sealed class ScriptGenerator
         Line();
     }
 
-    private void EmitSourcePreamble(IEnumerable<MediaItem> media, bool includeOpeningCode = true)
+    private void EmitSourcePreamble(IEnumerable<MediaItem> media, bool includeProjectCode = true)
     {
         var all = media.Distinct().ToList();
-        bool hasOpeningCode = includeOpeningCode && HasCode(_project.OpeningCode);
+        bool hasProjectCode = includeProjectCode && HasCode(_project.CustomCodeStart);
         // Custom code can decode files even when this timeline only contains images/empty clips.
         string? plugin = UseLsmash ? _options.LsmashPath : _options.Ffms2Path;
         string name = UseLsmash ? "LSMASHSource.dll" : "ffms2.dll";
@@ -1494,8 +1511,9 @@ public sealed class ScriptGenerator
         Line();
         EmitProjectSourceFunctions();
 
-        // Opening code can use the project source wrappers, before other helpers/media/imports.
-        if (hasOpeningCode) EmitOpeningCode();
+        // project start custom code can use the source wrappers; end code runs after the timeline
+        // instead and is emitted there.
+        if (hasProjectCode) EmitProjectStartCode();
 
         var scripts = all.Where(m => m.IsScript).ToList();
         if (scripts.Count == 0) return;
@@ -1508,11 +1526,11 @@ public sealed class ScriptGenerator
         Line();
     }
 
-    /// <summary>Project-wide opening code, emitted once near the top of the generated script.</summary>
-    private void EmitOpeningCode()
+    /// <summary>Project-wide code emitted once near the top of the generated script.</summary>
+    private void EmitProjectStartCode()
     {
-        Line("# ---- project opening code ----");
-        EmitUserCode(_project.OpeningCode, "");
+        Line("# ---- project start custom code ----");
+        EmitUserCode(_project.CustomCodeStart, "");
         Line();
     }
 
@@ -1522,7 +1540,6 @@ public sealed class ScriptGenerator
         Line("# (timeline is empty)");
         Line($"BlankClip(length={len}, width={_s.Width}, height={_s.Height}, fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, " +
              $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\")");
-        Line("return last");
     }
 
     /// <summary>

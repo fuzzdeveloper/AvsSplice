@@ -305,7 +305,7 @@ public class ExportRangeTests(ITestOutputHelper output)
     {
         await File.WriteAllTextAsync(Path.Combine(dir, "range-helper.avsi"), "function RangeTestValue() {\r\n    return 42\r\n}\r\n");
         var p = new Project { Settings = new() { Width = 128, Height = 96, Fps = fps },
-            OpeningCode = "Import(\"range-helper.avsi\", utf8=true)\r\nAssert(RangeTestValue() == 42, \"Relative import failed\")" };
+            CustomCodeStart = "Import(\"range-helper.avsi\", utf8=true)\r\nAssert(RangeTestValue() == 42, \"Relative import failed\")" };
         foreach (int colour in new[] { 0xBB2222, 0x22BB22, 0x2222BB })
             p.Timeline.Main.Add(new Segment { In = 0, Out = 29, EmptyColor = colour });
         if (audible)

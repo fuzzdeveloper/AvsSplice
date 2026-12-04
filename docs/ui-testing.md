@@ -148,7 +148,11 @@ Measured on the real app (2026-11, `vids/testproject.avsproj`, 132 elements, 39 
 - Inspector custom-code entry points: `ProjectOpeningCodeButton` (root timeline only; hidden with
   `ProjectSettingsButton` inside a group), plus `SegmentCodeButton`, `OverlayCodeButton`,
   `TextCodeButton`, `AudioCodeButton` at the bottom of each item panel.
-  Both dialogs expose `CodeBox`, `ApplyButton`, and by-name `OK`/`Cancel`. The timeline `⌨`
+  Both dialogs expose `CodeBox`, `HintText`, `ApplyButton`, and by-name `OK`/`Cancel`. The project
+  dialog also exposes `PlacementPanel`/`PlacementBox` (AutomationId `PlacementBox`; index 0 =
+  Start, 1 = End); the item dialog hides that panel. Changing the selection swaps the `CodeBox`
+  draft and updates `HintText`.
+  The timeline `⌨`
   code indicator is painted as part of the item label and is not an automation element; use the
   inspector button to open the editor.
 - Options exposes `AutosaveSecondsBox` (seconds; `0` = off).

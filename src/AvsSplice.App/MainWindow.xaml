@@ -124,7 +124,7 @@
                 <MenuItem x:Name="ExportMenu" Header="_Export…" InputGestureText="Ctrl+E" Command="{StaticResource ExportCommand}" />
                 <Separator />
                 <MenuItem Header="Project _settings…" Click="OnProjectSettings" />
-                <MenuItem x:Name="ProjectCustomCodeMenu" Header="Project _custom code…" Click="OnProjectOpeningCode" />
+                <MenuItem x:Name="ProjectCustomCodeMenu" Header="Project _custom code…" Click="OnProjectCustomCode" />
                 <MenuItem Header="_Options…" Click="OnOptions" />
                 <Separator />
                 <MenuItem Header="E_xit" Click="OnExit" />
@@ -611,7 +611,7 @@
                                     <ctl:ColorHexBox Grid.Row="3" Grid.Column="1" x:Name="FadeColorBox" Style="{StaticResource ColorInspectorBox}" ToolTip="Hex colour, e.g. 000000" />
                                 </Grid>
                                 <StackPanel Margin="0,10,0,0" x:Name="ProjectWideButtons" Orientation="Horizontal">
-                                    <Button HorizontalAlignment="Left" x:Name="ProjectOpeningCodeButton" Style="{StaticResource BarButton}" Content="Custom AviSynth code" Click="OnProjectOpeningCode" />
+                                    <Button HorizontalAlignment="Left" x:Name="ProjectOpeningCodeButton" Style="{StaticResource BarButton}" Content="Custom AviSynth code" Click="OnProjectCustomCode" />
                                     <Button HorizontalAlignment="Left" x:Name="ProjectSettingsButton" Style="{StaticResource BarButton}" Content="Project settings" Click="OnProjectSettings" />
                                 </StackPanel>
                             </StackPanel>

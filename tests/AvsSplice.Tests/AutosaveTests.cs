@@ -50,7 +50,7 @@ public class AutosaveTests : IDisposable
         var p = new Project
         {
             Settings = new ProjectSettings { Width = 1280, Height = 720, Fps = new Rational(25, 1), PixelType = PixelType.YV12 },
-            OpeningCode = "# opening code",
+            CustomCodeStart = "# opening code",
         };
         p.Media.Add(media);
         p.Media.Add(logo);
@@ -93,7 +93,7 @@ public class AutosaveTests : IDisposable
         Assert.Equal("demo", pending.Title);
         Assert.Equal(saved, pending.SavedUtc);
         Assert.Equal(ProjectFile.Serialize(project), ProjectFile.Serialize(pending.Project));
-        Assert.Equal("# opening code", pending.Project.OpeningCode);
+        Assert.Equal("# opening code", pending.Project.CustomCodeStart);
         Assert.Single(pending.Project.Groups);
         Assert.Single(pending.Project.Timeline.Audio);
         Assert.Equal(2, pending.Project.Timeline.Texts[0].Keyframes.Count);
@@ -122,13 +122,13 @@ public class AutosaveTests : IDisposable
         for (int i = 0; i < 3; i++)
         {
             var project = Sample();
-            project.OpeningCode = "write " + i;
+            project.CustomCodeStart = "write " + i;
             Autosave.Write(_folder, project, ProjectPath(), DateTime.UtcNow);
         }
 
         Assert.Empty(Directory.EnumerateFiles(_folder, "*.tmp"));
         var pending = Assert.Single(Autosave.LoadAll(_folder));
-        Assert.Equal("write 2", pending.Project.OpeningCode);
+        Assert.Equal("write 2", pending.Project.CustomCodeStart);
     }
 
     [Fact]

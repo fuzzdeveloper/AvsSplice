@@ -6,6 +6,18 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Project custom code at both ends (implemented; UI review left to user). The project-level
+Custom AviSynth code dialog edits two independent blocks, selected with an `Insert at:`
+combobox (`Start`/`End`; per-item dialogs hide it). **Start** code keeps the existing position
+after the decoder `LoadPlugin` and `ProjectVideoSource`/`ProjectAudioSource`, before
+media/timeline code. **End** code is emitted after all timeline/fade/overlay code and
+immediately before the final `return last`. Switching the combobox swaps the editor between the
+two drafts and updates the hint; Apply/OK commits both as one undoable edit. They are stored as
+`Project.CustomCodeStart` and `Project.CustomCodeEnd` (`customCodeStart`/`customCodeEnd`), and
+both can be populated at once. End code affects full-project preview/export but is not emitted in
+group previews (their script returns a group call, not the project timeline). Added generation,
+empty-timeline, both-blocks, runtime, JSON and dialog regressions; all 626 tests pass.
+
 Readable generated scripts (implemented; review left to user, request in `avscode.md`). The
 output renders exactly as before (bigdemo old vs new: every sampled frame and all audio
 identical); only the layout changed. Media loads are one chained line each plus `AudioDub`;
@@ -334,10 +346,12 @@ all three audible top-level group waveforms extract after the fix. Added a gener
 cache regression covering a project folder distinct from both media and temp folders; all
 five waveform tests pass with this PC's discovered FFmpeg as well as the bundled runtime test.
 
-Last updated: **M4 custom code (implemented)**. A project has one opening AviSynth block and
-any timeline item (segment, empty clip, group clip, overlay/box/blur, text, audio) can have its
-own code block. Opening code is emitted after the decoder `LoadPlugin` and the portable
-`ProjectVideoSource` / `ProjectAudioSource` functions, before other helpers/media/timeline code.
+Last updated: **project custom code at both ends (implemented)**. A project has independent
+start and end AviSynth blocks, and any timeline item (segment, empty clip, group clip,
+overlay/box/blur, text, audio) can have its own code block. Start code is emitted after the
+decoder `LoadPlugin` and the portable `ProjectVideoSource` / `ProjectAudioSource` functions,
+before other helpers/media/timeline code. End code is emitted after all timeline code,
+immediately before the final `return last`.
 The selected decoder is now always loaded (autoload when no path is configured), including
 image-only group previews, so custom code can decode files in every timeline. Generated video,
 overlay/mask and audio loads use these functions too. Shared options include aliased `track`
@@ -353,14 +367,15 @@ compositing mask and fades/opacity apply to that output; text is rendered (and c
 onto an isolated RGB32 canvas before the code runs, so it never filters the underlying video.
 Audio code runs on the trimmed contribution before volume/fades/padding/mixing. Preview and export
 resolve relative paths from the project folder (first media folder for an unsaved project),
-not the generated temp-script folder. File → Project opening code… and root-inspector
-Custom AviSynth code open the same resizable code dialog; each item panel ends with a Custom AviSynth
+not the generated temp-script folder. File → Project custom code… and root-inspector
+Custom AviSynth code open the same resizable code dialog; the project dialog also chooses which
+block (Start/End) is being edited with an `Insert at:` combobox. Each item panel ends with a Custom AviSynth
 code button, and the timeline `⌨` item-label indicator uses the same dialog with Apply/OK/Cancel
 semantics and undo checkpoints. The project buttons are hidden inside groups; Simple mode hides
 all project/item code buttons, the project custom-code menu item and the indicator (the label
 drawing only), and guards the project-code dialog entry point, but still generates the code.
 A mode-switch regression test verifies the project Settings button stays available, existing code
-is preserved, and opening/item code still renders in Simple mode. All 299 tests pass.
+is preserved, and project/item code still renders in Simple mode. All 299 tests pass.
 294 tests pass (CustomCodeTests + a FrameServer working-directory test).
 Project-wide inspector buttons now sit below the fades grid in a wrapping StackPanel,
 matching the bottom placement and spacing of item Custom AviSynth code buttons.
@@ -524,7 +539,7 @@ current milestone table further down.
 | M3b Overlay UI | ✅ done, tested by user | `cce34ae` + in-point rework |
 | M3c-a Speed/loop/crop/blur model + generator | ✅ done, tested by user | `a5bd089` |
 | M3c-b Speed/loop/crop/blur UI, "Add ▾" menu | ✅ done, tested by user | `9c5e3fe` … `02e033a` |
-| M4 custom code | ✅ opening + per-item code (custom source, post-process, plugin management not built) | |
+| M4 custom code | ✅ project start/end code + per-item code (custom source, plugin management not built) | |
 | M5 polish | ✅ waveforms, shortcuts (thumbnails, autosave deferred) | |
 
 166 tests pass, clean build, 0 warnings. Removed `DetectsFdkEncoderSupport`, which
@@ -1082,11 +1097,12 @@ Done in M3c-b (UI): see below.
   shortcuts created/removed, HKCU association keys created/removed. The setup EXE is
   currently unsigned, so SmartScreen may warn external users.
 
-### M4 custom code (partly implemented)
+### M4 custom code (implemented except custom source)
 
-Opening code and per-item code are built (see the progress section); the other two insertion
-points (custom source, post-process) are not. The contract is
-recorded in the decisions log: opening code after the decoder load; item wrappers with `last`;
+Project start/end code and per-item code are built (see the progress section); the custom-source
+insertion point and plugin management are not. The contract is
+recorded in the decisions log: start code after the decoder load, end code before the final
+return; item wrappers with `last`;
 per-occurrence post-trim/pre-transition processing; overlay alpha-in/alpha-out; isolated text
 contribution; audio before positioning/mixing; no custom-output length/format reconciliation;
 relative paths from the project folder.
@@ -1178,7 +1194,7 @@ Project
                replacement from another file.
                Probed on import: has video? has audio? size, fps, length.
                Videos without audio are fine (silence is generated).
-  CustomCode   global block (functions, LoadPlugin, etc.) inserted near the top
+  CustomCode   project-wide start block (functions, LoadPlugin, etc.) and end block (post-process)
   Timeline
     MainTrack  ordered Segments: media ref, in/out (source frames), speed, loops,
                crop, transition to next (cut | dissolve N | fade-through-colour N)
@@ -1189,7 +1205,7 @@ Project
     Text track items: text and its style fields, start, length, keyframes
     Audio tracks items: media ref, source in/out, timeline start, gain, fade in/out,
                mode (mix with main audio | replace main audio)
-    Global     fade in/out (+ colour), final custom code ("post-process")
+    Global     fade in/out (+ colour); project start/end code (see CustomCode above)
 ```
 
 Times are stored as **frames at the project fps** (matching how you already
@@ -1204,12 +1220,14 @@ effect stack with inspector parameters. Rotate is deferred (plugin; use custom c
 
 ### Custom code – four insertion points
 
-1. **Global block** – functions/plugins, emitted after `LoadPlugin`s.
+1. **Project start block** – functions/plugins/setup, emitted after `LoadPlugin`s and the
+   portable source wrappers.
 2. **Custom source** – any expression returning a clip (e.g. `wowText()`),
    usable on any track like a media file.
 3. **Custom effect** – snippet applied to a segment/item, with `last` = the clip.
    Code boxes are plain text: no parameters, highlighting or completion.
-4. **Post-process** – appended before `return`.
+4. **Project end block** – post-process code appended immediately before the final
+   `return last` (full-project preview/export only; group previews return a group call instead).
 
 ## Script generation
 
@@ -1270,7 +1288,7 @@ Range and audio-only export are the next agreed phase; still-frame export is out
 | M1 ✅ | Project model + generator, main track (sources, trims, dissolve/fade), script view, export. Split: **M1a ✅** Core model/generator/probing + tests; **M1b ✅** UI (media bin, source viewer, timeline, inspector, script view, undo); **M1c ✅** export (ffmpeg → qaac → x264, as encode64.bat; direct export of standalone `.avs` was later replaced by import-to-timeline). |
 | M2 ✅ | Split: **M2a ✅** model + generator + runtime tests; **M2b** UI (text/audio lanes, inspectors, media audio replacement). Text track using core `Subtitle()` only (font/size/colour/position/fade). Audio tracks: place/trim clips (e.g. narration), per-clip gain + fades, mixer ratios between tracks and the main-track audio, and **replace audio** of a main-track segment with an external file of the same length (`AudioDub`, for pre-processed audio). Borrow features from `examples/volcontrol64fix.avs` (user's most complex script). Test media: `vids/mono.wav` (48 kHz mono s16, 29.9 s), `vids/audio-only.m4a`. |
 | M3 ✅ | Split: **M3a ✅** overlay model + generator + runtime tests; **M3b** overlay UI (lanes, drag, media-bin drop, inspector); **M3c** remaining effects: speed + loop (freeze = split + loop) segment properties, crop (resize = the existing fit modes), blur box as an overlay kind; split into **M3c-a ✅** model/generator and **M3c-b** UI. Overlay tracks: media/box items, x/y, optional size, opacity, fades, blend modes (blend/add/subtract/multiply/darken/lighten), transparency (none/alpha/colour key/mask clip). |
-| M4 ✅ | Custom code. ✅ Opening code and per-item code; custom source, post-process code and plugin management not built. Effect parameters are not planned; code boxes are plain text. |
+| M4 ✅ | Custom code. ✅ Project start/end code and per-item code; custom source and plugin management not built. Effect parameters are not planned; code boxes are plain text. |
 | M5 ✅ | Polish: ✅ waveforms, shortcuts. Thumbnails moved to *Possible future changes*; autosave added later (see Progress). |
 
 ## Possible future changes
@@ -1347,16 +1365,18 @@ global block.
   that was using its native size – because that is exactly what the generator emits; the grips
   are drawn at 8 px and hit-tested with screen-space slack so fit view stays usable.
   **Implemented 2026-11.**
-- **Custom code has two scopes: project opening code and per-item code.** Opening code is one
-  project-wide block, emitted after the decoder `LoadPlugin` and `ProjectVideoSource` /
-  `ProjectAudioSource` definitions, before other generated helpers, media loads, imports and
-  timeline code. The selected decoder is always loaded (or autoloaded when no path is configured),
-  even for image-only groups, so opening/item code can use these portable source wrappers. Item blocks exist on every segment/empty clip/group clip, overlay/box/blur, text and audio
+- **Custom code has two scopes: two project-wide blocks (start/end) and per-item code.** Start
+  code is emitted after the decoder `LoadPlugin` and `ProjectVideoSource` / `ProjectAudioSource`
+  definitions, before other generated helpers, media loads, imports and timeline code. End code
+  is emitted after all timeline code, immediately before the final `return last`; group previews
+  omit it because they return a group call instead. The selected decoder is always loaded (or
+  autoloaded when no path is configured),
+  even for image-only groups, so start/item code can use these portable source wrappers. Item blocks exist on every segment/empty clip/group clip, overlay/box/blur, text and audio
   item; they receive the item's prepared contribution as `last` (frame 0 = first frame of the
   trimmed contribution) and leave a clip as the result. Each block is wrapped in a generated
   `avssplice_custom_<n>` function so locals are isolated and a user `return` only leaves that
-  wrapper. Opening helper functions are visible inside item wrappers and group functions;
-  opening top-level variables are not (ordinary AviSynth function scope). Empty custom-code
+  wrapper. Project-helper functions from start code are visible inside item wrappers and group
+  functions; top-level variables are not (ordinary AviSynth function scope). Empty custom-code
   blocks emit no per-item wrappers; the source wrappers are always present. **Implemented 2026-11.**
 - **Item code runs on the item contribution, never silently on the parent.** Segments run after
   trim/speed/loops/volume and before the parent join/transition; group clips run after the group

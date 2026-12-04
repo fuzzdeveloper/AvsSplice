@@ -70,7 +70,7 @@ AvsSplice.slnx
   preview matrix → `ScriptInfo`), `GetFrame`, `GetAudio`, `Close`, `Shutdown`; frames (BGRA) and
   audio (float32 interleaved) travel through shared memory. The host evaluates the script text
   in the supplied working directory (falling back to importing the file when it is empty), so
-  relative paths in project opening/item code resolve from the project folder rather than the
+  relative paths in project/item code resolve from the project folder rather than the
   generated temp-script folder; nested `Import`s keep their own file context.
 - Host `PreviewPipeline`: preview-only conversions (8-bit RGB32 with Rec709/601 by height,
   audio to float). Generated scripts never contain preview conversions.
@@ -136,15 +136,16 @@ AvsSplice.slnx
 - Every item that can have custom code carries `string CustomCode` (empty = none): `Segment`
   (ordinary, empty and group clips), `OverlayItem` (media/box/blur), `TextItem`, `AudioClip`.
   `Edits.SplitAt` copies it to both halves (each half's local frame numbering restarts at 0).
-  Opening code is `Project.OpeningCode`. There is no custom-source media kind and no project
-  post-process block: those two M4 insertion points are not built.
+  The project blocks are `Project.CustomCodeStart` (near the top) and
+  `Project.CustomCodeEnd` (right before the final `return last`); both are independent and can
+  be non-empty at once. There is no custom-source media kind: that M4 insertion point is not built.
 
 ### File and probing
 
 - `ProjectFile`: `.avsproj` = camelCase JSON with string enums, `groups` holding each group's
   nested timeline; media paths relative when on the same drive (≤ 2 levels up); atomic save
-  (`.tmp` + move); newer `Version` rejected. Missing `openingCode`/`customCode` fields default to
-  empty. `Deserialize` migrates older files (copying a legacy
+  (`.tmp` + move); newer `Version` rejected. Missing
+  `customCodeStart`/`customCodeEnd`/`customCode` fields default to empty. `Deserialize` migrates older files (copying a legacy
   `groups[].name` into the referencing clip's `Label` when empty) and calls
   `Edits.EnsureUniqueGroupLabels` so hand-edited duplicate/blank group labels are repaired to
   generated unique names (`Group N`). `ProjectFile.Clone<T>` deep-clones a model object through
@@ -183,7 +184,7 @@ AvsSplice.slnx
   sqrt display curve, `PeakInRange`) and `WaveformExtractor` (streams `ffmpeg -vn -ac 1 -ar 8000
   -f s16le -`, always forcing `-f avisynth` for `.avs` inputs). `App/Preview/WaveformCache`
   prepends `SetWorkingDir` to generated group-extraction scripts, using the main window's
-  `ProjectWorkingDirectory` callback before custom opening/item code runs. That preamble is
+  `ProjectWorkingDirectory` callback before custom project/item code runs. That preamble is
   included in the cache hash so saving to a different project folder invalidates group peaks.
 
 ### Edits and undo
@@ -306,8 +307,9 @@ AvsSplice.slnx
   1. header comment, `LoadPlugin` for the selected decoder (FFMS2 or L-SMASH; paths from app
      tool discovery via `GeneratorOptions`, autoload comment when no path is configured). This is
      unconditional, including image-only/empty/script-only projects, group previews and Source.
-     Next come `ProjectVideoSource` / `ProjectAudioSource` (see below), then project opening code
-     (if non-empty), then one scoped `Import(path, utf8=true)` via `avssplice_import_source` per
+     Next come `ProjectVideoSource` / `ProjectAudioSource` (see below), then project start custom code
+     (if non-empty), then one scoped `Import(path, utf8=true)` via
+     `avssplice_import_source` per
      used `.avs` source (keeps child locals out of the parent scope; functions, globals and plugins
      are shared, and relative paths resolve in the child's directory).
   2. audio media `avssplice_audio_<stem>` (emitted first so main-track video and audio tracks
@@ -389,12 +391,15 @@ AvsSplice.slnx
      Animated text renders at the fixed local anchor and positions the processed result per frame.
      Dimension-changing code is re-centred by returned width/height; asymmetric crops/translations
      remain the user's responsibility. No-code text keeps its original direct Subtitle path.
-  10. global `FadeIn0`/`FadeOut0`; `return last`.
+  10. global `FadeIn0`/`FadeOut0`; project end custom code (if non-empty), emitted immediately before
+      `return last` (the top-level project timeline only, never group functions or group
+      previews); `return last`.
 
 ### Portable source functions (also available in custom code)
 
 Every generated script defines these after loading the selected decoder, immediately before
-project opening code (Source previews omit opening code but keep the functions):
+project start custom code (Source previews omit project code but keep the functions; project end custom code
+runs later, near the final `return last`):
 
 ```avs
 function ProjectVideoSource(string source, int "track", bool "cache", string "cachefile", int "fpsnum", int "fpsden", int "threads", string "colorspace")
@@ -426,7 +431,7 @@ function ProjectAudioSource(string source, int "track", bool "cache", string "ca
   and the available DLLs' registration strings. Runtime tests use both installed plugins.
 - `ProjectSourceTests` creates tiny multi-stream FFV1/PCM media with FFmpeg, exercises defaults
   and every shared option/alias, then evaluates both the whole project and an image-only group
-  whose opening/item code calls these functions. `TestSourceTools` uses app settings/discovery
+  whose start/item code calls these functions. `TestSourceTools` uses app settings/discovery
   and restores the global settings afterward.
 
 ### Export
@@ -509,7 +514,7 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 | `MainWindow.Inspector.cs` | item/project/media-info panels and their commit rules |
 | `MainWindow.Motion.cs` | shared overlay/text motion inspector, editing, keyframe navigation and easing through `IPositionMotion` |
 | `MainWindow.OverlayAnimation.cs` / `MainWindow.TextAnimation.cs` | thin control/selection bindings and event wrappers for the shared motion logic |
-| `MainWindow.CustomCode.cs` | project opening code and per-item code targets, dialog entry points and Apply/OK/Cancel commits |
+| `MainWindow.CustomCode.cs` | project start/end custom code and per-item code targets, dialog entry points and Apply/OK/Cancel commits |
 | `MainWindow.Groups.cs` | open-group stack and breadcrumb, multi-select, group/ungroup |
 | `MainWindow.Export.cs` | `ExportSource` + `ExportDialog` |
 | `MainWindow.Autosave.cs` | autosave timer/write/delete (`Core/Autosave.cs` files) and the startup recovery prompt |
@@ -565,12 +570,13 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 - `CoreTests`: rationals, JSON round trip (overlays/groups), prober parsing, generator
   snapshots, `EditsTests` (add/split/move/rescale/lanes/undo, overlay lane allocation, fps
   rescale, `SetOverlayIn`), undo context/view round-trip.
-- `CustomCodeTests` (16): opening-code position/empty-output stability, wrapper placement for
-  segments/groups/audio, overlay Mask=None vs selected input mask and returned-alpha extraction,
-  blur input/output, isolated text generation, JSON round-trip, split copying; runtime checks
-  for opening helpers inside group item code, Mask=None returned alpha, and text code not
-  filtering the underlying video. `FrameServerTests` also covers `Open(..., workingDir)`
-  resolving a relative `Import` from the project folder.
+- `CustomCodeTests` (25): independent project start/end code (including both at once, empty
+  timelines and group previews), JSON round-trip, dialog switching/hint visibility, wrapper
+  placement for segments/groups/audio, overlay Mask=None vs selected input mask and
+  returned-alpha extraction, blur input/output, isolated text generation, split copying; runtime
+  checks for start helpers inside group item code and end code changing the result, Mask=None
+  returned alpha, and text code not filtering the underlying video. `FrameServerTests` also
+  covers `Open(..., workingDir)` resolving a relative `Import` from the project folder.
 - `GroupTests` (24): contiguous runs, head trims and tail cut-offs with warnings, transition
   transfer, output window, no zero-length items, settings rescale, media removal leaving empty
   and nested groups openable, JSON round-trip, legacy `name` → `Label` migration, label seeding

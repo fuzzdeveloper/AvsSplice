@@ -194,7 +194,7 @@ public partial class MainWindow : Window
     /// <summary>
     /// Base folder for relative paths in generated preview/export scripts. It is the project
     /// folder when saved (failing back to the first media item's folder, then the app's current
-    /// folder), so opening code and item code resolve assets the same way in preview and export.
+    /// folder), so project code and item code resolve assets the same way in preview and export.
     /// </summary>
     private string ProjectWorkingDirectory =>
         _projectPath != null ? Path.GetDirectoryName(Path.GetFullPath(_projectPath))!

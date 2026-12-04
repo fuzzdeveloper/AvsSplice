@@ -174,7 +174,7 @@ public class WaveformTests
 
             // Group scripts live in the temp folder, but custom code must resolve paths from
             // the project folder (which need not be the media folder either).
-            project.OpeningCode = "Assert(Exist(\"relative-marker.txt\"), \"Wrong waveform working directory\")";
+            project.CustomCodeStart = "Assert(Exist(\"relative-marker.txt\"), \"Wrong waveform working directory\")";
             var group = new Group { Id = "g1" };
             group.Content.Main.Add(new Segment { Id = "s1", EmptyColor = 0, In = 0, Out = 29 });
             group.Content.Audio.Add(new AudioClip { Id = "a1", MediaId = media.Id, In = 0, Out = 29 });

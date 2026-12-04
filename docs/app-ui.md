@@ -16,7 +16,7 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
 - Layout: menus, media bin left, centre tabs **Preview / Script / Source**, inspector right,
   timeline bottom. Regeneration writes `%TEMP%\AvsSplice\<pid>\timeline.avs` with a 250 ms
   debounce, but the host evaluates it with the project folder as the working directory, so
-  opening/item code relative paths do not resolve from the temp folder. Preview always shows the current timeline (project or open group); Source appears
+  project/item code relative paths do not resolve from the temp folder. Preview always shows the current timeline (project or open group); Source appears
   when an available media file is selected in the bin (double-clicking a normal segment selects
   its media and opens Source for in/out editing; a group clip opens the group instead). The two
   tabs share one `PreviewPanel`/frame server and remember their positions separately. Audio-only
@@ -145,8 +145,10 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
 - A single selected timeline item shows a **Custom AviSynth code** button at the bottom of its
   normal properties panel, outside the property grid (`SegmentCodeButton`, `OverlayCodeButton`,
   `TextCodeButton`, `AudioCodeButton`). There is no separate code group and no line-count label.
-  The button opens the same resizable `CustomCodeDialog` used by project opening code
-  (titled `Custom AviSynth code — Project`, matching the per-item title format). It is
+  The button opens the same resizable `CustomCodeDialog` used by the project custom code
+  (titled `Custom AviSynth code — Project`, matching the per-item title format). The item dialog
+  hides the project-only `Insert at:` combobox; the project dialog shows it at the top to switch
+  between the independent Start and End blocks. It is
   available for segments (including group clips), overlays/boxes/blurs, text and audio, and is
   hidden in Simple mode and for multi-selection. Simple mode also hides the project custom-code
   button and File menu item (the project Settings button remains); the project-code entry point
@@ -157,8 +159,9 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   (not custom-code output); its drag/anchor semantics are unchanged.
   Every code dialog's hint mentions
   `ProjectVideoSource(path)` / `ProjectAudioSource(path)` for portable decoding with the selected
-  loader. These functions are defined before project code, and the selected plugin is loaded
-  even for image-only group previews (see `IMPLEMENTATION.md` for parameters).
+  loader. These functions are defined before project start custom code and its helpers; project end
+  code runs after the timeline and is not emitted in group previews (see
+  `IMPLEMENTATION.md` for parameters).
 - **Overlay animation** (`MainWindow.OverlayAnimation.cs`): an `OverlayAnimate` ToggleButton right of
   `OverlayCodeButton`, then `OverlayAnimPanel` below the buttons: info line (keyframe count,
   keyframe/frame at the playhead, or "playhead outside"), ◀ / Add keyframe / Delete keyframe / ▶
@@ -450,10 +453,13 @@ item's lane keeps other items, and the height follows.
   aligned layout/quality hints/disabled irrelevant audio boxes.
   Audio-only/range UI review is left to the user; no real-app automation was run for these
   changes. Export completeness is implemented; still-frame export is explicitly out of scope. `CustomCodeDialog`
-  is the resizable monospaced editor shared by project opening code and every item's code: title
-  names the scope, a hint says when the code runs, and Apply/OK/Cancel edit a draft. Apply commits
-  one undoable project edit (only when the normalised text changed) and regenerates/reloads the
-  preview; OK applies and closes; Cancel drops only unapplied draft edits. Typing never evaluates.
+  is the resizable monospaced editor shared by project custom code and every item's code: title
+  names the scope, a hint says when the code runs, and Apply/OK/Cancel edit a draft. The project
+  dialog's `Insert at:` combobox switches between the independent **Start** and **End** blocks:
+  it swaps the editor content, keeps each block's draft, and updates the hint; item dialogs hide
+  that row. Apply commits one undoable project edit (only when either normalised block changed)
+  and regenerates/reloads the preview; OK applies and closes; Cancel drops only unapplied draft
+  edits. Typing never evaluates.
 - `SimpleMode.cs`: first-run `ModeChoiceDialog`, persisted View checkbox, visibility and mode
   switching. Focus moves to the timeline before units change, committing pending edits with the
   old units. Hides overlay actions/inspector, Script/F3, segment Speed/Loop/Crop, group

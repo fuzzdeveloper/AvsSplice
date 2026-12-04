@@ -171,7 +171,7 @@ internal sealed class WaveformCache : IDisposable
             }
             // ffmpeg imports this script from our temp folder. Import changes AviSynth's
             // working directory, so explicitly restore the same base as preview/export before
-            // opening code (and item code) resolves relative plugins or media paths.
+            // project code (and item code) resolves relative plugins or media paths.
             string workingDir = _workingDirectory?.Invoke()
                 ?? (project.Media.FirstOrDefault() is { } first ? Path.GetDirectoryName(first.Path) : null)
                 ?? Environment.CurrentDirectory;

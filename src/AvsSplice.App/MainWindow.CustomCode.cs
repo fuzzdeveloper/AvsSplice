@@ -6,7 +6,7 @@ using AvsSplice.Core.Model;
 namespace AvsSplice.App;
 
 /// <summary>
-/// Project opening code and per-item custom AviSynth code: the inspector/dialog entry points and
+/// Project custom code and per-item custom AviSynth code: the inspector/dialog entry points and
 /// the Apply/OK/Cancel contract. Generation itself lives in ScriptGenerator.
 /// </summary>
 public partial class MainWindow
@@ -55,24 +55,30 @@ public partial class MainWindow
         ProjectWideButtons.Visibility = CurrentGroup == null ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void OnProjectOpeningCode(object sender, RoutedEventArgs e) => OpenProjectOpeningCode();
+    private void OnProjectCustomCode(object sender, RoutedEventArgs e) => OpenProjectCustomCode();
 
-    private void OpenProjectOpeningCode()
+    private void OpenProjectCustomCode()
     {
         if (SimpleMode) return;
 
         // Commit pending inspector edits before the project changes.
         FocusManager.SetFocusedElement(this, Timeline);
         Keyboard.Focus(Timeline);
-        const string hint =
+        const string startHint =
             "Runs after the source decoder and ProjectVideoSource/ProjectAudioSource helpers are loaded, and before media and timeline code. " +
             "Use it for extra LoadPlugin calls and helper functions. Relative paths resolve from the project folder. " +
             "It is project-wide and is also available inside group previews.";
-        new CustomCodeDialog(this, "Custom AviSynth code — Project", hint, _project.OpeningCode, text =>
+        const string endHint =
+            "Runs after all timeline code, right before the final return last. `last` is the finished timeline; " +
+            "change it (or return a clip) for a final post-process. Relative paths resolve from the project folder. " +
+            "It is project-wide but is not used inside group previews.";
+        new CustomCodeDialog(this, "Custom AviSynth code — Project", startHint, endHint,
+            _project.CustomCodeStart, _project.CustomCodeEnd, (start, end) =>
         {
-            if (text == _project.OpeningCode) return;
-            Checkpoint("Change opening code");
-            _project.OpeningCode = text;
+            if (start == _project.CustomCodeStart && end == _project.CustomCodeEnd) return;
+            Checkpoint("Change project custom code");
+            _project.CustomCodeStart = start;
+            _project.CustomCodeEnd = end;
             ProjectChanged();
             RegenerateTimeline();
         }).ShowDialog();
