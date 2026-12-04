@@ -369,7 +369,8 @@ Audio code runs on the trimmed contribution before volume/fades/padding/mixing. 
 resolve relative paths from the project folder (first media folder for an unsaved project),
 not the generated temp-script folder. File → Project custom code… and root-inspector
 Custom AviSynth code open the same resizable code dialog; the project dialog also chooses which
-block (Start/End) is being edited with an `Insert at:` combobox. Each item panel ends with a Custom AviSynth
+block (Start/End) is being edited with an `Insert at:` combobox. It reopens on the block last
+shown in that project and resets to Start for a newly created or opened project. Each item panel ends with a Custom AviSynth
 code button, and the timeline `⌨` item-label indicator uses the same dialog with Apply/OK/Cancel
 semantics and undo checkpoints. The project buttons are hidden inside groups; Simple mode hides
 all project/item code buttons, the project custom-code menu item and the indicator (the label

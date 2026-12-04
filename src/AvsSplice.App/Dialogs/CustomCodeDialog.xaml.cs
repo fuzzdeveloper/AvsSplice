@@ -30,10 +30,10 @@ public partial class CustomCodeDialog : Window
 
     /// <summary>Project dialog: independent start and end blocks.</summary>
     public CustomCodeDialog(Window owner, string title, string startHint, string endHint,
-        string startCode, string endCode, Action<string, string> apply)
+        string startCode, string endCode, int selectedIndex, Action<string, string> apply)
         : this(owner, title, [startCode, endCode],
             index => index == 1 ? endHint : startHint,
-            codes => apply(codes[0], codes[1]), 0, showPlacement: true)
+            codes => apply(codes[0], codes[1]), selectedIndex, showPlacement: true)
     {
     }
 
@@ -70,6 +70,9 @@ public partial class CustomCodeDialog : Window
     }
 
     private int Section => PlacementBox.SelectedIndex == 1 ? 1 : 0;
+
+    /// <summary>The start (0) or end (1) block last shown, so the caller can reopen there.</summary>
+    public int SelectedSection => Section;
 
     private void UpdateHint() => HintText.Text = _hint(_current) + SourceHelperHint;
 

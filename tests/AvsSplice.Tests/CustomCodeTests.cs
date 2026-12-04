@@ -336,7 +336,7 @@ public class CustomCodeTests
         string? appliedStart = null;
         string? appliedEnd = null;
         var projectDialog = new CustomCodeDialog(null!, "Project", "start hint", "end hint",
-            "start code", "end code", (start, end) =>
+            "start code", "end code", 0, (start, end) =>
             {
                 appliedStart = start;
                 appliedEnd = end;
@@ -351,6 +351,7 @@ public class CustomCodeTests
         Assert.Equal("start code", code.Text);
 
         box.SelectedIndex = 1;
+        Assert.Equal(1, projectDialog.SelectedSection);
         Assert.StartsWith("end hint", hint.Text);
         Assert.Equal("end code", code.Text);
         code.Text = "changed end";
@@ -363,6 +364,12 @@ public class CustomCodeTests
         Assert.Equal("changed start", appliedStart);
         Assert.Equal("changed end", appliedEnd);
         projectDialog.Close();
+
+        var rememberingDialog = new CustomCodeDialog(null!, "Project", "start hint", "end hint",
+            "start code", "end code", 1, (_, _) => { });
+        Assert.Equal(1, rememberingDialog.SelectedSection);
+        Assert.Equal("end code", ((TextBox)rememberingDialog.FindName("CodeBox")).Text);
+        rememberingDialog.Close();
 
         var itemDialog = new CustomCodeDialog(null!, "Item", "item hint", "code", _ => { });
         Assert.Equal(Visibility.Collapsed, ((StackPanel)itemDialog.FindName("PlacementPanel")).Visibility);

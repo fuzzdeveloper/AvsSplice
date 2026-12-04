@@ -74,6 +74,7 @@ public partial class MainWindow
         DiscardAutosave();
         _project = project;
         _projectPath = path;
+        _projectCustomCodeSection = 0;
         _dirty = false;
         SetMatchFirstClip(false);
         _history.Clear();

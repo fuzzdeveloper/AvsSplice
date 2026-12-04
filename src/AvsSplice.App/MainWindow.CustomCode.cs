@@ -15,6 +15,9 @@ public partial class MainWindow
 
     private readonly record struct CodeTarget(CodeTargetKind Kind, object Item);
 
+    /// <summary>Start (0) or end (1) block last shown in the project custom-code dialog.</summary>
+    private int _projectCustomCodeSection;
+
     /// <summary>The single selected timeline item whose code can be edited, or null.</summary>
     private CodeTarget? SelectedCodeTarget
     {
@@ -72,8 +75,8 @@ public partial class MainWindow
             "Runs after all timeline code, right before the final return last. `last` is the finished timeline; " +
             "change it (or return a clip) for a final post-process. Relative paths resolve from the project folder. " +
             "It is project-wide but is not used inside group previews.";
-        new CustomCodeDialog(this, "Custom AviSynth code — Project", startHint, endHint,
-            _project.CustomCodeStart, _project.CustomCodeEnd, (start, end) =>
+        var dialog = new CustomCodeDialog(this, "Custom AviSynth code — Project", startHint, endHint,
+            _project.CustomCodeStart, _project.CustomCodeEnd, _projectCustomCodeSection, (start, end) =>
         {
             if (start == _project.CustomCodeStart && end == _project.CustomCodeEnd) return;
             Checkpoint("Change project custom code");
@@ -81,7 +84,9 @@ public partial class MainWindow
             _project.CustomCodeEnd = end;
             ProjectChanged();
             RegenerateTimeline();
-        }).ShowDialog();
+        });
+        dialog.ShowDialog();
+        _projectCustomCodeSection = dialog.SelectedSection;
     }
 
     private void OnEditItemCustomCode(object sender, RoutedEventArgs e)

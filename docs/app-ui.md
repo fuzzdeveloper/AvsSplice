@@ -457,7 +457,8 @@ item's lane keeps other items, and the height follows.
   names the scope, a hint says when the code runs, and Apply/OK/Cancel edit a draft. The project
   dialog's `Insert at:` combobox switches between the independent **Start** and **End** blocks:
   it swaps the editor content, keeps each block's draft, and updates the hint; item dialogs hide
-  that row. Apply commits one undoable project edit (only when either normalised block changed)
+  that row. Within one project the dialog reopens on the section last shown (even after Cancel);
+  New/Open resets it to Start. Apply commits one undoable project edit (only when either normalised block changed)
   and regenerates/reloads the preview; OK applies and closes; Cancel drops only unapplied draft
   edits. Typing never evaluates.
 - `SimpleMode.cs`: first-run `ModeChoiceDialog`, persisted View checkbox, visibility and mode
