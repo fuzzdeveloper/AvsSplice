@@ -104,6 +104,133 @@ public class InspectorPanelTests
             kinds.Items.OfType<ComboBoxItem>().Select(i => (string)i.Tag));
     });
 
+    [Theory]
+    [InlineData("OverlayCodeButton", "OverlayAnimate", 400)]
+    [InlineData("OverlayCodeButton", "OverlayAnimate", 600)]
+    [InlineData("TextCodeButton", "TextAnimate", 400)]
+    [InlineData("TextCodeButton", "TextAnimate", 600)]
+    [InlineData("ProjectOpeningCodeButton", "ProjectSettingsButton", 400)]
+    [InlineData("ProjectOpeningCodeButton", "ProjectSettingsButton", 600)]
+    public void PairedButtonsShareWidthAndReclaimCollapsedSpace(string firstName, string secondName, double width) => OnSta(() =>
+    {
+        var inspector = new InspectorPanel();
+        var first = (FrameworkElement)inspector.FindName(firstName);
+        var second = (FrameworkElement)inspector.FindName(secondName);
+        var row = (Panel)first.Parent;
+        var content = (FrameworkElement)row.Parent;
+        double Left(FrameworkElement button) => button.TranslatePoint(new Point(), content).X;
+        double Right(FrameworkElement button) => Left(button) + button.ActualWidth;
+        void CheckPair()
+        {
+            LayoutInspector(inspector, width);
+            Assert.True(first.ActualWidth > 0);
+            Assert.Equal(first.ActualWidth, second.ActualWidth, 6);
+            Assert.Equal(0, Left(first), 6);
+            Assert.Equal(4, Left(second) - Right(first), 6);
+            Assert.Equal(content.ActualWidth, Right(second), 6);
+        }
+
+        CheckPair();
+        first.Visibility = Visibility.Collapsed; // Project code is hidden in Simple mode.
+        LayoutInspector(inspector, width);
+        Assert.Equal(0, Left(second), 6);
+        Assert.Equal(content.ActualWidth, second.ActualWidth, 6);
+        first.Visibility = Visibility.Visible;
+        second.Visibility = Visibility.Collapsed;
+        LayoutInspector(inspector, width);
+        Assert.Equal(0, Left(first), 6);
+        Assert.Equal(content.ActualWidth, first.ActualWidth, 6);
+        second.Visibility = Visibility.Visible;
+        CheckPair();
+    });
+
+    [Theory]
+    [InlineData("SegmentCodeButton", 400)]
+    [InlineData("SegmentCodeButton", 600)]
+    [InlineData("AudioCodeButton", 400)]
+    [InlineData("AudioCodeButton", 600)]
+    public void StandaloneCodeButtonFillsContentWidth(string name, double width) => OnSta(() =>
+    {
+        var inspector = new InspectorPanel();
+        LayoutInspector(inspector, width);
+        var button = (FrameworkElement)inspector.FindName(name);
+        var content = (FrameworkElement)button.Parent;
+        Assert.True(button.ActualWidth > 0);
+        Assert.Equal(0, button.TranslatePoint(new Point(), content).X, 6);
+        Assert.Equal(content.ActualWidth, button.ActualWidth, 6);
+    });
+
+    [Theory]
+    [InlineData("Overlay")]
+    [InlineData("Text")]
+    public void MotionButtonsGrowEquallyBetweenNaturalWidthArrows(string prefix) => OnSta(() =>
+    {
+        var inspector = new InspectorPanel();
+        var previous = (Button)inspector.FindName(prefix + "PrevKey");
+        var add = (Button)inspector.FindName(prefix + "AddKey");
+        var delete = (Button)inspector.FindName(prefix + "DeleteKey");
+        var next = (Button)inspector.FindName(prefix + "NextKey");
+        var row = (Grid)add.Parent;
+        var content = (FrameworkElement)row.Parent;
+        double Left(Button button) => button.TranslatePoint(new Point(), content).X;
+        double Right(Button button) => Left(button) + button.ActualWidth;
+        void CheckRow(double width)
+        {
+            LayoutInspector(inspector, width);
+            Assert.True(add.ActualWidth > 0);
+            Assert.Equal(add.ActualWidth, delete.ActualWidth, 6);
+            foreach (var arrow in new[] { previous, next })
+                Assert.Equal(arrow.DesiredSize.Width - arrow.Margin.Left - arrow.Margin.Right, arrow.ActualWidth, 6);
+            Assert.Equal(0, Left(previous), 6);
+            Assert.Equal(4, Left(add) - Right(previous), 6);
+            Assert.Equal(4, Left(delete) - Right(add), 6);
+            Assert.Equal(4, Left(next) - Right(delete), 6);
+            Assert.Equal(content.ActualWidth, Right(next), 6);
+        }
+
+        CheckRow(400);
+        double previousWidth = previous.ActualWidth, nextWidth = next.ActualWidth, middleWidth = add.ActualWidth;
+        CheckRow(600);
+        Assert.Equal(previousWidth, previous.ActualWidth, 6);
+        Assert.Equal(nextWidth, next.ActualWidth, 6);
+        Assert.Equal(middleWidth + 100, add.ActualWidth, 6);
+    });
+
+    [Fact]
+    public void ExpandingCaptionsFitWithVerticalScrollbarAndNoHorizontalPadding() => OnSta(() =>
+    {
+        var inspector = new InspectorPanel();
+        inspector.Measure(new Size(320, 200));
+        inspector.Arrange(new Rect(0, 0, 320, 200));
+        inspector.UpdateLayout();
+        Assert.Equal(Visibility.Visible, ((ScrollViewer)inspector.Content).ComputedVerticalScrollBarVisibility);
+        foreach (string name in new[] { "SegmentCodeButton", "AudioCodeButton", "OverlayCodeButton", "TextCodeButton",
+            "ProjectOpeningCodeButton", "ProjectSettingsButton", "OverlayAnimate", "TextAnimate",
+            "OverlayAddKey", "OverlayDeleteKey", "TextAddKey", "TextDeleteKey" })
+        {
+            var button = (System.Windows.Controls.Primitives.ButtonBase)inspector.FindName(name);
+            Assert.Equal(new Thickness(0, 2, 0, 2), button.Padding);
+            var caption = new TextBlock
+            {
+                Text = (string)button.Content, FontFamily = button.FontFamily, FontSize = button.FontSize,
+                FontWeight = button.FontWeight, FontStyle = button.FontStyle, FontStretch = button.FontStretch,
+            };
+            caption.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double available = button.ActualWidth - button.BorderThickness.Left - button.BorderThickness.Right;
+            Assert.True(caption.DesiredSize.Width <= available,
+                $"{name}: caption needs {caption.DesiredSize.Width}, available {available}");
+        }
+        foreach (string name in new[] { "OverlayPrevKey", "OverlayNextKey", "TextPrevKey", "TextNextKey" })
+            Assert.Equal(new Thickness(8, 2, 8, 2), ((Button)inspector.FindName(name)).Padding);
+    });
+
+    private static void LayoutInspector(InspectorPanel inspector, double width)
+    {
+        inspector.Measure(new Size(width, double.PositiveInfinity));
+        inspector.Arrange(new Rect(0, 0, width, inspector.DesiredSize.Height));
+        inspector.UpdateLayout();
+    }
+
     private static object Field(MainWindow window, string name) =>
         typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
     private static void SetField(MainWindow window, string name, object value) =>

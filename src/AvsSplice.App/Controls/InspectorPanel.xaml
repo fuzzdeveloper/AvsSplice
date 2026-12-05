@@ -7,6 +7,10 @@
         <ResourceDictionary.MergedDictionaries>
             <ResourceDictionary Source="../Themes/EditorControls.xaml" />
         </ResourceDictionary.MergedDictionaries>
+        <Style x:Key="InspectorWideButton" TargetType="Button" BasedOn="{StaticResource BarButton}">
+            <!-- Expanding rows need room for captions when the inspector scrollbar is visible. -->
+            <Setter Property="Padding" Value="0,2" />
+        </Style>
         <Style x:Key="InspectorLabel" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Margin" Value="0,3,8,3" />
@@ -162,7 +166,7 @@
                     <TextBlock Grid.Row="13" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Colour" />
                     <ctl:ColorHexBox Grid.Row="13" Grid.Column="3" x:Name="TransColor" Style="{StaticResource ColorInspectorBox}" ToolTip="Hex colour (eg: 000000 = black, FFFFFF = white)" />
                     </Grid>
-                    <Button HorizontalAlignment="Left" Margin="0,10,0,0" x:Name="SegmentCodeButton" Style="{StaticResource BarButton}" Content="Custom AviSynth code" Click="OnEditItemCustomCode"
+                    <Button HorizontalAlignment="Stretch" Margin="0,10,0,0" x:Name="SegmentCodeButton" Style="{StaticResource InspectorWideButton}" Content="Custom AviSynth code" Click="OnEditItemCustomCode"
                             ToolTip="Edit the code that runs on this item's own contribution, before it is joined or composited" />
                 </StackPanel>
             </GroupBox>
@@ -235,23 +239,26 @@
                     <TextBlock Grid.Row="14" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Fade out" />
                     <TextBox Grid.Row="14" Grid.Column="3" x:Name="OverlayFadeOut" Style="{StaticResource InspectorBox}" ToolTip="Fade-out duration" />
                 </Grid>
-                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                    <Button x:Name="OverlayCodeButton" Style="{StaticResource BarButton}" Content="Custom AviSynth code" Click="OnEditItemCustomCode"
+                <!-- UniformGrid skips collapsed buttons. Symmetric margins give equal widths and
+                     a 4 px gap; the negative outer margins keep the row flush with the fields. -->
+                <UniformGrid Rows="1" Margin="-2,10,-2,0">
+                    <Button x:Name="OverlayCodeButton" Style="{StaticResource InspectorWideButton}" Margin="2,0" Content="Custom AviSynth code" Click="OnEditItemCustomCode"
                             ToolTip="Edit the code that runs on this item's own contribution, before it is joined or composited" />
-                    <ToggleButton x:Name="OverlayAnimate" Content="Animate" Margin="0,0,4,0" Padding="8,2" Focusable="False" Click="OnOverlayAnimateClick"
+                    <ToggleButton x:Name="OverlayAnimate" Content="Animate" Margin="2,0" Padding="0,2" Focusable="False" Click="OnOverlayAnimateClick"
                                   ToolTip="Animate the position: while on, changing X/Y or dragging the box in the preview records a keyframe at the playhead. Turning it off removes the animation; the overlay stays where it is at the playhead." />
-                </StackPanel>
+                </UniformGrid>
                 <StackPanel x:Name="OverlayAnimPanel" Margin="0,8,0,0">
                     <TextBlock Text="Motion" FontWeight="SemiBold" Margin="0,0,0,2" />
                     <TextBlock x:Name="OverlayAnimInfo" TextWrapping="Wrap" Margin="0,2" />
-                    <WrapPanel Margin="0,4,0,0">
-                        <Button x:Name="OverlayPrevKey" Style="{StaticResource BarButton}" Content="◀" Click="OnOverlayPrevKeyframe" ToolTip="Go to the previous keyframe" />
-                        <Button x:Name="OverlayAddKey" Style="{StaticResource BarButton}" Content="Add keyframe" Click="OnOverlayAddKeyframe"
+                    <Grid Margin="0,4,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" x:Name="OverlayPrevKey" Style="{StaticResource BarButton}" Content="◀" Click="OnOverlayPrevKeyframe" ToolTip="Go to the previous keyframe" />
+                        <Button Grid.Column="1" x:Name="OverlayAddKey" Style="{StaticResource InspectorWideButton}" Content="Add keyframe" Click="OnOverlayAddKeyframe"
                                 ToolTip="Record the current position at the playhead (e.g. to hold still until here)" />
-                        <Button x:Name="OverlayDeleteKey" Style="{StaticResource BarButton}" Content="Delete keyframe" Click="OnOverlayDeleteKeyframe"
+                        <Button Grid.Column="2" x:Name="OverlayDeleteKey" Style="{StaticResource InspectorWideButton}" Content="Delete keyframe" Click="OnOverlayDeleteKeyframe"
                                 ToolTip="Delete the keyframe at the playhead (also: right-click its dot in the preview)" />
-                        <Button x:Name="OverlayNextKey" Style="{StaticResource BarButton}" Content="▶" Click="OnOverlayNextKeyframe" ToolTip="Go to the next keyframe" />
-                    </WrapPanel>
+                        <Button Grid.Column="3" x:Name="OverlayNextKey" Style="{StaticResource BarButton}" Margin="0" Content="▶" Click="OnOverlayNextKeyframe" ToolTip="Go to the next keyframe" />
+                    </Grid>
                     <Grid Margin="0,4,0,0">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                         <TextBlock Style="{StaticResource InspectorLabel}" Text="Easing" />
@@ -318,23 +325,24 @@
                     <TextBlock Grid.Row="10" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Fade out" />
                     <TextBox Grid.Row="10" Grid.Column="3" x:Name="TextFadeOut" Style="{StaticResource InspectorBox}" ToolTip="Fade-out duration" />
                 </Grid>
-                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                    <Button x:Name="TextCodeButton" Style="{StaticResource BarButton}" Content="Custom AviSynth code" Click="OnEditItemCustomCode"
+                <UniformGrid Rows="1" Margin="-2,10,-2,0">
+                    <Button x:Name="TextCodeButton" Style="{StaticResource InspectorWideButton}" Margin="2,0" Content="Custom AviSynth code" Click="OnEditItemCustomCode"
                             ToolTip="Edit the code that runs on this item's own contribution, before it is joined or composited" />
-                    <ToggleButton x:Name="TextAnimate" Content="Animate" Margin="0,0,4,0" Padding="8,2" Focusable="False" Click="OnTextAnimateClick"
+                    <ToggleButton x:Name="TextAnimate" Content="Animate" Margin="2,0" Padding="0,2" Focusable="False" Click="OnTextAnimateClick"
                                   ToolTip="Animate the position: while on, changing X/Y or dragging the box in the preview records a keyframe at the playhead. Turning it off removes the animation; the text stays where it is at the playhead." />
-                </StackPanel>
+                </UniformGrid>
                 <StackPanel x:Name="TextAnimPanel" Margin="0,8,0,0">
                     <TextBlock Text="Motion" FontWeight="SemiBold" Margin="0,0,0,2" />
                     <TextBlock x:Name="TextAnimInfo" TextWrapping="Wrap" Margin="0,2" />
-                    <WrapPanel Margin="0,4,0,0">
-                        <Button x:Name="TextPrevKey" Style="{StaticResource BarButton}" Content="◀" Click="OnTextPrevKeyframe" ToolTip="Go to the previous keyframe" />
-                        <Button x:Name="TextAddKey" Style="{StaticResource BarButton}" Content="Add keyframe" Click="OnTextAddKeyframe"
+                    <Grid Margin="0,4,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" x:Name="TextPrevKey" Style="{StaticResource BarButton}" Content="◀" Click="OnTextPrevKeyframe" ToolTip="Go to the previous keyframe" />
+                        <Button Grid.Column="1" x:Name="TextAddKey" Style="{StaticResource InspectorWideButton}" Content="Add keyframe" Click="OnTextAddKeyframe"
                                 ToolTip="Record the current position at the playhead (e.g. to hold still until here)" />
-                        <Button x:Name="TextDeleteKey" Style="{StaticResource BarButton}" Content="Delete keyframe" Click="OnTextDeleteKeyframe"
+                        <Button Grid.Column="2" x:Name="TextDeleteKey" Style="{StaticResource InspectorWideButton}" Content="Delete keyframe" Click="OnTextDeleteKeyframe"
                                 ToolTip="Delete the keyframe at the playhead (also: right-click its dot in the preview)" />
-                        <Button x:Name="TextNextKey" Style="{StaticResource BarButton}" Content="▶" Click="OnTextNextKeyframe" ToolTip="Go to the next keyframe" />
-                    </WrapPanel>
+                        <Button Grid.Column="3" x:Name="TextNextKey" Style="{StaticResource BarButton}" Margin="0" Content="▶" Click="OnTextNextKeyframe" ToolTip="Go to the next keyframe" />
+                    </Grid>
                     <Grid Margin="0,4,0,0">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                         <TextBlock Style="{StaticResource InspectorLabel}" Text="Easing" />
@@ -385,7 +393,7 @@
                     <TextBlock Grid.Row="9" Style="{StaticResource InspectorLabel}" Text="Label" />
                     <TextBox Grid.Row="9" Grid.Column="1" Grid.ColumnSpan="3" x:Name="AudioLabel" Style="{StaticResource InspectorBox}" />
                 </Grid>
-                <Button HorizontalAlignment="Left" Margin="0,10,0,0" x:Name="AudioCodeButton" Style="{StaticResource BarButton}" Content="Custom AviSynth code" Click="OnEditItemCustomCode"
+                <Button HorizontalAlignment="Stretch" Margin="0,10,0,0" x:Name="AudioCodeButton" Style="{StaticResource InspectorWideButton}" Content="Custom AviSynth code" Click="OnEditItemCustomCode"
                         ToolTip="Edit the code that runs on this item's own contribution, before it is joined or composited" />
                 </StackPanel>
             </GroupBox>
@@ -405,10 +413,10 @@
                         <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Colour" />
                         <ctl:ColorHexBox Grid.Row="2" Grid.Column="3" x:Name="FadeOutColorBox" Style="{StaticResource ColorInspectorBox}" ToolTip="Fade-out colour, hex (eg: 000000 = black, FFFFFF = white)" />
                     </Grid>
-                    <StackPanel Margin="0,10,0,0" x:Name="ProjectWideButtons" Orientation="Horizontal">
-                        <Button HorizontalAlignment="Left" x:Name="ProjectOpeningCodeButton" Style="{StaticResource BarButton}" Content="Custom AviSynth code" Click="OnProjectCustomCode" />
-                        <Button HorizontalAlignment="Left" x:Name="ProjectSettingsButton" Style="{StaticResource BarButton}" Content="Project settings" Click="OnProjectSettings" />
-                    </StackPanel>
+                    <UniformGrid Rows="1" Margin="-2,10,-2,0" x:Name="ProjectWideButtons">
+                        <Button x:Name="ProjectOpeningCodeButton" Style="{StaticResource InspectorWideButton}" Margin="2,0" Content="Custom AviSynth code" Click="OnProjectCustomCode" />
+                        <Button x:Name="ProjectSettingsButton" Style="{StaticResource InspectorWideButton}" Margin="2,0" Content="Project settings" Click="OnProjectSettings" />
+                    </UniformGrid>
                 </StackPanel>
             </GroupBox>
 
