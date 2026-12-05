@@ -156,6 +156,9 @@ AvsSplice.slnx
 - Reloading media (`MainWindow.Project.cs`): files whose size or last-write time differs from
   the saved stamp are probed again after a project opens and when the window regains focus
   (2 s throttle), and on demand from the bin's **Reload media info** (inside **Media file ▸**).
+  `CheckMediaFilesAsync` snapshots the rows on the UI thread and runs the `File.Exists`/stamp
+  stats in `Task.Run`; verdicts are applied back on the UI thread only after re-checking the
+  project identity, row identity and captured path (a relink or project swap wins).
   `Info`/stamp update in place; `FrameCount` is kept when fps and duration are unchanged (a
   resolution-only replacement), otherwise it is cleared and measured again. Ranges past a
   shorter file are clamped like any measurement, `_dirty` is set only when the details changed,
@@ -536,8 +539,9 @@ them behind; the window deletes its own on a clean close).
   regeneration and dialogs. Its `RefreshInspector` wrapper also updates preview drag targets.
   New-text focus goes through `Inspector.FocusTextBody`, not the child TextBox. Fields now have
   the control's XAML namescope: tests find `Inspector` on the window, then find fields on it.
-- `Controls/MediaBinPanel.xaml(.cs)` owns the bin's header/list/template, mutable `MediaRow`s,
-  selection-preserving row updates, context-menu presentation, Simple-mode/format-pending UI
+- `Controls/MediaBinPanel.xaml(.cs)` owns the bin's filter row, list/template and the
+  equal-width Import/Add button row below it, mutable `MediaRow`s, selection-preserving row
+  updates (against the filtered view), context-menu presentation, Simple-mode/format-pending UI
   and drag initiation (the existing `TimelineView.MediaDragFormat` media-id payload). The
   internal `IMediaBinEditor` supplies live context/status/usage queries and editor operations;
   imports, probing, relinking, source loading, project edits and undo stay in the window. The
@@ -582,13 +586,16 @@ them behind; the window deletes its own on a clean close).
   peers, status lines, dialogs and the inspector all use them.
 - Simple mode hides overlay/group UI and Script without mutating the project.
 
-## Tests (`tests/AvsSplice.Tests`, 637 tests)
+## Tests (`tests/AvsSplice.Tests`, 646 tests)
 
-- `MediaBinPanelTests` (6, STA): standalone resource loading, in-place row/status updates,
+- `MediaBinPanelTests` (8, STA): standalone resource loading, in-place row/status updates,
   selection preservation and notification suppression, context-menu states for missing files,
   media kinds, Simple mode and undecided format, audio replacement ids/checked states/escaped
   names, button/menu forwarding, and undoable additions to an open group through the real
   editor boundary (including silent highlight clearing for unrelated timeline selections).
+  Two tests cover the name filter: hint/✕ presentation, trimming and case-insensitive
+  substring matches, in-place row updates while filtered, clear-button/Escape reset, and that
+  filtering a selected row out deselects it without notifying the editor (no restore on clear).
   No mouse gestures or startup dialogs. `RelinkAppTests` read rows through the control namescope.
 
 - `InspectorPanelTests` (5, STA): control-local namescope and standalone resource loading

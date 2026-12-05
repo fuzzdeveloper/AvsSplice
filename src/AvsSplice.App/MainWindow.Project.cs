@@ -51,6 +51,7 @@ public partial class MainWindow
         _markIn = _markOut = null;
         SetMode(PreviewMode.Timeline);
         MediaBin.ClearSelection();
+        MediaBin.ClearFilter(); // a stale name filter would hide the new project's media
         Timeline.Project = project;
         Timeline.Selection = TimelineSel.None;
         Timeline.Playhead = 0;
@@ -619,7 +620,9 @@ public partial class MainWindow
     /// Cheap stat-based check: any media file whose size or write time differs from the stamp
     /// taken when it was probed is read again (and re-measured when its timing changed). Called
     /// after opening a project and when the window regains focus, so externally replaced files
-    /// eventually show their new details without reopening the project.
+    /// eventually show their new details without reopening the project. The stats themselves run
+    /// off the UI thread: a slow or dead network share must not freeze the window just because a
+    /// dialog closed or the window was activated.
     /// </summary>
     private void QueueMediaFileCheck()
     {
@@ -629,6 +632,9 @@ public partial class MainWindow
         _ = CheckMediaFilesAsync();
     }
 
+    /// <summary>What the background stat pass found for one row (paths are snapshotted too).</summary>
+    private enum MediaFileState { Missing, Unchanged, Changed }
+
     private async Task CheckMediaFilesAsync()
     {
         if (_mediaFileCheckRunning) return;
@@ -636,12 +642,23 @@ public partial class MainWindow
         var project = _project;
         try
         {
+            // Snapshot on the UI thread; the stat pass itself touches no editor state but the
+            // model rows, so an unavailable path cannot block the window or race an import.
+            var snapshot = project.Media.Select(m => (Media: m, Path: m.Path)).ToList();
+            var stats = await Task.Run(() => snapshot
+                .Select(x => (x.Media, x.Path, State: !File.Exists(x.Path) ? MediaFileState.Missing
+                    : x.Media.HasFileStamp && x.Media.FileStampMatches(x.Path) ? MediaFileState.Unchanged
+                    : MediaFileState.Changed))
+                .ToList());
+
             MediaProber? prober = null;
             var changed = new List<MediaItem>();
-            foreach (var m in _project.Media.ToList())
+            foreach (var (m, path, state) in stats)
             {
                 if (!ReferenceEquals(project, _project)) return;
-                if (!File.Exists(m.Path))
+                // Relink/replace or an edit during the stat pass wins over its verdict.
+                if (!ReferenceEquals(_project.FindMedia(m.Id), m) || m.Path != path) continue;
+                if (state == MediaFileState.Missing)
                 {
                     if (_mediaStatus.GetValueOrDefault(m.Id).Text != "File not found")
                     {
@@ -650,7 +667,7 @@ public partial class MainWindow
                     }
                     continue;
                 }
-                if (m.HasFileStamp && m.FileStampMatches(m.Path))
+                if (state == MediaFileState.Unchanged)
                 {
                     // A file that was missing on open may have come back unchanged.
                     if (_mediaStatus.Remove(m.Id)) RefreshBin();

@@ -50,10 +50,19 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   selection, context-menu presentation and drag initiation. `IMediaBinEditor` supplies live
   context and editor operations; imports/probing/relinking, source/timeline coordination and
   undo remain in the window (`MainWindow.MediaBin.cs`/`MainWindow.Project.cs`). Fields and menus
-  now have the control's XAML namescope; names and layout are unchanged. Rebuilding rows and
+  have the control's XAML namescope. Layout: the **Import** and **Add to timeline** buttons sit
+  in an equal-width pair *below* the scrolling list; the row above it is a name filter
+  (`FilterBox`) with a muted "Filter media…" hint shown while it is empty and a ✕
+  (`ClearFilterButton`) inside its right edge while it has text. The filter is a trimming,
+  case-insensitive substring match on the file name (not the path) applied to the visible rows;
+  it lives in the control only (no undo step, not serialized) and Escape clears it when it has
+  text. New/Open clear it with the selection so a stale filter cannot hide a project's media.
+  Filtering a selected row out deselects it silently and clearing the filter does not restore
+  that selection; a selected row that stays visible keeps its selection. Rebuilding rows and
   clearing an unrelated highlight suppress selection notifications so Source does not switch
   during those operations. Mutable rows have property-change updates, rebuilt only when media ids/order
-  change (so edits do not destroy the row under the mouse). Import uses ffprobe for regular
+  change (so edits do not destroy the row under the mouse); with a filter active the comparison
+  is against the filtered view. Import uses ffprobe for regular
   media and `MediaMeasurer` for exact normalised counts; `.avs` files (drop or Ctrl+I) take
   metadata from `MediaMeasurer` and must return video. A matching fps makes the native count
   exact, otherwise the normalised source is measured. Ctrl+O and Recent only open projects;
@@ -61,8 +70,9 @@ the test layout are in [`IMPLEMENTATION.md`](IMPLEMENTATION.md); goals and decis
   **Media file ▸** submenu holds **Reload media info** and one relink entry: **Locate file…**
   when the row's file is missing, **Replace file…** when it exists (same dialog, same code).
   Files replaced externally (same path, different size/mtime) are also re-probed after opening a
-  project and when the window regains focus, so the bin row and the inspector's media info
-  follow the new file. A resolution-only replacement keeps the measured frame count; a
+  project and when the window regains focus (2 s throttle), so the bin row and the inspector's
+  media info follow the new file. Those stat calls run on a background thread: a slow or dead
+  network path must never freeze the window just because a dialog closed or it was activated. A resolution-only replacement keeps the measured frame count; a
   duration/fps change measures it again.
 - Relinking keeps the media row and everything that uses it: clips, overlays, masks, audio clips
   and audio replacements all reference the item by id, so only its path and details change. The

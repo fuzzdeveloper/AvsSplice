@@ -1698,3 +1698,12 @@ global block.
   group parameter lists (they replace globals on purpose). Custom-code wrappers keep
   `last = avssplice_custom_input` / `return last` because user code may rely on either.
   **Implemented 2026-12.**
+- The externally-changed-media stat pass runs off the UI thread. The check runs on every
+  window activation (i.e. right after every file dialog and alt-tab) with a 2 s throttle, and
+  it used to do `File.Exists` + a `FileInfo` stat per media row on the UI thread before the
+  first `await`. Locally that is microseconds, but any slow, dead or network path could freeze
+  the whole window for seconds at exactly the moment a dialog closed. `CheckMediaFilesAsync`
+  now snapshots `(item, path)` pairs on the UI thread, stats them in `Task.Run`, and applies
+  the verdicts back on the UI thread after re-checking the project identity, row identity and
+  captured path, so a relink or project swap during the pass wins; missing/changed statuses
+  and re-probing are unchanged. **Implemented 2026-12.**

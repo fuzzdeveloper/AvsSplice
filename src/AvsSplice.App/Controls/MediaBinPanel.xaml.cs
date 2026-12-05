@@ -20,6 +20,7 @@ public partial class MediaBinPanel : UserControl
     {
         InitializeComponent();
         MediaList.ItemsSource = _mediaRows;
+        UpdateFilterPresentation();
     }
 
     internal void Attach(IMediaBinEditor editor)
@@ -50,6 +51,12 @@ public partial class MediaBinPanel : UserControl
         AddAsOverlayMenu.Visibility = Editor.SimpleMode ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    /// <summary>
+    /// The bin's in-memory name filter. It is not part of the project (no undo step, not saved);
+    /// New/Open clear it so a stale filter cannot hide a freshly opened project's media.
+    /// </summary>
+    public void ClearFilter() => FilterBox.Clear();
+
     public void SelectMedia(string id)
     {
         var row = _mediaRows.FirstOrDefault(r => r.Id == id);
@@ -69,19 +76,64 @@ public partial class MediaBinPanel : UserControl
         if (!_refreshingBin) SelectionChanged?.Invoke();
     }
 
+    /// <summary>The project's media narrowed by the name filter (the project list itself when empty).</summary>
+    private List<MediaItem> VisibleMedia()
+    {
+        string filter = FilterBox.Text.Trim();
+        if (filter.Length == 0) return Editor.Project.Media;
+        return Editor.Project.Media.Where(m => MatchesFilter(m, filter)).ToList();
+    }
+
+    /// <summary>Case-insensitive match on the row title (the file name), not the path.</summary>
+    private static bool MatchesFilter(MediaItem m, string filter) =>
+        m.FileName.Contains(filter, StringComparison.OrdinalIgnoreCase);
+
+    private void OnFilterTextChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
+
+    private void OnClearFilter(object sender, RoutedEventArgs e) => ClearFilter();
+
+    private void OnFilterKeyDown(object sender, KeyEventArgs e)
+    {
+        // Escape clears the filter; an empty box leaves Escape to the window (group close etc.).
+        if (e.Key != Key.Escape || FilterBox.Text.Length == 0) return;
+        e.Handled = true;
+        ClearFilter();
+    }
+
+    private void ApplyFilter()
+    {
+        UpdateFilterPresentation();
+        if (_editor == null) return;
+        // A row disappearing (like a removed media item) clears its highlight without notifying
+        // the editor, so switching the filter cannot bounce the Source tab.
+        bool wasRefreshing = _refreshingBin;
+        _refreshingBin = true;
+        try { RebuildMediaRows(); }
+        finally { _refreshingBin = wasRefreshing; }
+        ApplyPresentation();
+    }
+
+    private void UpdateFilterPresentation()
+    {
+        bool empty = FilterBox.Text.Length == 0;
+        FilterHint.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        ClearFilterButton.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void RebuildMediaRows()
     {
         // Replacing rows on every edit made WPF destroy the item under the mouse and cleared
         // its selection for a moment. Keep the same row objects while the ids are unchanged.
-        bool sameIds = _mediaRows.Count == Editor.Project.Media.Count;
+        var visible = VisibleMedia();
+        bool sameIds = _mediaRows.Count == visible.Count;
         for (int i = 0; sameIds && i < _mediaRows.Count; i++)
-            sameIds = _mediaRows[i].Id == Editor.Project.Media[i].Id;
+            sameIds = _mediaRows[i].Id == visible[i].Id;
 
         if (!sameIds)
         {
             string? selected = (MediaList.SelectedItem as MediaRow)?.Id;
             _mediaRows.Clear();
-            foreach (var m in Editor.Project.Media)
+            foreach (var m in visible)
             {
                 var row = new MediaRow(m.Id);
                 UpdateMediaRow(row, m);
@@ -91,7 +143,7 @@ public partial class MediaBinPanel : UserControl
             return;
         }
 
-        for (int i = 0; i < Editor.Project.Media.Count; i++) UpdateMediaRow(_mediaRows[i], Editor.Project.Media[i]);
+        for (int i = 0; i < visible.Count; i++) UpdateMediaRow(_mediaRows[i], visible[i]);
     }
 
     private void UpdateMediaRow(MediaRow row, MediaItem m)

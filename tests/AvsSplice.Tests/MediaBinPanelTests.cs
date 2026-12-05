@@ -2,6 +2,8 @@ using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using AvsSplice.App;
 using AvsSplice.App.Controls;
@@ -175,9 +177,7 @@ public class MediaBinPanelTests
         var editor = new Editor();
         var bin = new MediaBinPanel();
         bin.Attach(editor);
-        var header = (Grid)((DockPanel)bin.Content).Children[0];
-        header.Children.OfType<Button>().Single(b => Equals(b.Content, "Import"))
-            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Find<Button>(bin, "ImportButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Find<Button>(bin, "AddMediaButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var context = Find<ListBox>(bin, "MediaList").ContextMenu;
         Click(context.Items.OfType<MenuItem>().First());
@@ -186,6 +186,94 @@ public class MediaBinPanelTests
         Click(context.Items.OfType<MenuItem>().Last());
         Invoke(bin, "OnMediaDoubleClick", bin, null);
         Assert.Equal(["import", "add", "source", "audio", "overlay", "reload", "relink", "missing", "remove", "activate"], editor.Requests);
+    });
+
+    [Fact]
+    public void FilterBoxNarrowsRowsByNameAndSurvivesRefresh() => OnSta(() =>
+    {
+        var editor = new Editor();
+        var alpha = Media("alpha");
+        var beta = Media("Beta");
+        editor.Project.Media.AddRange([alpha, beta, Media("gamma")]);
+        var bin = new MediaBinPanel();
+        bin.Attach(editor);
+        bin.Refresh();
+        var filter = Find<TextBox>(bin, "FilterBox");
+        var hint = Find<TextBlock>(bin, "FilterHint");
+        var clear = Find<Button>(bin, "ClearFilterButton");
+        var list = Find<ListBox>(bin, "MediaList");
+        Assert.Equal(3, list.Items.Count);
+        Assert.Equal(Visibility.Visible, hint.Visibility);
+        Assert.Equal(Visibility.Collapsed, clear.Visibility);
+
+        // Substring, case-insensitive, on the file name; surrounding blanks are ignored.
+        filter.Text = "  et";
+        var row = Assert.IsType<MediaRow>(Assert.Single(list.Items));
+        Assert.Equal(beta.FileName, row.Title);
+        Assert.Equal(Visibility.Collapsed, hint.Visibility);
+        Assert.Equal(Visibility.Visible, clear.Visibility);
+
+        // Refreshes while filtered update rows in place (identity kept for hover/drag/selection).
+        editor.Status = ("failed", true);
+        bin.Refresh();
+        Assert.Same(row, Assert.Single(list.Items));
+        Assert.Equal("failed", row.Status);
+        editor.Project.Media.Add(Media("betatron"));
+        bin.Refresh();
+        Assert.Equal(2, list.Items.Count);
+
+        filter.Text = "nomatch";
+        Assert.Empty(list.Items);
+        clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("", filter.Text);
+        Assert.Equal(4, list.Items.Count);
+        Assert.Equal(Visibility.Visible, hint.Visibility);
+        Assert.Equal(Visibility.Collapsed, clear.Visibility);
+    });
+
+    [Fact]
+    public void FilteringOutTheSelectionDeselectsWithoutNotificationsAndKeepsVisibleSelection() => OnSta(() =>
+    {
+        var editor = new Editor();
+        var alpha = Media("alpha");
+        var beta = Media("Beta");
+        editor.Project.Media.AddRange([alpha, beta]);
+        var bin = new MediaBinPanel();
+        bin.Attach(editor);
+        bin.Refresh();
+        var filter = Find<TextBox>(bin, "FilterBox");
+        int changes = 0;
+        bin.SelectionChanged += () => changes++;
+
+        // A selected row that stays visible keeps its selection through the filter change.
+        bin.SelectMedia(beta.Id);
+        filter.Text = "bet";
+        Assert.Equal(beta.Id, bin.SelectedMediaId);
+        Assert.Equal(1, changes);
+
+        // Hiding the selected row drops the highlight silently (like a removed media item),
+        // and clearing the filter shows every row but does not restore that selection.
+        filter.Text = "alp";
+        Assert.Null(bin.SelectedMediaId);
+        bin.ClearFilter();
+        Assert.Equal(2, Find<ListBox>(bin, "MediaList").Items.Count);
+        Assert.Null(bin.SelectedMediaId);
+        Assert.Equal(1, changes);
+
+        // Escape clears a non-empty filter but is left to the window when the box is empty.
+        filter.Text = "gam";
+        var source = new HwndSource(0, 0, 0, 0, 0, "MediaBinFilterTests", IntPtr.Zero);
+        try
+        {
+            var escape = new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            Invoke(bin, "OnFilterKeyDown", filter, escape);
+            Assert.Equal("", filter.Text);
+            Assert.True(escape.Handled);
+            escape.Handled = false;
+            Invoke(bin, "OnFilterKeyDown", filter, escape);
+            Assert.False(escape.Handled);
+        }
+        finally { source.Dispose(); }
     });
 
     [Fact]
