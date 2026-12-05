@@ -421,9 +421,16 @@ public partial class MainWindow
         if (dlg.ShowDialog(this) == true) ImportMedia(dlg.FileNames);
     }
 
-    private async void ImportMedia(IEnumerable<string> paths)
+    private async void ImportMedia(IEnumerable<string> paths) => await ImportMediaCoreAsync(paths);
+
+    /// <summary>
+    /// Imports files into the bin and returns the media items (an item already in the project is
+    /// returned too, so callers that place clips can reuse it).
+    /// </summary>
+    private async Task<List<MediaItem>> ImportMediaCoreAsync(IEnumerable<string> paths)
     {
         var project = _project;
+        var imported = new List<MediaItem>();
         MediaProber? prober = null;
         bool warnedMissingProbe = false;
         foreach (var raw in paths)
@@ -434,9 +441,10 @@ public partial class MainWindow
                 SetStatus($"{Path.GetFileName(path)} is a script library. Import an .avs file that returns a video clip instead.");
                 continue;
             }
-            if (_project.Media.Any(m => string.Equals(m.Path, path, StringComparison.OrdinalIgnoreCase)))
+            if (_project.Media.FirstOrDefault(m => string.Equals(m.Path, path, StringComparison.OrdinalIgnoreCase)) is { } existing)
             {
                 SetStatus($"{Path.GetFileName(path)} is already in the project.");
+                imported.Add(existing);
                 continue;
             }
             bool script = MediaItem.IsScriptPath(path);
@@ -465,7 +473,7 @@ public partial class MainWindow
                 if (script)
                 {
                     var avs = await _measurer.MeasureAsync(path);
-                    if (!ReferenceEquals(project, _project)) return;
+                    if (!ReferenceEquals(project, _project)) return imported;
                     if (!avs.HasVideo || avs.FrameCount <= 0 || avs.Fps <= 0)
                     {
                         SetStatus($"{Path.GetFileName(path)} must return a clip with video frames.");
@@ -478,12 +486,17 @@ public partial class MainWindow
             }
             catch (Exception ex)
             {
-                if (!ReferenceEquals(project, _project)) return;
+                if (!ReferenceEquals(project, _project)) return imported;
                 SetStatus($"Could not import {Path.GetFileName(path)}: {FirstLine(ex.Message)}");
                 continue;
             }
-            if (!ReferenceEquals(project, _project)) return;
-            if (_project.Media.Any(m => SamePath(m.Path, path))) continue; // another import may have finished first
+            if (!ReferenceEquals(project, _project)) return imported;
+            // Another import may have finished first: reuse what it added.
+            if (_project.Media.FirstOrDefault(m => SamePath(m.Path, path)) is { } raced)
+            {
+                imported.Add(raced);
+                continue;
+            }
             if (script && IsOwnGeneratedScript(path))
             {
                 SetStatus("Can't import this project's own generated script.");
@@ -513,10 +526,12 @@ public partial class MainWindow
                 item.FrameCount = nativeFrames;
                 item.FrameCountFps = info.Fps;
             }
+            imported.Add(item);
             ProjectChanged();
             SelectMedia(item.Id);
             if (!item.IsMeasured(_project.Settings.Fps)) _ = MeasureAsync(item);
         }
+        return imported;
     }
 
     private void MeasureUnmeasured(bool preserveRanges = false)
@@ -858,6 +873,35 @@ public partial class MainWindow
     private void OnMediaDroppedOnTimeline(string mediaId, int index)
     {
         if (_project.FindMedia(mediaId) is { } m) AddToTimeline(m, 0, null, index);
+    }
+
+    /// <summary>
+    /// Files dragged from Explorer onto the video track: import them (they land in the bin too) and
+    /// insert them where they were dropped, in the order dropped. Files dropped anywhere else on
+    /// the timeline still just import into the bin.
+    /// </summary>
+    private async void OnFilesDroppedOnTimeline(string[] files, int index)
+    {
+        var project = _project;
+        var target = CurrentTimeline;
+        var items = await ImportMediaCoreAsync(files);
+        if (!ReferenceEquals(project, _project)) return;
+        if (!ReferenceEquals(target, CurrentTimeline))
+        {
+            SetStatus("Imported; added to the media bin (not the timeline because you switched views).");
+            return;
+        }
+        foreach (var m in items)
+        {
+            if (m.Kind == MediaKind.Audio)
+            {
+                SetStatus($"{m.FileName} is audio-only: it was added to the media bin, not the video track.");
+                continue;
+            }
+            int before = CurrentTimeline.Main.Count;
+            AddToTimeline(m, 0, null, index);
+            if (CurrentTimeline.Main.Count > before) index++; // only advance when it was really added
+        }
     }
 
     private void OnAudioDroppedOnTimeline(string mediaId, int lane, int frame)

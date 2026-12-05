@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Automation;
@@ -67,6 +68,7 @@ public sealed class TimelineView : FrameworkElement
     private int _origStart, _origIn, _origOut, _origLength, _origLoops;
     private bool _editStarted;
     private int _insertMarker = -1;           // main-track insertion index while moving/dropping
+    private string[]? _fileDropFiles;         // Explorer files accepted for the main track (null: not ours)
     private (int Lane, int Frame, int Length)? _audioDropMarker;
     private (int Lane, int Frame, int Length)? _overlayDropMarker;
     private int _origSegmentStart, _origSegmentLength;
@@ -99,6 +101,8 @@ public sealed class TimelineView : FrameworkElement
     public event Action<TimelineSel>? ItemDoubleClicked;
     /// <summary>Media dropped on the main track: (mediaId, insertion index).</summary>
     public event Action<string, int>? MediaDropped;
+    /// <summary>Files dragged from Explorer onto the main track: (paths, insertion index).</summary>
+    public event Action<string[], int>? FilesDropped;
     /// <summary>Media dropped on an audio lane: (mediaId, lane, timeline frame).</summary>
     public event Action<string, int, int>? AudioDropped;
     /// <summary>Media dropped on an overlay lane: (mediaId, lane, timeline frame).</summary>
@@ -1829,7 +1833,14 @@ public sealed class TimelineView : FrameworkElement
     protected override void OnDragOver(DragEventArgs e)
     {
         base.OnDragOver(e);
-        if (!e.Data.GetDataPresent(MediaDragFormat)) return;
+        // Files from Explorer: accepted on the video track only (it looks like a bin-media drop:
+        // an insertion line, no length). Elsewhere the window handler imports them into the bin.
+        if (!e.Data.GetDataPresent(MediaDragFormat))
+        {
+            HandleFileDragOver(e);
+            return;
+        }
+        _fileDropFiles = null;
         var media = e.Data.GetData(MediaDragFormat) is string id ? _project?.FindMedia(id) : null;
         var p = e.GetPosition(this);
         var (group, lane) = RowAt(p.Y);
@@ -1859,9 +1870,34 @@ public sealed class TimelineView : FrameworkElement
         e.Handled = true;
     }
 
+    /// <summary>Shows the insertion line for Explorer files over the video track, nothing elsewhere.</summary>
+    private void HandleFileDragOver(DragEventArgs e)
+    {
+        _fileDropFiles = null;
+        // Drop the line when the drag leaves the video track (bin drops simply redraw it).
+        if (_insertMarker >= 0)
+        {
+            _insertMarker = -1;
+            InvalidateVisual();
+        }
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        var p = e.GetPosition(this);
+        var (group, _) = RowAt(p.Y);
+        // Project files open instead of importing, so leave those to the window handler.
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } files ||
+            files.Any(f => Path.GetExtension(f).Equals(ProjectFile.Extension, StringComparison.OrdinalIgnoreCase))) return;
+        if (group is not (TimelineItemKind.Segment or TimelineItemKind.None) || p.Y >= OverlayTop(0)) return;
+        _fileDropFiles = files;
+        _insertMarker = InsertionIndexAt(p.X);
+        e.Effects = DragDropEffects.Copy;
+        e.Handled = true;
+        InvalidateVisual();
+    }
+
     protected override void OnDragLeave(DragEventArgs e)
     {
         base.OnDragLeave(e);
+        _fileDropFiles = null;
         _insertMarker = -1;
         _audioDropMarker = null;
         _overlayDropMarker = null;
@@ -1876,12 +1912,20 @@ public sealed class TimelineView : FrameworkElement
         int insert = _insertMarker;
         var audio = _audioDropMarker;
         var overlay = _overlayDropMarker;
+        var files = _fileDropFiles;
+        _fileDropFiles = null;
         _insertMarker = -1;
         _audioDropMarker = null;
         _overlayDropMarker = null;
         _snapFrame = null;
         _snapCandidates.Clear();
         InvalidateVisual();
+        if (files != null)
+        {
+            if (insert >= 0) FilesDropped?.Invoke(files, insert);
+            e.Handled = true;
+            return;
+        }
         if (e.Data.GetData(MediaDragFormat) is not string id) return;
         if (audio is { } a) AudioDropped?.Invoke(id, a.Lane, a.Frame);
         else if (overlay is { } ov) OverlayDropped?.Invoke(id, ov.Lane, ov.Frame);

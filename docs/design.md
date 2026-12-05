@@ -6,6 +6,17 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Explorer files dropped on the timeline's video track (implemented; UI review left to user).
+`TimelineView` now accepts a `FileDrop` on the main track and raises `FilesDropped(paths, index)`,
+drawing the same insertion line a media-bin drop shows (no length outline); drops on the audio,
+text or overlay lanes – or anywhere else in the window – keep the old behaviour of importing into
+the media bin only. `ImportMedia` is split into a returning `ImportMediaCoreAsync` (existing media
+is returned rather than skipped) so the window can import and then insert each non-audio item at
+the drop position, in dropped order; audio-only files stay in the bin with a status note. Works in
+Simple mode. A guard keeps the insert out of a different group/timeline if the view changes while
+probing (then it is bin-only with a status message). Builds clean; all 639 tests pass; no
+real-app drag checks (left for the user).
+
 Transition kinds and separate global fade colours (implemented; UI review left to user).
 `Transition to next segment` now lists Cut, Cut → FadeIn, FadeOut → Cut,
 FadeOut → FadeIn, Dissolve (overlap) in that order. The two-sided fade is `FadeInFadeOut` (UI

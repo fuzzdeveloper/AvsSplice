@@ -510,7 +510,7 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 | File | Holds |
 | --- | --- |
 | `MainWindow.xaml(.cs)` | layout, tabs, timeline regeneration (250 ms debounce to `%TEMP%\AvsSplice\<pid>\timeline.avs`), keyboard shortcuts (Ctrl+C/V/X/D forward to `MainWindow.Clipboard.cs`) |
-| `MainWindow.Project.cs` | new/open/save (`<name>.avs` beside the `.avsproj`), import/probing, media edits, source viewer, add/split/delete, undo/redo |
+| `MainWindow.Project.cs` | new/open/save (`<name>.avs` beside the `.avsproj`), import/probing (`ImportMediaCoreAsync` returns the items so Explorer drops can insert them; an item already in the project is reused), media edits, source viewer, add/split/delete, undo/redo |
 | `MainWindow.MediaBin.cs` | bin refresh/source-tab coordination and explicit `IMediaBinEditor` adapter |
 | `MainWindow.Relink.cs` | Locate/Replace file for one bin item, batch Locate missing media, relink probing/apply |
 | `MainWindow.Clipboard.cs` | copy/paste/cut/duplicate of the selected item, Edit-menu enable state; in-process clipboard kept across projects |

@@ -69,6 +69,7 @@ public partial class MainWindow : Window
         Timeline.EditCompleted += ScheduleRegenerate;
         Timeline.ItemDoubleClicked += OnTimelineItemDoubleClicked;
         Timeline.MediaDropped += OnMediaDroppedOnTimeline;
+        Timeline.FilesDropped += OnFilesDroppedOnTimeline;
         Timeline.AudioDropped += OnAudioDroppedOnTimeline;
         Timeline.OverlayDropped += OnOverlayDroppedOnTimeline;
         Timeline.ViewChanged += SyncTimelineScroll;
@@ -472,7 +473,8 @@ public partial class MainWindow : Window
         "it off); if AvsSplice ever closes unexpectedly the last autosave is offered for recovery on the next start.\n\n" +
         "Timeline: drag a video-lane item's right edge to trim; edit its In point in the inspector. " +
         "Drag segments to reorder. Drag either edge of text/audio items to trim, or their bodies to move them (also to another lane). " +
-        "Drop media on an audio lane to add its audio. Double-click a segment to edit it in the source viewer. Ctrl+wheel to zoom. " +
+        "Drop media on an audio lane to add its audio. Drag video files from Explorer onto the video track to import and insert them (dropping them elsewhere on the window just imports them into the media bin). " +
+        "Double-click a segment to edit it in the source viewer. Ctrl+wheel to zoom. " +
         (SimpleMode ? "" : "A looped segment's right edge drag changes its loop count (not length)." +
         "\n\nOverlay items also move/trim. Drop media on an overlay lane to place a picture over the video (higher lanes draw on top; text stays above overlays). " +
         "With an overlay or text selected at the playhead, drag its box in the preview to set X/Y (Ctrl locks an axis; Esc cancels)." +

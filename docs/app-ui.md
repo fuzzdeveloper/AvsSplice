@@ -297,6 +297,12 @@ item's lane keeps other items, and the height follows.
   reorder inside a group never moves a parent item); overlay/text/audio move (frame + lane).
   Bin drops (`"AvsSplice.MediaId"`) → `MediaDropped(id, index)` / `OverlayDropped(id, lane,
   frame)` / `AudioDropped(id, lane, frame)`.
+  Explorer `FileDrop` on the video track → `FilesDropped(paths, index)`: the window imports them
+  (they also land in the bin) and inserts each non-audio item at that index; the drag shows the
+  same insertion line as a bin drop, with no length outline. Over the audio/text/overlay lanes, or
+  when any path is a `.avsproj`, the event is left unhandled so the window handler imports into the
+  bin (or opens the project) as before. Cursor over the video track is Copy only; the marker is
+  cleared when the drag leaves the track.
 - **Snapping** (`Controls/TimelineSnap.cs`): drags and media drops line up with the playhead,
   frame 0 and both edges of every visible item, within 4 screen px (`Pixels / _ppf` frames, so
   the feel is zoom-independent). The dragged item's own edges are removed from the candidate
