@@ -1,0 +1,115 @@
+# AvsSplice design
+
+Stable product and architecture contracts. For code locations and change paths, see
+[IMPLEMENTATION.md](IMPLEMENTATION.md); for key choices and rationale, see
+[DECISIONS.md](DECISIONS.md).
+
+## Purpose and scope
+
+AvsSplice is a Windows x64 video editor using AviSynth+ as its render engine.
+The `.avsproj` JSON file preserves editable structure; generated `.avs` scripts are
+readable render output. Preview and export evaluate the same composition, with
+preview-only display/audio conversions kept outside the generated script.
+
+Built-in editing covers trims, cuts/fades/dissolves, crop/fit, speed/loops,
+overlays (media, colour boxes, blur regions), text, audio mixing and position
+animation. Other processing belongs in trusted custom AviSynth code, not a built-in
+effect stack. Imported video-returning `.avs` files are external media dependencies,
+not editable sub-timelines; scripts and snippets are not sandboxed.
+
+Non-goals: 32-bit or cross-platform support, GPU rendering, multicam, reusable named
+text styles, per-item effect stacks, per-media loader/fps overrides, VFR pre-conversion,
+SRT/ASS editing, still-frame export, and animation curves beyond linear/eased ramps.
+
+## Architecture
+
+- **App:** C#/.NET 10 WPF shell, editor coordination, preview transport and dialogs.
+- **Core:** model, persistence, edits/undo, probing, generation and export planning.
+  No WPF; text-canvas measurement uses the native AviSynth wrapper.
+- **Avs:** dynamic wrapper for the AviSynth C API (interface 11; target AviSynth+ 3.7.4+).
+- **FrameServer / Host:** named-pipe commands and shared-memory frame/audio transfer.
+  Preview evaluation runs in a separate process so a plugin crash does not kill the
+  editor. Native text measurement is a limited in-process exception.
+- **Export:** external ffmpeg processes, with a separate qaac audio pipeline when selected.
+
+The project model is the source of truth. Edits record whole-project snapshots for
+undo, then refresh UI and debounce script regeneration. UI controls present/edit
+through editor interfaces; the shell owns project context, undo and coordination.
+
+## Timeline and media semantics
+
+- Time values are frames at rational project fps; source In/Out are inclusive and
+  refer to the normalized source shown in Source preview. Pixel geometry stays in pixels.
+- One ordered main track determines clip placement; dissolves overlap, fade
+  transitions do not. Text/audio/overlays are independently pinned to timeline frames
+  and do not ripple when the main track changes. Without main video, timed items use
+  a generated blank base. Each timeline has its own global fades and colours.
+- Main-track sources normalize to project size, fps, 8-bit pixel format and audio
+  format; absent audio becomes silence. Defaults: 1920×1080, 30 fps, YV12, 48 kHz stereo,
+  Fit scaling, BilinearResize. The default content duration applies to items without
+  their own source length (stills, empty clips, text, boxes and blur boxes).
+  With Match first clip pending, imports remain available but timeline additions wait
+  for a video to establish the format or for accepted Project settings.
+- Ordinary media uses the project-wide FFMS2 or L-SMASH Works loader. Video is loaded
+  at project fps by timestamp (including VFR). Images and imported scripts use their
+  own source paths. Audio replacement is per media item, aligned to the source start.
+- Composition order: main track → main-audio levels → audio clips → overlays in lane
+  order → text in lane order → global fades → project end code. Higher lanes composite
+  later; overlays never contribute audio. MainVolume under overlapping audio clips
+  uses the lowest requested level; gain values are free nonnegative factors.
+- Overlay sources retain native size unless explicitly stretched. Masks are alpha,
+  colour key or a separate clip; fades act on the mask. Blur samples the picture
+  beneath its lane. Text uses AviSynth Subtitle, with numpad alignment and nullable anchors.
+- Groups are nested timelines used once as compound main-track clips, not shared assets.
+  The referencing clip's label names the group; its In/Out trim the group's output.
+  Group-edge transitions affect the whole group composite. Empty groups remain editable
+  and report an error rather than disappearing.
+- Position keyframes are relative to an overlay/text item's Start. Start-edge trims
+  preserve motion on the timeline, retaining hidden keys; moving an item moves its
+  whole animation. Size/style stay whole-item properties.
+
+## UI contracts
+
+- Shell: media bin left, Preview / Script / Source tabs centre, inspector right,
+  timeline below. Preview and Source share one transport/engine but remember separate
+  frame positions. Source provides normalized in/out editing; audio-only Source plays
+  without video trim controls. Double-clicking a group opens its contents.
+- The same editor handles the project and open groups via CurrentTimeline. Breadcrumbs
+  navigate ancestors; playheads map through trim/speed/loops, while zoom/scroll restore.
+  Save and export always generate the whole project, even while editing a group.
+- Timeline row order: video, overlays, text, audio. Show used lanes (at least one per
+  visible kind). Main-track items reorder and trim from the right only; other kinds
+  move between their lanes and trim both ends without changing source In.
+- Timeline drags snap to item edges, frame zero and playhead; Shift bypasses snapping.
+  Overlay/text/audio drags clamp to the main-track end, but inspector edits may overhang
+  and warn. Zoom is explicit except when content grows beyond a previously visible end;
+  shrinking never auto-fits. Right-edge trim growth is rate-limited to avoid zoom feedback.
+- Inspector fields commit on Enter or focus loss (Ctrl+Enter for multiline text),
+  validate/revert invalid input and coalesce undo. Calculated fields are read-only.
+  Successful Enter keeps focus; Escape/rejected Enter returns focus to the timeline.
+  Media info follows the relevant selection without unnecessarily closing Source.
+- Preview boxes move overlays/text and resize overlays only. Gestures are visual until
+  mouse-up, then one undoable edit; Escape cancels. Ctrl locks move axes, corner resize
+  keeps aspect unless Shift is held. Motion paths/nodes edit position keyframes.
+- Simple mode is an app preference, not a different project format. It shows timing in
+  seconds and hides overlays, group editing, code/Script, speed/loop/crop and advanced
+  settings. Hidden content still renders/saves; switching never resets it. Advanced uses frames.
+- The shell and its controls are always dark; dialogs/file pickers remain native/system-styled.
+  The timeline shows the first plain-language script problem; Script lists all detailed problems.
+
+## Custom code and export
+
+Project start code follows decoder loading and portable source helpers; project end
+code follows the completed composition. Item code runs in isolated functions on the
+item's prepared contribution as `last`, not on the parent picture. Overlay/text code
+uses RGB32 alpha-in/alpha-out; text is rendered on a local, anchor-centred padded canvas.
+User code owns output length/format/fps and alpha preservation. Relative asset paths
+resolve from the project folder (first media folder for unsaved projects).
+
+Advanced export supports video+audio (MP4/MKV) or audio-only, encoder-specific settings,
+optional VP9 two-pass constant quality, additional output arguments and an inclusive
+frame range. A range trims the final composition once, consistently across all passes.
+Simple export is full-project x264/native AAC/MP4 and preserves Advanced preferences.
+Export is modeless, one window at a time, with an open-time composition snapshot so
+editing can continue. Success completes that window; failure/cancellation permits retry.
+Closing a running export waits for cancellation and cleanup before releasing it.

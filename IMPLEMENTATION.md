@@ -1,0 +1,229 @@
+# Implementation map
+
+Use this to locate code, then read the relevant source and tests. Stable behaviour is
+in [DESIGN.md](DESIGN.md), rationale in [DECISIONS.md](DECISIONS.md), and real-app checks
+in [UI-TESTING.md](UI-TESTING.md). Paths below are relative to the repository root;
+abbreviated App/Core paths refer to `src/AvsSplice.App` / `src/AvsSplice.Core`.
+
+## Build, run and dependencies
+
+- Windows x64, .NET 10 SDK. `make.bat` or `dotnet build AvsSplice.slnx -nologo -v q`;
+  `test.bat` or `dotnet test -nologo`. Narrow tests with
+  `--filter "FullyQualifiedName~Name"`. Build the solution, not App alone: platform
+  output paths can differ and leave the runnable x64 output stale.
+- Run `src/AvsSplice.App/bin/x64/Debug/net10.0-windows/AvsSplice.App.exe`
+  with an optional project/media argument. Close App/Host before rebuilding locked DLLs;
+  in Git Bash: `taskkill //F //IM AvsSplice.App.exe //IM AvsSplice.Host.exe`.
+- Runtime: AviSynth+ x64, a source plugin (`ffms2.dll` or `LSMASHSource.dll`), ffmpeg and
+  ffprobe; qaac is optional. `App/StartupRequirements.cs` produces a nonfatal startup warning.
+- `App/Tools.cs`: explicit options → app directory → PATH → recursive bundled tools
+  lookup. Plugin lookup also searches AviSynth autoload directories before PATH.
+  AviSynth.dll uses normal native DLL loading, not bundled-tool discovery.
+- `App/AppSettings.cs`: settings/error log/recovery files under `%APPDATA%/AvsSplice`.
+  `App/TempDirs.cs`: per-process `%TEMP%/AvsSplice` sessions and stale-session pruning.
+- `build-installer.bat <version>` publishes self-contained x64 Release and compiles
+  `installer/AvsSplice.iss` with Inno Setup 7 or 6.5+. It supports a recursive publish
+  overlay; read the batch file for packaging inputs. Installer is per-user and registers
+  `.avsproj` as an available handler without forcing the Windows default.
+
+## Projects and native boundary
+
+| Directory under `src/` | Responsibility / entry points |
+| --- | --- |
+| `AvsSplice.Core` | Model, edits/undo, JSON, probing, generation, export; no WPF. References Avs for text-canvas measurement. |
+| `AvsSplice.App` | WPF editor, controls/dialogs, preview/audio coordination. |
+| `AvsSplice.Avs` | `Native/AvsNative.cs` dynamically binds the C API; `ScriptEnvironment.cs` evaluates/invokes; `Clip.cs` copies BGRA frames/audio. One thread per environment. |
+| `AvsSplice.FrameServer` | `Protocol.cs` pipe/shared-memory messages; `FrameServerClient.cs` serialized requests, abort/restart and script-error vs host-crash exceptions. |
+| `AvsSplice.Host` | `Program.cs` serves Open/GetFrame/GetAudio etc.; `PreviewPipeline` does preview-only RGB32/float-audio conversion. |
+
+Host Open carries a working directory and preview matrix. Evaluation uses that
+folder; nested Imports retain their own file context. Frames/audio use shared memory,
+not pipe payloads. Native text bounds/canvas measurement is in-process, outside this host.
+
+## Core model, files and edits
+
+| File under Core | Read/change for |
+| --- | --- |
+| `Model/Project.cs` | `Project`, settings/enums, `CustomCodeStart`/`CustomCodeEnd`, media/group lookup, ids, `ClipName`/`GroupLabel`, recursive `FirstMedia`. |
+| `Model/Timeline.cs` | `Timeline.LayoutMain`, Segment/Group/TextItem/AudioClip, transitions, crop, speed length/source-offset maths. |
+| `Model/Media.cs` | Media kinds/info, measured frame counts, file stamps, script-source detection and audio replacement. |
+| `Model/Overlay.cs` | Media/box/blur overlays, masks/blend/geometry, timing and keyframes. |
+| `Model/IPositionMotion.cs`, `Model/OverlayMotion.cs` | Shared text/overlay position contract and eased interpolation. |
+| `Model/Rational.cs` | Exact fps arithmetic. |
+| `ProjectFile.cs` | CamelCase JSON/string enums, version checks, atomic save, relative media paths, load normalization and deep Clone. |
+| `Edits.cs` | Shared model operations, trim/source limits, settings rescaling, grouping/ungrouping, relink, media removal; also `UndoHistory`, `UndoStep`, `UndoView`. |
+| `Edits.Keyframes.cs` | Position edits, enable/remove motion, keyframe navigation/easing and trim-time shifts. |
+| `Edits.Clipboard.cs` | `TimelineClip`, single-item copy/paste/duplicate, media resolution, fresh group ids/labels and cross-fps rescaling. |
+| `Media/MediaProber.cs` | ffprobe JSON parsing, kind/VFR/range/alpha/audio metadata. |
+| `Media/Waveform.cs` | Peak envelope and ffmpeg extraction. |
+| `Autosave.cs` | Recovery serialization with absolute media paths, atomic writes, read/discard/prune. |
+
+Cross-cutting rules:
+- Timeline operations take an optional Timeline; App must pass CurrentTimeline for group edits.
+- Checkpoint **before** mutation. Undo is whole-project JSON (200 entries), with coalescing
+  and group-path/playhead/zoom/scroll context. Restoring a snapshot replaces object identities.
+- `ApplySettings` rescales all frame values across all timelines when fps changes, including
+  group output windows. Frame-size changes scale overlay/text geometry and text size;
+  loader changes invalidate ordinary-video measurements without resetting edit ranges.
+- `PlanGroup` validates/warns; `ApplyGroup` rebases selected contributions and transfers the
+  last transition to the group clip. `CanUngroup` refuses trimmed/sped/looped group clips
+  or clip-level code that would be lost. Remove unreachable definitions, not empty contents.
+- Clipboard media resolves by matching id+path, then target-bin path; unresolved media
+  refuses the paste. Group subtrees are deep copies; clipboard survives New/Open.
+
+## Script generation
+
+`Core/Generation/ScriptGenerator.cs` is the main generator. Entry points:
+`Generate` (project), `GenerateGroup` (group-only), `GenerateMediaPreview` (Source).
+`GeneratorOptions` supplies discovered decoder paths/project path; `GeneratedScript`
+returns text, expected frame count and structured problems. `ScriptProblem.cs` separates
+plain timeline messages from detailed Script descriptions.
+
+Navigation within ScriptGenerator:
+- `BuildTimeline`, `CollectGroups`, `EmitScript`, `EmitGroupFunction`, `ComputeGroupArgs`:
+  validation, dependency collection and nested group functions (innermost first).
+- `EmitSourcePreamble`, `EmitProjectSourceFunctions`, `EmitMediaLoads`, `EmitMedia`,
+  `EmitCrop`/`EmitFit`/`EmitPixelType`, `EmitAudio`/`EmitChannelFix`: loading/normalization.
+- `EmitTimelineBody`/`EmitTimelineEnd`: segments, joins and final fades/end code.
+- `EmitMainAudioLevels`, `EmitAudioClips`: ducking/replacement levels and padded mix contributions.
+- `EmitOverlayItems`, `EmitOverlayPicture`/`EmitOverlayMask`, `EmitBlur`:
+  picture/mask composition; `EmitMotionFunction`/`EmitAnimatedBlur` for moving regions.
+- `EmitTexts`, `EmitCustomText`, `EmitAnimatedText`, `SubtitleCall`: text paths.
+- `NeedCustomFunction`/`EmitCustomFunctions`: isolated item-code wrappers.
+- `Chain`, `EmitWrapped`, `EmitSplice`: readable chained statements/joins/continuations.
+
+Emission order: decoder + portable source functions → project start code → scoped script
+imports/media loads → custom/motion helpers → group functions → main-track joins →
+main-audio levels → audio mix → overlays → text → global fades → project end code → return.
+Source previews omit project code; group previews include start code but omit project end code.
+Group functions take all media dependencies as clip parameters; top-level variables are
+not visible inside AviSynth functions and globals would leak into imported output.
+
+`ProjectVideoSource` / `ProjectAudioSource` abstract FFMS2 and LWLibav decoding, exposing
+portable shared options without normalization. Read `EmitProjectSourceFunctions` and
+`ProjectSourceTests` before changing aliases/defaults; omitted arguments retain plugin defaults.
+
+`Generation/AvsSyntax.cs` owns escaped strings/paths/comments, colours, invariant numbers
+and `avssplice_` identifiers. `Generation/TextCanvas.cs` measures Subtitle coverage through
+Avs and caches local, rotation-padded canvases for custom-code text. Ordinary text uses
+direct Subtitle; code text supplies coverage alpha and composites the returned picture.
+
+Important runtime traps (keep regression coverage):
+- Inclusive bounds become `Trim(in, length=count)` with nonzero count; zero has special
+  AviSynth meaning. Trim past source end clamps rather than failing.
+- Odd overlay dimensions on subsampled bases need `use444=true`; masks must be full range.
+  ShowAlpha needs an alpha-capable format; ColorKeyMask needs opaque initial alpha.
+- Speed changes pitch; resample and explicit duration trim keep looped A/V lengths aligned.
+  Recognized 5.1 layouts downmix centre/surrounds rather than simply taking two channels.
+- Item wrappers initialize `last` from the argument and keep user returns local. Overlay
+  input masks become alpha, returned alpha becomes the output mask; text code must not
+  filter the parent. No automatic custom-output duration/format repair.
+
+## WPF shell and editing coordination
+
+All files in this table are under App. MainWindow partials own coordination, not the
+extracted inspector/bin controls.
+
+| File | Responsibility |
+| --- | --- |
+| `MainWindow.xaml(.cs)` | Shell/tabs, command/keyboard wiring, 250 ms regeneration debounce, `GeneratorOptions`, `ProjectWorkingDirectory`, preview load identity and script/problem display. |
+| `MainWindow.Project.cs` | SetProject/new/open/save, import/probe/measure, source editing, add/split/delete, Checkpoint/ProjectChanged/undo, format-pending guards, external-media checks and shutdown. |
+| `MainWindow.Groups.cs`, `GroupNavigation.cs` | CurrentTimeline/group stack, grouping selection, breadcrumbs, saved views and bidirectional trim/speed/loop playhead mapping. |
+| `MainWindow.Inspector.cs`, `MainWindow.MediaBin.cs` | Selection/refresh coordination and explicit `IInspectorEditor` / `IMediaBinEditor` adapters. |
+| `MainWindow.Motion.cs`, `MainWindow.PreviewDrag.cs` | Shared motion edits/navigation; preview boxes/paths/nodes and move/resize commits. |
+| `MainWindow.Clipboard.cs` | Clipboard commands, selection/placement and menu state. |
+| `MainWindow.Relink.cs` | Locate/replace, kind/path validation, batch missing-file matching and remeasurement. |
+| `MainWindow.CustomCode.cs` | Project/item code targets and undoable Apply/OK commits. |
+| `MainWindow.Export.cs` | Whole-project ExportSource snapshot, modeless dialog and single-window command gate. |
+| `MainWindow.Autosave.cs` | Dirty-only timer, unchanged-write suppression, startup recovery/adoption and discard lifecycle. |
+| `MainWindow.SimpleMode.cs`, `TimingInput.cs` | Mode visibility/guards, UI-only seconds/frame parsing, exact-frame preservation for unchanged rounded displays. |
+| `MainWindow.Theme.cs`, `Themes/EditorControls.xaml`, `Themes/MainWindowDark.xaml` | Dark caption and shared shell/control styles; not application-wide dialog styling. |
+| `App.xaml.cs`, `AppSettings.cs`, `Tools.cs`, `StartupRequirements.cs`, `TempDirs.cs` | Startup/error handling, preferences, dependency discovery and session cleanup. |
+
+Typical edit path: validate → Checkpoint → mutate via Edits → ProjectChanged → control
+refresh + scheduled regeneration. Timeline gestures use EditStarting/Edited/EditCompleted;
+preview gestures commit on completion. Save generates the root project script beside the
+project file without replacing the open group's Script display.
+
+Import/measurement and external-file checks are asynchronous. Results must still match
+project, media identity/path, fps/loader and latest request. File stat checks run off the
+UI thread. Relink keeps ids and clears old metadata/counts, so every reference follows it.
+Loader changes and undo/reopen remeasure with ranges preserved; changed media can clamp ranges.
+
+Autosave is project data only (not view state). Default 60 s, 0 disables; save, project
+replacement and clean close discard it. Recovery prefers the opened project's copy, else
+the newest, and adopts that file for subsequent writes. Core owns file format/pruning;
+App owns timer, dirty state and prompts.
+
+## Controls, preview and dialogs
+
+| App location | Responsibility |
+| --- | --- |
+| `Controls/InspectorPanel.xaml(.cs)`, `InspectorPanel.Motion.cs`, `IInspectorEditor.cs` | Entire inspector, parsing/validation, commits/focus, mode visibility and shared motion presentation. |
+| `Controls/MediaBinPanel.xaml(.cs)`, `MediaRow.cs`, `IMediaBinEditor.cs` | Filtered mutable rows, selection-preserving refresh, menus/buttons and drag initiation. Import/relink/undo stay in shell. |
+| `Controls/TimelineView.cs` | Custom drawing/layout/hit testing, selection, lanes, zoom/scroll, trims/moves, bin/Explorer drops and waveform providers. |
+| `Controls/TimelineSnap.cs`, `TimelineAutomationPeer.cs` | Pure snap maths; UIA item names/bounds/selection/invoke. |
+| `Controls/PreviewPanel.xaml(.cs)` | Shared picture/transport, mute, frame box/marks/zoom, selection gesture drawing and screen↔project geometry. |
+| `Preview/PreviewEngine.cs`, `Preview/AudioOutput.cs` | Background host open/fetch, latest-wins scrub, decode-ahead playback, pooled frames and WASAPI audio clock. |
+| `Preview/MediaMeasurer.cs` | Separate host for exact normalized frame counts/indexing. |
+| `Preview/TextBoundsMeasurer.cs`, `Preview/PreviewResize.cs` | Actual Subtitle selection bounds/default anchors; pure resize geometry. |
+| `Preview/WaveformCache.cs` | Async media/group peak cache; group script hash includes project working directory. |
+| `Dialogs/ProjectSettingsDialog.xaml(.cs)`, `OptionsDialog.xaml(.cs)`, `ModeChoiceDialog.xaml(.cs)` | Format/loader/default duration, tool paths/autosave and initial mode. |
+| `Dialogs/CustomCodeDialog.xaml(.cs)` | Plain-text drafts, project Start/End switching, Apply/OK/Cancel. |
+| `Dialogs/ExportDialog.xaml(.cs)` | Export drafts/availability/range validation, run/progress/details and cancellation lifecycle. |
+| `Controls/ColorHexBox.cs`, `Dialogs/NativeColorDialog.cs` | Hex field + swatch/button, native ChooseColor dialog. |
+| `Assets/Icons/` | App/project icons and regeneration script. |
+
+Inspector/bin have their own XAML namescopes: find the control on the window, then fields
+on the control. Their editor interfaces expose context/operations, not child controls.
+They merge EditorControls locally so StaticResource references work before attachment.
+TabControl realizes selected content only; shortcut handling must respect text/editable-combo
+focus and hand focus to Timeline rather than clearing keyboard focus.
+
+PreviewEngine allows one scrub fetch in flight and presents playback from a bounded
+decode-ahead queue against audio (stopwatch if silent). Generations reject stale work;
+shown frames are retained/reused. WASAPI is prepared in the background and reused across
+pause/reopen with matching format. PreviewPanel must reject mismatched frame dimensions.
+
+## Export implementation
+
+Under `Core/Export/`:
+- `ExportPlan.cs`: ExportSettings/steps, encoder/container/range input planning,
+  video/audio-only/qaac pipelines, unique VP9 pass logs and temp-file list.
+- `VideoEncoding.cs` / `AudioEncoding.cs`: ffmpeg names, encoder-specific options and
+  standalone audio extensions. Video: x264/x265/VP9/SVT-AV1/AOM-AV1; audio: native AAC,
+  FDK AAC, qaac, Opus, Vorbis, MP3, FLAC, PCM. VP9/Vorbis/FLAC/PCM forces MKV for video.
+- `ExportRange.cs`: inclusive bounds validation/count/duration and Import+Trim wrapper
+  around the final generated composition. All Avisynth inputs use the same wrapper;
+  qaac audio is not trimmed again. Simple always exports the whole composition.
+- `FfmpegArguments.cs`: Windows-style quoted output options via ArgumentList, no shell;
+  refuses app-managed inputs/outputs/encoders/maps/muxer/range/progress/multipass options.
+- `FfmpegEncoders.cs`: encoder list cached by resolved executable path/size/write time.
+- `ExportRunner.cs`: process execution, progress/ETA/logs, cancellation tree kill and cleanup.
+
+ffmpeg always receives `-f avisynth`. qaac extracts float WAV, encodes M4A, then muxes
+video or remuxes audio only if extras require it. VP9 pass 1 is audio-free, default speed,
+no custom arguments; pass 2 uses selected settings/audio/extras. Temporary source/range
+scripts live beside the project/media to preserve relative imports and are deleted after
+the run. Closing the dialog waits for runner cleanup before another export can begin.
+
+## Tests
+
+`tests/AvsSplice.Tests` contains xUnit model, generated-script, runtime and STA-WPF tests.
+Use the feature-named files rather than a global test inventory:
+- Model/editing: CoreTests, AudioEditingTests, EmptyClipTests, M3cTests, GroupTests,
+  ClipboardTests, ProjectScaleTests, AnimationTests and TextAnimationTests.
+- Generation/native: ScriptLayoutTests, ProjectSourceTests, ScriptMediaTests,
+  CustomCodeTests, TextCanvasTests, GeneratorRuntimeTests, GroupEquivalenceTests,
+  AvsRuntimeTests and FrameServerTests.
+- UI: InspectorPanelTests, MediaBinPanelTests, MotionInspectorTests, SimpleModeTests,
+  FormatPendingTests, PreviewDragTests, GroupNavigationTests and feature-specific AppTests.
+- Export: ExportTests, ExportCompletenessTests, AudioExportTests, ExportRangeTests,
+  Vp9TwoPassTests. Recovery/media/timeline helpers have corresponding named tests.
+
+Use `tests/testmedia` or synthetic fixtures. Some runtime cases return early when tools
+or optional fixtures are unavailable, so a passing suite does not prove those paths ran.
+Verify decoded frames/audio samples for timing/composition changes, not just script text
+or container duration (codec padding can extend the latter). Group equivalence excludes
+composite fades on group boundaries unless the flat build deliberately reproduces them.
+STA/control tests cover edits without mouse gestures; leave drag/visual review to the user.
