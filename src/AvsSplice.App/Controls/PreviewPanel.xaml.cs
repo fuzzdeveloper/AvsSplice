@@ -46,6 +46,7 @@ public partial class PreviewPanel : UserControl
     private Point _dragAnchor;
     private PreviewResizeHandle _resizeHandle = PreviewResizeHandle.None;
     private double _dragW, _dragH;
+    private double? _snapGuideX, _snapGuideY;
 
     private static readonly Brush DragStroke = new SolidColorBrush(Color.FromRgb(0x4E, 0xA1, 0xFF));
     private static readonly Brush DragFill = new SolidColorBrush(Color.FromArgb(0x28, 0x4E, 0xA1, 0xFF));
@@ -54,6 +55,7 @@ public partial class PreviewPanel : UserControl
     private static readonly Brush PathStroke = new SolidColorBrush(Color.FromArgb(0xE0, 0xFF, 0xFF, 0xFF));
     private static readonly Brush PathShadow = new SolidColorBrush(Color.FromArgb(0x90, 0x00, 0x00, 0x00));
     private static readonly Brush NodeFill = new SolidColorBrush(Color.FromRgb(0x4E, 0xA1, 0xFF));
+    private static readonly Brush SnapGuideStroke = new SolidColorBrush(Color.FromArgb(0xC0, 0x4F, 0xC3, 0xF7));
 
     public PreviewPanel()
     {
@@ -447,6 +449,7 @@ public partial class PreviewPanel : UserControl
         }
         // Never paint the box over the letterbox/black surround.
         SelectionCanvas.Clip = new RectangleGeometry(content);
+        DrawSnapGuides(ox, oy, scale, content);
 
         var target = _dragging ? _dragStartTarget : _dragTarget;
         if (target == null) return;
@@ -503,6 +506,30 @@ public partial class PreviewPanel : UserControl
         if (_dragging)
             SelectionCanvas.Cursor = _resizeHandle != PreviewResizeHandle.None
                 ? CursorForHandle(_resizeHandle) : Cursors.SizeAll;
+    }
+
+    /// <summary>Frame edge/centre lines the current Ctrl-drag is snapped to.</summary>
+    private void DrawSnapGuides(double ox, double oy, double scale, Rect content)
+    {
+        if (!_dragging) return;
+        if (_snapGuideX is double guideX)
+        {
+            double x = ox + guideX * scale;
+            SelectionCanvas.Children.Add(new Line
+            {
+                X1 = x, Y1 = content.Top, X2 = x, Y2 = content.Bottom,
+                Stroke = SnapGuideStroke, StrokeThickness = 1, IsHitTestVisible = false,
+            });
+        }
+        if (_snapGuideY is double guideY)
+        {
+            double y = oy + guideY * scale;
+            SelectionCanvas.Children.Add(new Line
+            {
+                X1 = content.Left, Y1 = y, X2 = content.Right, Y2 = y,
+                Stroke = SnapGuideStroke, StrokeThickness = 1, IsHitTestVisible = false,
+            });
+        }
     }
 
     /// <summary>
@@ -685,6 +712,7 @@ public partial class PreviewPanel : UserControl
         _dragH = target.Bounds.Height;
         _resizeHandle = handle;
         _dragging = true;
+        _snapGuideX = _snapGuideY = null;
         if (!SelectionCanvas.CaptureMouse())
         {
             _dragging = false;
@@ -718,15 +746,34 @@ public partial class PreviewPanel : UserControl
             return;
         }
         double dx = point.X - _dragMouseStart.X, dy = point.Y - _dragMouseStart.Y;
-        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+
+        double nx = _dragStartTarget.X + dx;
+        double ny = _dragStartTarget.Y + dy;
+        double? oldGuideX = _snapGuideX, oldGuideY = _snapGuideY;
+        _snapGuideX = _snapGuideY = null;
+        if (ctrl && _info is { } info)
         {
-            if (Math.Abs(dx) >= Math.Abs(dy)) dy = 0;
-            else dx = 0;
+            var (scale, _, _, _) = ViewTransform();
+            if (!(scale > 0)) scale = 1;
+            var bounds = new Rect(_dragStartTarget.Bounds.X + dx, _dragStartTarget.Bounds.Y + dy,
+                _dragStartTarget.Bounds.Width, _dragStartTarget.Bounds.Height);
+            var snap = PreviewSnap.SnapMove(bounds, nx, ny, _dragStartTarget.X, _dragStartTarget.Y,
+                info.Width, info.Height, PreviewSnap.Pixels / scale);
+            nx += snap.Dx;
+            ny += snap.Dy;
+            _snapGuideX = snap.GuideX;
+            _snapGuideY = snap.GuideY;
         }
 
-        double nx = Math.Round(_dragStartTarget.X + dx);
-        double ny = Math.Round(_dragStartTarget.Y + dy);
-        if (Math.Abs(nx - _dragX) < 0.001 && Math.Abs(ny - _dragY) < 0.001) return;
+        nx = Math.Round(nx);
+        ny = Math.Round(ny);
+        if (Math.Abs(nx - _dragX) < 0.001 && Math.Abs(ny - _dragY) < 0.001)
+        {
+            // The box may not have moved while the guide it is snapped to did.
+            if (_snapGuideX != oldGuideX || _snapGuideY != oldGuideY) DrawSelection();
+            return;
+        }
 
         _dragX = nx;
         _dragY = ny;
@@ -764,6 +811,7 @@ public partial class PreviewPanel : UserControl
     {
         if (!_dragging) return;
         _dragging = false;
+        _snapGuideX = _snapGuideY = null;
         SelectionCanvas.ReleaseMouseCapture();
         SelectionCanvas.Cursor = Cursors.Arrow;
         var start = _dragStartTarget;
@@ -791,6 +839,7 @@ public partial class PreviewPanel : UserControl
     {
         if (!_dragging) return;
         _dragging = false;
+        _snapGuideX = _snapGuideY = null;
         _dragStartTarget = null;
         _resizeHandle = PreviewResizeHandle.None;
         DrawSelection();
@@ -800,6 +849,7 @@ public partial class PreviewPanel : UserControl
     {
         if (e.Key != Key.Escape || !_dragging) return;
         _dragging = false;
+        _snapGuideX = _snapGuideY = null;
         _dragStartTarget = null;
         _resizeHandle = PreviewResizeHandle.None;
         SelectionCanvas.ReleaseMouseCapture();

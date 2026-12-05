@@ -166,7 +166,7 @@ App owns timer, dirty state and prompts.
 | `Controls/PreviewPanel.xaml(.cs)` | Shared picture/transport, mute, frame box/marks/zoom, selection gesture drawing and screen↔project geometry. |
 | `Preview/PreviewEngine.cs`, `Preview/AudioOutput.cs` | Background host open/fetch, latest-wins scrub, decode-ahead playback, pooled frames and WASAPI audio clock. |
 | `Preview/MediaMeasurer.cs` | Separate host for exact normalized frame counts/indexing. |
-| `Preview/TextBoundsMeasurer.cs`, `Preview/PreviewResize.cs` | Actual Subtitle selection bounds/default anchors; pure resize geometry. |
+| `Preview/TextBoundsMeasurer.cs`, `Preview/PreviewResize.cs`, `Preview/PreviewSnap.cs` | Actual Subtitle selection bounds/default anchors; pure resize and frame-edge/centre snap geometry. |
 | `Preview/WaveformCache.cs` | Async media/group peak cache; group script hash includes project working directory. |
 | `Dialogs/ProjectSettingsDialog.xaml(.cs)`, `OptionsDialog.xaml(.cs)`, `ModeChoiceDialog.xaml(.cs)` | Format/loader/default duration, tool paths/autosave and initial mode. |
 | `Dialogs/CustomCodeDialog.xaml(.cs)` | Plain-text drafts, project Start/End switching, Apply/OK/Cancel. |

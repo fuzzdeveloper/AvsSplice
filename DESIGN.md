@@ -90,7 +90,8 @@ through editor interfaces; the shell owns project context, undo and coordination
   Successful Enter keeps focus; Escape/rejected Enter returns focus to the timeline.
   Media info follows the relevant selection without unnecessarily closing Source.
 - Preview boxes move overlays/text and resize overlays only. Gestures are visual until
-  mouse-up, then one undoable edit; Escape cancels. Ctrl locks move axes, corner resize
+  mouse-up, then one undoable edit; Escape cancels. Ctrl snaps the box to frame
+  edges/centre within 4 px, with its start position as a weaker 8 px snap; corner resize
   keeps aspect unless Shift is held. Motion paths/nodes edit position keyframes.
 - Simple mode is an app preference, not a different project format. It shows timing in
   seconds and hides overlays, group editing, code/Script, speed/loop/crop and advanced

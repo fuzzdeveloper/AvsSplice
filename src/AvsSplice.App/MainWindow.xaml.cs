@@ -479,7 +479,7 @@ public partial class MainWindow : Window
         "Up / Down\tSelect the previous / next timeline item\n" +
         "Ctrl+wheel\tZoom timeline in/out\n" +
         "Shift+drag\tDisable timeline snapping\n" +
-        "Ctrl+drag\tEnable overlay axis snapping\n" +
+        "Ctrl+drag\tSnap overlay/text moves to frame edges/centre or start position\n" +
         "Ctrl+Z / Ctrl+Y\tUndo / redo\n\n" +
         "While the project has unsaved changes it is autosaved (File → Options to change how often or turn " +
         "it off); if AvsSplice ever closes unexpectedly the last autosave is offered for recovery on the next start.\n\n" +
@@ -489,7 +489,7 @@ public partial class MainWindow : Window
         "Double-click a segment to edit it in the source viewer. Ctrl+wheel to zoom. " +
         (SimpleMode ? "" : "A looped segment's right edge drag changes its loop count (not length)." +
         "\n\nOverlay items also move/trim. Drop media on an overlay lane to place a picture over the video (higher lanes draw on top; text stays above overlays). " +
-        "With an overlay or text selected at the playhead, drag its box in the preview to set X/Y (Ctrl locks an axis; Esc cancels)." +
+        "With an overlay or text selected at the playhead, drag its box in the preview to set X/Y (Ctrl snaps to the frame's edges/centre or its start position; Esc cancels)." +
         " An overlay's corner grips keep the aspect ratio; hold Shift to resize freely." +
         "\n\nA group clip holds a whole scene (video, overlays, text and audio): double-click it to open the group, use Esc (or the breadcrumb) to leave."),
         "AvsSplice Help");
