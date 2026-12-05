@@ -444,7 +444,7 @@ public sealed class TimelineView : FrameworkElement
                 if (seg.In > 0 || seg.Out > 0) extra.Add($"source {seg.In}–{seg.Out}");
                 if (Math.Abs(seg.Speed - 1) > 1e-9) extra.Add($"speed {seg.Speed:0.###}");
                 if (seg.Loops != 1) extra.Add($"loops {seg.Loops}");
-                if (seg.TransitionOut is { Kind: not TransitionKind.Cut } t) extra.Add($"transition {t.Kind} {t.Frames}f");
+                if (seg.TransitionOut is { Kind: not TransitionKind.Cut } t) extra.Add($"transition {TransitionName(t.Kind)} {t.Frames}f");
                 int start = starts[s.Index];
                 return $"segment {s.Index} \"{name}\" {start}–{start + seg.Length - 1} ({seg.Length})"
                     + (extra.Count > 0 ? " [" + string.Join(", ", extra) + "]" : "");
@@ -764,16 +764,19 @@ public sealed class TimelineView : FrameworkElement
             {
                 double fw = Math.Max(3, t.Frames * _ppf);
                 var c = RgbColor(t.Color);
-                DrawFadeWedge(dc, end, fw, toRight: false, c, TrackTop, TrackHeight);
-                DrawFadeWedge(dc, end, fw, toRight: true, c, TrackTop, TrackHeight);
+                if (t.Kind != TransitionKind.CutFadeIn)
+                    DrawFadeWedge(dc, end, fw, toRight: false, c, TrackTop, TrackHeight);
+                if (t.Kind != TransitionKind.FadeOutCut)
+                    DrawFadeWedge(dc, end, fw, toRight: true, c, TrackTop, TrackHeight);
             }
         }
 
         // Global fades.
         var tl = Context!;
-        var fadeColor = RgbColor(tl.FadeColor);
-        if (tl.FadeInFrames > 0) DrawFadeWedge(dc, XOf(0), Math.Max(3, tl.FadeInFrames * _ppf), toRight: true, fadeColor, TrackTop, TrackHeight);
-        if (tl.FadeOutFrames > 0) DrawFadeWedge(dc, XOf(length), Math.Max(3, tl.FadeOutFrames * _ppf), toRight: false, fadeColor, TrackTop, TrackHeight);
+        if (tl.FadeInFrames > 0)
+            DrawFadeWedge(dc, XOf(0), Math.Max(3, tl.FadeInFrames * _ppf), toRight: true, RgbColor(tl.FadeInColor), TrackTop, TrackHeight);
+        if (tl.FadeOutFrames > 0)
+            DrawFadeWedge(dc, XOf(length), Math.Max(3, tl.FadeOutFrames * _ppf), toRight: false, RgbColor(tl.FadeOutColor), TrackTop, TrackHeight);
 
         // Pass 3: labels, on top of the fade wedges so fades never hide them.
         for (int i = 0; i < main.Count; i++)
@@ -998,6 +1001,14 @@ public sealed class TimelineView : FrameworkElement
         if (fadeIn > 0) DrawFadeWedge(dc, r.X, Math.Min(r.Width, Math.Max(3, fadeIn * _ppf)), true, c, r.Y, r.Height);
         if (fadeOut > 0) DrawFadeWedge(dc, r.Right, Math.Min(r.Width, Math.Max(3, fadeOut * _ppf)), false, c, r.Y, r.Height);
     }
+
+    private static string TransitionName(TransitionKind kind) => kind switch
+    {
+        TransitionKind.CutFadeIn => "Cut → FadeIn",
+        TransitionKind.FadeOutCut => "FadeOut → Cut",
+        TransitionKind.FadeInFadeOut => "FadeOut → FadeIn",
+        _ => kind.ToString(),
+    };
 
     /// <summary>Triangle showing a fade: opaque colour at <paramref name="x"/>, transparent <paramref name="width"/> px away.</summary>
     private static void DrawFadeWedge(DrawingContext dc, double x, double width, bool toRight, Color c, double top, double height)

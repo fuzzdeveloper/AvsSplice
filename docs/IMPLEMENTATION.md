@@ -94,9 +94,10 @@ AvsSplice.slnx
   path is a script source (`IsScript`; no JSON change). `FramesAt(fps)` = measured count if
   known, else estimate. `FileSize`/`FileWriteTimeUtc` remember the file when `Info` was probed;
   `FileStampMatches` drives re-probing after an external replacement (see *Reloading media*).
-- `Timeline`: `Main` segments, `Texts`, `Audio`, `Overlays`, global fade in/out + colour. A
-  segment has `MediaId`, inclusive `In`/`Out` (project frames of the normalised source),
-  `Fit?`, `TransitionOut` (Cut/Dissolve/FadeThroughColor), `Label`, `Volume`, `Speed`, `Loops`,
+- `Timeline`: `Main` segments, `Texts`, `Audio`, `Overlays`, global fade in/out with separate
+  `FadeInColor`/`FadeOutColor` (both default black). A segment has `MediaId`, inclusive
+  `In`/`Out` (project frames of the normalised source), `Fit?`, `TransitionOut`
+  (Cut/Dissolve/FadeInFadeOut/FadeOutCut/CutFadeIn), `Label`, `Volume`, `Speed`, `Loops`,
   `Crop` (`CropRect`, source px) and a nullable `EmptyColor` (RGB hex = a generated empty clip
   with no bin entry; its In/Out store duration for the normal trim/split logic, `IsEmpty` is
   derived). `LayoutMain()` gives start frames (dissolves overlap); `SourceLength` = Out−In+1;
@@ -342,7 +343,8 @@ AvsSplice.slnx
      multi-clip `Dissolve(a, b, c, n)` (AviSynth applies it pairwise left to right, so the output
      is identical); a dissolve or fade after a cut flushes the statement and the next one starts
      from `last` (`Dissolve(last, seg_4, seg_5, 5)`), so nothing nests. Fades are
-     `<seg or last>.FadeOut0(n, color) ++ seg.FadeIn0(n, color)`.
+     `<seg or last>.FadeOut0(n, color) ++ seg.FadeIn0(n, color)` for FadeOut → FadeIn, or only
+     one side for FadeOut → Cut / Cut → FadeIn; none of them overlap.
      (empty main track → `BlankClip` base sized to text/audio/overlays). The fade
      `FadeOut0/FadeIn0` is emitted on the clip variable, so a transition on a group clip becomes
      `<avssplice_group_...(...)>.FadeOut0(n, …)` and fades that function's whole output
@@ -391,9 +393,9 @@ AvsSplice.slnx
      Animated text renders at the fixed local anchor and positions the processed result per frame.
      Dimension-changing code is re-centred by returned width/height; asymmetric crops/translations
      remain the user's responsibility. No-code text keeps its original direct Subtitle path.
-  10. global `FadeIn0`/`FadeOut0`; project end custom code (if non-empty), emitted immediately before
-      `return last` (the top-level project timeline only, never group functions or group
-      previews); `return last`.
+  10. global `FadeIn0`/`FadeOut0` (each with its own colour); project end custom code (if
+      non-empty), emitted immediately before `return last` (the top-level project timeline only,
+      never group functions or group previews); `return last`.
 
 ### Portable source functions (also available in custom code)
 
@@ -586,7 +588,8 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   editor boundary (including silent highlight clearing for unrelated timeline selections).
   No mouse gestures or startup dialogs. `RelinkAppTests` read rows through the control namescope.
 
-- `InspectorPanelTests` (5, STA): control-local namescope and standalone resource loading,
+- `InspectorPanelTests` (5, STA): control-local namescope and standalone resource loading
+  (including the transition combo order and both fade-colour fields),
   segment/overlay/text/audio lost-focus commits through the editor boundary, invalid-input
   restoration, coalesced undo and dark read-only field styling. Uses an off-screen inspector
   presentation source without showing the main window or simulating mouse input. Existing
@@ -645,8 +648,9 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
   bounds, invalid input, overflow), shared trim boundaries, fps rescaling with in points, saved
   test-project audio range. Pure model tests, no simulated dragging.
 - `M3cTests`: speed length formula (matches ChangeFPS), JSON, split, rescale, generator output.
-- `ScriptLayoutTests` (6): readable-script layout — merged dissolve runs and cut chains (and a
-  frame-by-frame runtime comparison against the old pairwise joins), `\` continuation wrapping
+- `ScriptLayoutTests` (8): readable-script layout — merged dissolve runs and cut chains (and a
+  frame-by-frame runtime comparison against the old pairwise joins), one-sided FadeOut → Cut /
+  Cut → FadeIn emission, separate global fade-in/fade-out colours, `\` continuation wrapping
   that still evaluates, lone segment as a bare statement, split empty clip without a Trim, and
   one-statement main-track ducking (runtime peak levels inside/outside the ducked ranges).
 - `EmptyClipTests` (12): insertion/defaults, editable length, split/move, fps, JSON/old-media

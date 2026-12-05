@@ -6,6 +6,18 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Transition kinds and separate global fade colours (implemented; UI review left to user).
+`Transition to next segment` now lists Cut, Cut → FadeIn, FadeOut → Cut,
+FadeOut → FadeIn, Dissolve (overlap) in that order. The two-sided fade is `FadeInFadeOut` (UI
+label **FadeOut → FadeIn**); **FadeOutCut** and **CutFadeIn** are new and reuse `Frames` for
+the one side they fade (the transition colour applies to that side). Fades
+still never overlap, so timeline length is unchanged. Global project/group fades now have
+separate fade-in and fade-out colours (`FadeInColor`/`FadeOutColor`, both default black) in a
+four-column grid (Fade in [frames] Colour [hex+picker], then Fade out the same way), and the
+timeline fade wedges use each colour. Added generation/layout tests plus inspector combo-order
+and colour-field checks; all 639 tests pass. No real-app visual checks or mouse gestures;
+manual review is left to the user.
+
 Media-bin control extraction (implemented; visual review left to user). The entire bin now
 lives in `Controls/MediaBinPanel.xaml(.cs)`, including mutable `MediaRow`s, in-place refresh,
 selection preservation, context-menu presentation, mode/format-pending UI and drag initiation.
@@ -1224,7 +1236,8 @@ Project
   CustomCode   project-wide start block (functions, LoadPlugin, etc.) and end block (post-process)
   Timeline
     MainTrack  ordered Segments: media ref, in/out (source frames), speed, loops,
-               crop, transition to next (cut | dissolve N | fade-through-colour N)
+               crop, transition to next (cut | dissolve N | Cut→FadeIn N |
+               FadeOut→Cut N | FadeOut→FadeIn N; fades keep their full length)
     Overlay tracks  items at timeline frames: media/box/blur/colour, x/y, optional
                size, opacity, fade-in/out frames, blend mode
                (blend|add|multiply|…), transparency source (none | image
@@ -1232,7 +1245,8 @@ Project
     Text track items: text and its style fields, start, length, keyframes
     Audio tracks items: media ref, source in/out, timeline start, gain, fade in/out,
                mode (mix with main audio | replace main audio)
-    Global     fade in/out (+ colour); project start/end code (see CustomCode above)
+    Global     fade in/out, each with its own colour; project start/end code (see
+               CustomCode above)
 ```
 
 Times are stored as **frames at the project fps** (matching how you already
@@ -1353,6 +1367,16 @@ global block.
 
 ## Decisions log
 
+- **The transition combo offers three fade shapes, and global fades have two colours.**
+  Cut and Dissolve are unchanged. The two-sided fade is `FadeInFadeOut` (UI label
+  `FadeOut → FadeIn`); because the app is unreleased its old `FadeThroughColor` model/JSON name
+  was renamed rather than kept for compatibility. The one-sided `FadeOutCut` and `CutFadeIn` are
+  new kinds rather than flags on the existing one. Their `Frames` value is the length of the
+  one fade they contain, and the colour applies to it. None of the fade kinds
+  overlap, so `LayoutMain()` and the total length stay the same as a cut. Global fades store
+  `FadeInColor`/`FadeOutColor` instead of one `FadeColor`; the single colour is not migrated
+  (backward compatibility is not a concern before release, and both default to black).
+  **Implemented 2026-12.**
 - **Autosave is one file per project in `%APPDATA%\AvsSplice\autosave`, deleted as soon as the
   project is safe.** Writing next to the project (`<project>.autosave`) was rejected: it leaves
   stray files in the user's folders, fails in read-only/network folders, and has nowhere to go

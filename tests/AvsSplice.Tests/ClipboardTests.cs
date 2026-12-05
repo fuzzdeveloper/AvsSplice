@@ -102,7 +102,7 @@ public class ClipboardTests
         var p = Clips(50, 50, 50);
         var nested = Group(p, 0);              // "Group 1"
         var outer = Group(p, 0, 1);            // "Group 2", contains the nested group clip
-        outer.TransitionOut = new Transition { Kind = TransitionKind.FadeThroughColor, Frames = 4 };
+        outer.TransitionOut = new Transition { Kind = TransitionKind.FadeInFadeOut, Frames = 4 };
         outer.CustomCode = "return last";
         string outerContentBefore = ProjectFile.Serialize(new Project
         {
@@ -117,7 +117,7 @@ public class ClipboardTests
         var copy = p.Timeline.Main[pasted.Index];
         Assert.True(copy.IsGroup);
         Assert.Equal("Group 2 copy", copy.Label);
-        Assert.Equal(TransitionKind.FadeThroughColor, copy.TransitionOut!.Kind);
+        Assert.Equal(TransitionKind.FadeInFadeOut, copy.TransitionOut!.Kind);
         Assert.Equal("return last", copy.CustomCode);
         Assert.NotEqual(outer.Id, copy.Id);
         Assert.NotEqual(outer.GroupId, copy.GroupId);

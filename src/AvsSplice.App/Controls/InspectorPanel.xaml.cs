@@ -60,7 +60,7 @@ public partial class InspectorPanel : UserControl
         TextBox[] boxes =
         [
             SegIn, SegOut, SegLength, SegEmptyColor, SegSpeed, SegLoops, SegCropLeft, SegCropTop, SegCropRight, SegCropBottom,
-            SegLabel, SegVolume, TransFrames, TransColor, FadeInBox, FadeOutBox, FadeColorBox,
+            SegLabel, SegVolume, TransFrames, TransColor, FadeInBox, FadeOutBox, FadeInColorBox, FadeOutColorBox,
             OverlayStart, OverlayLength, OverlayIn, OverlayOpacity, OverlayX, OverlayY, OverlayWidth, OverlayHeight,
             OverlayColor, OverlayStrength, OverlayLabel, OverlayKeyColor, OverlayKeyTolerance, OverlayFadeIn, OverlayFadeOut,
             TextBody, TextStart, TextLength, TextFont, TextSize, TextColor, TextHalo, TextX, TextY, TextFadeIn, TextFadeOut,
@@ -131,7 +131,8 @@ public partial class InspectorPanel : UserControl
             ProjectPanel.Header = CurrentGroup is { } openGroup ? $"Group ({_project.GroupLabel(openGroup)})" : "Project";
             SetTimingBox(FadeInBox, CurrentTimeline.FadeInFrames);
             SetTimingBox(FadeOutBox, CurrentTimeline.FadeOutFrames);
-            SetBox(FadeColorBox, Hex(CurrentTimeline.FadeColor));
+            SetBox(FadeInColorBox, Hex(CurrentTimeline.FadeInColor));
+            SetBox(FadeOutColorBox, Hex(CurrentTimeline.FadeOutColor));
         }
         finally
         {
@@ -215,7 +216,7 @@ public partial class InspectorPanel : UserControl
         SelectTag(TransKind, (t?.Kind ?? TransitionKind.Cut).ToString());
         bool hasT = !last && t != null && t.Kind != TransitionKind.Cut;
         TransFrames.IsEnabled = hasT;
-        TransColor.IsEnabled = hasT && t!.Kind == TransitionKind.FadeThroughColor;
+        TransColor.IsEnabled = hasT && t!.UsesColor;
         SetTimingBox(TransFrames, t?.Frames ?? 15);
         SetBox(TransColor, Hex(t?.Color ?? 0));
         TransKind.ToolTip = last ? "This is the last segment." : null;
@@ -639,8 +640,11 @@ public partial class InspectorPanel : UserControl
             case nameof(FadeOutBox) when Int(out int v) && v != tl.FadeOutFrames:
                 Apply("Change fade out", () => tl.FadeOutFrames = v);
                 break;
-            case nameof(FadeColorBox) when Color(out int c) && c != tl.FadeColor:
-                Apply("Change fade colour", () => tl.FadeColor = c);
+            case nameof(FadeInColorBox) when Color(out int c) && c != tl.FadeInColor:
+                Apply("Change fade-in colour", () => tl.FadeInColor = c);
+                break;
+            case nameof(FadeOutColorBox) when Color(out int c) && c != tl.FadeOutColor:
+                Apply("Change fade-out colour", () => tl.FadeOutColor = c);
                 break;
             default:
                 // Invalid or unchanged: show the current value again. Enter refreshes and

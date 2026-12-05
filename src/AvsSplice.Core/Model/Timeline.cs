@@ -23,12 +23,14 @@ public sealed class Timeline
     public int FadeInFrames { get; set; }
     /// <summary>Fade to colour at the very end (frames, 0 = none).</summary>
     public int FadeOutFrames { get; set; }
-    /// <summary>Colour for the global fades, 0xRRGGBB.</summary>
-    public int FadeColor { get; set; } = 0x000000;
+    /// <summary>Colour for the global fade in, 0xRRGGBB.</summary>
+    public int FadeInColor { get; set; } = 0x000000;
+    /// <summary>Colour for the global fade out, 0xRRGGBB.</summary>
+    public int FadeOutColor { get; set; } = 0x000000;
 
     /// <summary>
     /// Start frame of each main-track segment on the timeline, plus the total length.
-    /// Dissolves overlap neighbouring segments; cuts and fade-through-colour do not.
+    /// Dissolves overlap neighbouring segments; cuts and the fade transitions do not.
     /// </summary>
     public (int[] Starts, int Length) LayoutMain()
     {
@@ -294,14 +296,21 @@ public enum TransitionKind
     Cut,
     /// <summary>Cross-dissolve; overlaps the two segments by <see cref="Transition.Frames"/>.</summary>
     Dissolve,
-    /// <summary>Fade out to a colour then fade in from it; does not overlap.</summary>
-    FadeThroughColor,
+    /// <summary>Fade out to a colour then fade in from it ("FadeOut → FadeIn"); does not overlap.</summary>
+    FadeInFadeOut,
+    /// <summary>Fade out to a colour, then the next segment cuts in ("FadeOut → Cut"); does not overlap.</summary>
+    FadeOutCut,
+    /// <summary>Cut to the next segment, which then fades in from a colour ("Cut → FadeIn"); does not overlap.</summary>
+    CutFadeIn,
 }
 
 public sealed class Transition
 {
     public TransitionKind Kind { get; set; }
     public int Frames { get; set; } = 15;
-    /// <summary>Colour for <see cref="TransitionKind.FadeThroughColor"/>, 0xRRGGBB.</summary>
+    /// <summary>Colour for the fade kinds, 0xRRGGBB.</summary>
     public int Color { get; set; } = 0x000000;
+    /// <summary>Whether this kind fades through <see cref="Color"/> (all but cut and dissolve).</summary>
+    [JsonIgnore]
+    public bool UsesColor => Kind is TransitionKind.FadeInFadeOut or TransitionKind.FadeOutCut or TransitionKind.CutFadeIn;
 }

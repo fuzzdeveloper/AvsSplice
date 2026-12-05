@@ -143,7 +143,7 @@ public class GroupCoreTests
     public void Ungroup_RestoresTheContentAndTransition()
     {
         var p = Clips(100, 100, 100);
-        p.Timeline.Main[1].TransitionOut = new Transition { Kind = TransitionKind.FadeThroughColor, Frames = 5 };
+        p.Timeline.Main[1].TransitionOut = new Transition { Kind = TransitionKind.FadeInFadeOut, Frames = 5 };
         var t = Edits.AddText(p, 100, 100, "inside");
         var plan = Edits.PlanGroup(p, p.Timeline, [0, 1], [], [p.Timeline.Texts.IndexOf(t)], []);
         var clip = Edits.ApplyGroup(p, p.Timeline, plan)!;
@@ -154,7 +154,7 @@ public class GroupCoreTests
         Assert.Equal(3, p.Timeline.Main.Count);
         Assert.Empty(p.Groups);
         // The clip's transition is now on the restored last segment.
-        Assert.Equal(TransitionKind.FadeThroughColor, p.Timeline.Main[1].TransitionOut!.Kind);
+        Assert.Equal(TransitionKind.FadeInFadeOut, p.Timeline.Main[1].TransitionOut!.Kind);
         Assert.Equal(before, p.Timeline.LayoutMain().Length);
         var restored = Assert.Single(p.Timeline.Texts);
         Assert.Equal((100, 100), (restored.Start, restored.Length));

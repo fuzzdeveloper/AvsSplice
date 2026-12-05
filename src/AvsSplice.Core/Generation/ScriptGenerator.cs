@@ -642,15 +642,36 @@ public sealed class ScriptGenerator
                     length += curLen - n;
                     break;
                 }
-                case TransitionKind.FadeThroughColor when t!.Frames > 0:
+                case TransitionKind.FadeInFadeOut when t!.Frames > 0:
                 {
                     int nOut = Math.Min(t.Frames, prevLen);
                     int nIn = Math.Min(t.Frames, curLen);
                     if (nOut < t.Frames || nIn < t.Frames)
-                        Warn(ScriptProblemKind.Video, "", $"Fade between segments {i} and {i + 1} shortened (segments too short).");
+                        Warn(ScriptProblemKind.Video, "", $"FadeOut → FadeIn between segments {i} and {i + 1} shortened (segments too short).");
                     // The fade-out covers everything joined so far, so it needs a single clip to apply to.
                     if (tail.Count > 0 || dissolve != null) Flush();
                     head = $"{head}.FadeOut0({nOut}, color={Color(t.Color)})";
+                    tail.Add($"{sv}.FadeIn0({nIn}, color={Color(t.Color)})");
+                    length += curLen;
+                    break;
+                }
+                case TransitionKind.FadeOutCut when t!.Frames > 0:
+                {
+                    int nOut = Math.Min(t.Frames, prevLen);
+                    if (nOut < t.Frames)
+                        Warn(ScriptProblemKind.Video, "", $"FadeOut → Cut between segments {i} and {i + 1} shortened (segment too short).");
+                    // The fade-out covers everything joined so far, so it needs a single clip to apply to.
+                    if (tail.Count > 0 || dissolve != null) Flush();
+                    head = $"{head}.FadeOut0({nOut}, color={Color(t.Color)})";
+                    tail.Add(sv);
+                    length += curLen;
+                    break;
+                }
+                case TransitionKind.CutFadeIn when t!.Frames > 0:
+                {
+                    int nIn = Math.Min(t.Frames, curLen);
+                    if (nIn < t.Frames)
+                        Warn(ScriptProblemKind.Video, "", $"Cut → FadeIn between segments {i} and {i + 1} shortened (segment too short).");
                     tail.Add($"{sv}.FadeIn0({nIn}, color={Color(t.Color)})");
                     length += curLen;
                     break;
@@ -701,8 +722,8 @@ public sealed class ScriptGenerator
         {
             Line();
             Line("# ---- fades ----");
-            if (tl.FadeInFrames > 0) Line($"FadeIn0({Math.Min(tl.FadeInFrames, length)}, color={Color(tl.FadeColor)})");
-            if (tl.FadeOutFrames > 0) Line($"FadeOut0({Math.Min(tl.FadeOutFrames, length)}, color={Color(tl.FadeColor)})");
+            if (tl.FadeInFrames > 0) Line($"FadeIn0({Math.Min(tl.FadeInFrames, length)}, color={Color(tl.FadeInColor)})");
+            if (tl.FadeOutFrames > 0) Line($"FadeOut0({Math.Min(tl.FadeOutFrames, length)}, color={Color(tl.FadeOutColor)})");
         }
     }
 

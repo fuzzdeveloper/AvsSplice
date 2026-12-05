@@ -131,15 +131,20 @@ window integration in `MainWindow.Inspector.cs`)
   `ProjectRange` summary), Source range (In/Out) for main-track segments, audio and video
   overlays only, then a SemiBold Properties heading (kept on static overlays). Main-track Start
   comes from `CurrentTimeline.LayoutMain().Starts`; Start/Length are calculated. Multi-select
-  replaces the item panels with the summary.
+  replaces the item panels with the summary. **Transition to next segment** lists Cut,
+  Cut → FadeIn, FadeOut → Cut, FadeOut → FadeIn, Dissolve (overlap). For the three fade
+  kinds Frames is the length of the one or two fades; for Dissolve it is the overlap. The Colour
+  field is enabled for the three fade kinds only.
 - A group clip uses the same panel (`Segment N of M`) with a `GroupBlock` on top: `GroupStats`
   (counts, content length) + Open/Ungroup, then the clip fields, where `SegLabel` *is* the
   group's name. Source/crop/scaling rows are hidden and In/Out clamp to `GroupContentLength`.
 - Picking a timeline item drops the bin highlight when the item does not use that media
   (`DropMediaHighlightForTimelinePick`), so Media info describes the selection; `UpdateSourceTab`
   falls back to `_sourceMedia` so the Source tab never closes for it. The fades panel follows
-  `CurrentTimeline` and is headed `Group (label)` inside a group. Project format information
-  is hidden inside groups and shown only on the project timeline.
+  `CurrentTimeline` and is headed `Group (label)` inside a group. It uses the same four-column
+  rows as the transition fields: **Fade in** [frames] **Colour** [hex+picker], then **Fade out**
+  the same way, with independent colours (both default black). Project format information is
+  hidden inside groups and shown only on the project timeline.
 - Audio/overlay Out is calculated; editable audio Length uses `Edits.SetAudioLength` without
   moving Start/In. Static overlay heading/labels/fields collapse individually; Auto rows remove
   their space. Calculated fields are read-only, shaded, skipped by Tab and always refreshed by

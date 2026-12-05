@@ -139,7 +139,7 @@ public class GeneratorRuntimeTests(ITestOutputHelper output)
         p.Timeline.Main.Add(new Segment { Id = "s1", MediaId = a.Id, In = 30, Out = 149,
             TransitionOut = new Transition { Kind = TransitionKind.Dissolve, Frames = 15 } });
         p.Timeline.Main.Add(new Segment { Id = "s2", MediaId = b.Id, In = 0, Out = 89,
-            TransitionOut = new Transition { Kind = TransitionKind.FadeThroughColor, Frames = 10, Color = 0xFFFFFF } });
+            TransitionOut = new Transition { Kind = TransitionKind.FadeInFadeOut, Frames = 10, Color = 0xFFFFFF } });
         p.Timeline.Main.Add(new Segment { Id = "s3", MediaId = c.Id, In = 0, Out = 44 });
         p.Timeline.Main.Add(new Segment { Id = "s4", MediaId = a.Id, In = 600, Out = 659, Fit = FitMode.Fill });
         p.Timeline.FadeInFrames = 10;

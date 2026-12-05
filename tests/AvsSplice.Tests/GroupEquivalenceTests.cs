@@ -184,7 +184,7 @@ public class GroupEquivalenceTests(ITestOutputHelper output)
     /// Exercises what the fixtures only happen to hit: a dissolve inside a grouped run, a video
     /// overlay trimmed out of another clip, a box overlay, text with fades at its default anchor,
     /// two audio clips (one ducks the main-track audio via <c>MainVolume</c>, one in a second
-    /// lane), and a fade-through-colour on a plain clip outside any group.
+    /// lane), and a FadeOut → FadeIn on a plain clip outside any group.
     /// Every frame is compared: at 480x270 and 423 frames that is cheaper than sampling.
     /// </summary>
     /// <remarks>
@@ -335,7 +335,7 @@ public class GroupEquivalenceTests(ITestOutputHelper output)
         {
             Id = p.NewId("s"), MediaId = intro.Id, In = 0, Out = 89,
             TransitionOut = fadeIn
-                ? new Transition { Kind = TransitionKind.FadeThroughColor, Frames = 15, Color = 0x000000 }
+                ? new Transition { Kind = TransitionKind.FadeInFadeOut, Frames = 15, Color = 0x000000 }
                 : null,
         });
         tl.Main.Add(new Segment { Id = p.NewId("s"), MediaId = clip.Id, In = 0, Out = 184 });
@@ -394,15 +394,15 @@ public class GroupEquivalenceTests(ITestOutputHelper output)
         // No transition leaving this one: that boundary becomes the group clip's own, and a
         // transition there fades the group's composite (see the remarks above).
         tl.Main.Add(new Segment { Id = p.NewId("s"), MediaId = shortClip.Id, In = 0, Out = 117 });
-        // A fade-through-colour on a plain clip, outside any group: main track only, under the
+        // A FadeOut → FadeIn on a plain clip, outside any group: main track only, under the
         // text, so grouping cannot change it.
         tl.Main.Add(new Segment
         {
             Id = p.NewId("s"), MediaId = silentClip.Id, In = 0, Out = 89,
-            TransitionOut = new Transition { Kind = TransitionKind.FadeThroughColor, Frames = 15, Color = 0xDFFC12 },
+            TransitionOut = new Transition { Kind = TransitionKind.FadeInFadeOut, Frames = 15, Color = 0xDFFC12 },
         });
         tl.Main.Add(new Segment { Id = p.NewId("s"), MediaId = shortClip.Id, In = 40, Out = 89 });
-        // 185 + 118 - 20 + 90 + 50 = 423 frames (a fade-through-colour keeps its length).
+        // 185 + 118 - 20 + 90 + 50 = 423 frames (a FadeOut → FadeIn keeps its length).
 
         // A video overlay trimmed out of another clip's media.
         tl.Overlays.Add(new OverlayItem
@@ -442,7 +442,7 @@ public class GroupEquivalenceTests(ITestOutputHelper output)
             Assert.NotNull(clip);
             if (groupFadeOut > 0)
                 clip.TransitionOut = new Transition
-                { Kind = TransitionKind.FadeThroughColor, Frames = groupFadeOut, Color = 0x000000 };
+                { Kind = TransitionKind.FadeInFadeOut, Frames = groupFadeOut, Color = 0x000000 };
 
             if (nested)
             {

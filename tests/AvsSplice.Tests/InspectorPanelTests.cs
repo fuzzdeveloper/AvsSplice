@@ -97,7 +97,11 @@ public class InspectorPanelTests
         inspector.RefreshInspector();
         inspector.RefreshMotionAtPlayhead();
         Assert.NotNull(inspector.FindName("SegmentGroup"));
-        Assert.NotNull(inspector.FindName("FadeColorBox"));
+        Assert.NotNull(inspector.FindName("FadeInColorBox"));
+        Assert.NotNull(inspector.FindName("FadeOutColorBox"));
+        var kinds = (ComboBox)inspector.FindName("TransKind");
+        Assert.Equal(["Cut", "CutFadeIn", "FadeOutCut", "FadeInFadeOut", "Dissolve"],
+            kinds.Items.OfType<ComboBoxItem>().Select(i => (string)i.Tag));
     });
 
     private static object Field(MainWindow window, string name) =>

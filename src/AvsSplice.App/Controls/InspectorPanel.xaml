@@ -122,7 +122,7 @@
                     <TextBox Grid.Row="5" Grid.Column="3" x:Name="SegOut" Style="{StaticResource InspectorBox}" ToolTip="Where to end playback of source (decrease to trim end)" />
                     <TextBlock Grid.Row="6" Grid.ColumnSpan="4" Text="Properties" FontWeight="SemiBold" Margin="0,8,0,2" />
                     <TextBlock Grid.Row="7" x:Name="SegEmptyColorLabel" Style="{StaticResource InspectorLabel}" Text="Colour" Visibility="Collapsed" />
-                    <ctl:ColorHexBox Grid.Row="7" Grid.Column="1" x:Name="SegEmptyColor" Style="{StaticResource ColorInspectorBox}" Visibility="Collapsed" ToolTip="Empty clip fill colour, hex (000000 = black, FFFFFF = white)" />
+                    <ctl:ColorHexBox Grid.Row="7" Grid.Column="1" x:Name="SegEmptyColor" Style="{StaticResource ColorInspectorBox}" Visibility="Collapsed" ToolTip="Empty clip fill colour, hex (eg: 000000 = black, FFFFFF = white)" />
                     <TextBlock Grid.Row="7" Style="{StaticResource InspectorLabel}" Text="Speed" />
                     <TextBox Grid.Row="7" Grid.Column="1" x:Name="SegSpeed" Style="{StaticResource InspectorBox}"
                              ToolTip="1 = normal, 2 = twice as fast, 0.5 = half speed (frames are dropped or repeated; the audio pitch changes – set the volume to 0 to mute it)" />
@@ -152,13 +152,15 @@
                     <TextBlock Grid.Row="12" Style="{StaticResource InspectorLabel}" Text="Type" />
                     <ComboBox Grid.Row="12" Grid.Column="1" Grid.ColumnSpan="3" x:Name="TransKind" Margin="0,3" SelectionChanged="OnTransKindChanged">
                         <ComboBoxItem Content="Cut" Tag="Cut" />
+                        <ComboBoxItem Content="Cut → FadeIn" Tag="CutFadeIn" />
+                        <ComboBoxItem Content="FadeOut → Cut" Tag="FadeOutCut" />
+                        <ComboBoxItem Content="FadeOut → FadeIn" Tag="FadeInFadeOut" />
                         <ComboBoxItem Content="Dissolve (overlap)" Tag="Dissolve" />
-                        <ComboBoxItem Content="Fade through colour" Tag="FadeThroughColor" />
                     </ComboBox>
                     <TextBlock Grid.Row="13" x:Name="TransLengthLabel" Style="{StaticResource InspectorLabel}" Text="Frames" />
                     <TextBox Grid.Row="13" Grid.Column="1" x:Name="TransFrames" Style="{StaticResource InspectorBox}" />
                     <TextBlock Grid.Row="13" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Colour" />
-                    <ctl:ColorHexBox Grid.Row="13" Grid.Column="3" x:Name="TransColor" Style="{StaticResource ColorInspectorBox}" ToolTip="Hex colour, e.g. 000000 (black) or FFFFFF (white)" />
+                    <ctl:ColorHexBox Grid.Row="13" Grid.Column="3" x:Name="TransColor" Style="{StaticResource ColorInspectorBox}" ToolTip="Hex colour (eg: 000000 = black, FFFFFF = white)" />
                     </Grid>
                     <Button HorizontalAlignment="Left" Margin="0,10,0,0" x:Name="SegmentCodeButton" Style="{StaticResource BarButton}" Content="Custom AviSynth code" Click="OnEditItemCustomCode"
                             ToolTip="Edit the code that runs on this item's own contribution, before it is joined or composited" />
@@ -391,15 +393,17 @@
             <GroupBox x:Name="ProjectPanel" Header="Project" Padding="6" Margin="0,0,0,8">
                 <StackPanel>
                     <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Grid.ColumnSpan="2" x:Name="ProjectFormatText" TextWrapping="Wrap" Margin="0,0,0,4" />
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.ColumnSpan="4" x:Name="ProjectFormatText" TextWrapping="Wrap" Margin="0,0,0,4" />
                         <TextBlock Grid.Row="1" Style="{StaticResource InspectorLabel}" Text="Fade in" />
-                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="FadeInBox" Style="{StaticResource InspectorBox}" ToolTip="Fade in from the fade colour at the start" />
+                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="FadeInBox" Style="{StaticResource InspectorBox}" ToolTip="Fade in from the fade-in colour at the start" />
+                        <TextBlock Grid.Row="1" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Colour" />
+                        <ctl:ColorHexBox Grid.Row="1" Grid.Column="3" x:Name="FadeInColorBox" Style="{StaticResource ColorInspectorBox}" ToolTip="Fade-in colour, hex (eg: 000000 = black, FFFFFF = white)" />
                         <TextBlock Grid.Row="2" Style="{StaticResource InspectorLabel}" Text="Fade out" />
-                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="FadeOutBox" Style="{StaticResource InspectorBox}" ToolTip="Fade out to the fade colour at the end" />
-                        <TextBlock Grid.Row="3" Style="{StaticResource InspectorLabel}" Text="Fade colour" />
-                        <ctl:ColorHexBox Grid.Row="3" Grid.Column="1" x:Name="FadeColorBox" Style="{StaticResource ColorInspectorBox}" ToolTip="Hex colour, e.g. 000000" />
+                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="FadeOutBox" Style="{StaticResource InspectorBox}" ToolTip="Fade out to the fade-out colour at the end" />
+                        <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Colour" />
+                        <ctl:ColorHexBox Grid.Row="2" Grid.Column="3" x:Name="FadeOutColorBox" Style="{StaticResource ColorInspectorBox}" ToolTip="Fade-out colour, hex (eg: 000000 = black, FFFFFF = white)" />
                     </Grid>
                     <StackPanel Margin="0,10,0,0" x:Name="ProjectWideButtons" Orientation="Horizontal">
                         <Button HorizontalAlignment="Left" x:Name="ProjectOpeningCodeButton" Style="{StaticResource BarButton}" Content="Custom AviSynth code" Click="OnProjectCustomCode" />

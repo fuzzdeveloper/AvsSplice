@@ -43,7 +43,7 @@ public class CoreModelTests
             Main =
             {
                 new Segment { Id = "s1", In = 0, Out = 99, TransitionOut = new Transition { Kind = TransitionKind.Dissolve, Frames = 10 } },
-                new Segment { Id = "s2", In = 0, Out = 49, TransitionOut = new Transition { Kind = TransitionKind.FadeThroughColor, Frames = 5 } },
+                new Segment { Id = "s2", In = 0, Out = 49, TransitionOut = new Transition { Kind = TransitionKind.FadeInFadeOut, Frames = 5 } },
                 new Segment { Id = "s3", In = 10, Out = 19 },
             },
         };
@@ -393,7 +393,7 @@ public class ScriptGeneratorTests
         p.Timeline.Main.Add(new Segment { Id = "s1", MediaId = "m1", In = 100, Out = 199,
             TransitionOut = new Transition { Kind = TransitionKind.Dissolve, Frames = 10 } });
         p.Timeline.Main.Add(new Segment { Id = "s2", MediaId = "m2", In = 0, Out = 59,
-            TransitionOut = new Transition { Kind = TransitionKind.FadeThroughColor, Frames = 8 } });
+            TransitionOut = new Transition { Kind = TransitionKind.FadeInFadeOut, Frames = 8 } });
         p.Timeline.Main.Add(new Segment { Id = "s3", MediaId = "m1", In = 300, Out = 329 });
         p.Timeline.FadeInFrames = 5;
         p.Timeline.FadeOutFrames = 15;

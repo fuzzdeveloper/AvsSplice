@@ -41,6 +41,44 @@ public class ScriptLayoutTests
         Assert.EndsWith("return last\r\n", g.Text);
     }
 
+    /// <summary>Four 20-frame empty clips: FadeOut→Cut, Cut→FadeIn, FadeOut→FadeIn, then a cut.</summary>
+    private static Project FadeJoins()
+    {
+        var p = new Project { Settings = new() { Width = 96, Height = 64, PixelType = PixelType.RGB32 } };
+        for (int i = 0; i < 4; i++) Edits.AddEmptyClip(p, length: 20, color: i * 0x101010);
+        var main = p.Timeline.Main;
+        main[0].TransitionOut = new() { Kind = TransitionKind.FadeOutCut, Frames = 5, Color = 0x123456 };
+        main[1].TransitionOut = new() { Kind = TransitionKind.CutFadeIn, Frames = 4, Color = 0x654321 };
+        main[2].TransitionOut = new() { Kind = TransitionKind.FadeInFadeOut, Frames = 3, Color = 0xABCDEF };
+        return p;
+    }
+
+    [Fact]
+    public void FadeTransitions_EmitOnlyTheirOwnSideAndKeepTheLength()
+    {
+        var p = FadeJoins();
+        var g = ScriptGenerator.Generate(p);
+        Assert.Empty(g.Errors);
+        Assert.Contains("avssplice_seg_1.FadeOut0(5, color=$123456) ++ avssplice_seg_2 ++ avssplice_seg_3.FadeIn0(4, color=$654321)", g.Text);
+        Assert.Contains("last.FadeOut0(3, color=$ABCDEF) ++ avssplice_seg_4.FadeIn0(3, color=$ABCDEF)", g.Text);
+        // Fades never overlap, so the full concatenation length is kept.
+        Assert.Equal(80, g.FrameCount);
+        Assert.Equal(p.Timeline.LayoutMain().Length, g.FrameCount);
+    }
+
+    [Fact]
+    public void GlobalFades_UseTheirOwnColours()
+    {
+        var p = FadeJoins();
+        p.Timeline.FadeInFrames = 6;
+        p.Timeline.FadeOutFrames = 7;
+        p.Timeline.FadeInColor = 0x112233;
+        p.Timeline.FadeOutColor = 0x445566;
+        var g = ScriptGenerator.Generate(p);
+        Assert.Contains("FadeIn0(6, color=$112233)", g.Text);
+        Assert.Contains("FadeOut0(7, color=$445566)", g.Text);
+    }
+
     [Fact]
     public void Runtime_MergedJoins_RenderTheSameFramesAsPairwiseJoins()
     {
