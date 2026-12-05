@@ -61,6 +61,30 @@ public sealed class Project
     /// <summary>Every timeline in the project: the main one plus each group's contents.</summary>
     public IEnumerable<Timeline> AllTimelines() => new[] { Timeline }.Concat(Groups.Select(g => g.Content));
 
+    /// <summary>
+    /// The first real media clip on a main track (the project timeline by default), recursing
+    /// into groups: empty clips and nested groups that hold only empty clips are skipped, and
+    /// missing media or repeated/cyclic group ids do not count. Used for a group's timeline
+    /// colour and for the suggested export name of an unsaved project.
+    /// </summary>
+    public MediaItem? FirstMedia(Timeline? timeline = null) => FirstMedia(timeline ?? Timeline, []);
+
+    private MediaItem? FirstMedia(Timeline tl, HashSet<string> seen)
+    {
+        foreach (var seg in tl.Main)
+        {
+            if (seg.IsEmpty) continue;
+            if (seg.GroupId is { } id)
+            {
+                if (!seen.Add(id) || FindGroup(id) is not { } group) continue;
+                if (FirstMedia(group.Content, seen) is { } nested) return nested;
+                continue;
+            }
+            if (FindMedia(seg.MediaId) is { } media) return media;
+        }
+        return null;
+    }
+
     /// <summary>Creates a short id unique within this project ("m1", "s3", …).</summary>
     public string NewId(string prefix)
     {

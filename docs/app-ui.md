@@ -425,6 +425,9 @@ item's lane keeps other items, and the height follows.
   (libx264 / libx265 / libvpx-vp9 / libsvtav1 / libaom-av1), quality,
   preset/speed, x264 tune, audio, then container, Save as and Range. Column 2 uses per-row child
   layouts; individual controls within those layouts need not align across rows.
+  Save as defaults to the project file name, or for an unsaved project to the first real
+  video-lane clip's file name with `-exported` (`Project.FirstMedia`, so empty clips and
+  groups holding only empty clips are skipped), falling back to `video`.
   CRF slider (0–51 for x264/x265, 0–63 otherwise) has changing quality hints for every encoder.
   Approximate bucket boundaries (visually lossless / high / good / smaller-file): x264
   18/22/26/30, x265 23/27/31/35, AOM/SVT 21/28/37/47, VP9 23/30/36/42, interpolated from

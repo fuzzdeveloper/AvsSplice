@@ -1087,31 +1087,10 @@ public sealed class TimelineView : FrameworkElement
     /// nested groups), so a scene sitting in a group still reads as that scene's footage.
     /// Falls back to <see cref="GroupBrush"/> when the group has no media clip.
     /// </summary>
-    private Brush GroupBrushFor(Segment clip) =>
-        (clip.GroupId is { } id ? GroupMediaBrush(_project, id, []) : null) ?? GroupBrush;
-
-    /// <summary>
-    /// Resolves the media colour a group would show, or null when it has no real media (the
-    /// group then uses <see cref="GroupBrush"/>). A nested group that itself has only empty
-    /// clips is skipped so a parent group can use the next real clip, matching how an empty
-    /// clip is skipped inside a group. Missing media and repeated/cyclic group ids are skipped
-    /// as well.
-    /// </summary>
-    private static Brush? GroupMediaBrush(Project? project, string groupId, HashSet<string> seen)
+    private Brush GroupBrushFor(Segment clip)
     {
-        if (!seen.Add(groupId) || project?.FindGroup(groupId) is not { } group) return null;
-        foreach (var item in group.Content.Main)
-        {
-            if (item.IsEmpty) continue;
-            if (item.IsGroup)
-            {
-                if (GroupMediaBrush(project, item.GroupId!, seen) is { } nested) return nested;
-                continue;
-            }
-            if (project.FindMedia(item.MediaId) is { } media)
-                return SegmentBrush(media.Id, media.Kind);
-        }
-        return null;
+        if (clip.GroupId is not { } id || _project?.FindGroup(id) is not { } group) return GroupBrush;
+        return _project.FirstMedia(group.Content) is { } media ? SegmentBrush(media.Id, media.Kind) : GroupBrush;
     }
 
     private static readonly Dictionary<string, Brush> SegmentBrushes = [];

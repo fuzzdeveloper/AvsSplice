@@ -56,7 +56,7 @@ public class TimelineColoursTests
     {
         // g1 has only a blank clip and g2 has only g1, so neither has a media colour.
         var project = NestedEmptyGroupProject(realMediaAfterChild: false);
-        Assert.Null(GroupColour(project, "g2"));
+        Assert.Equal(DefaultGroupColour(), GroupColour(project, "g2"));
     }
 
     [Fact]
@@ -94,15 +94,39 @@ public class TimelineColoursTests
         };
         if (realMediaAfterChild) parent.Content.Main.Add(new Segment { Id = "s3", MediaId = "m1" });
         project.Groups.Add(parent);
+        // A main-track clip draws the group, so the colour lookup has something to resolve.
+        project.Timeline.Main.Add(new Segment { Id = "s4", GroupId = "g2" });
         return project;
     }
 
-    /// <summary>The media colour a group resolves to, or null for the default group colour.</summary>
-    private static Color? GroupColour(Project project, string groupId)
+    /// <summary>The colour the group's clip draws with (the default group colour when it has no media).</summary>
+    private static Color GroupColour(Project project, string groupId) =>
+        OnSta(() =>
+        {
+            var view = new TimelineView { Project = project };
+            var clip = project.Timeline.Main.First(s => s.GroupId == groupId);
+            var method = typeof(TimelineView).GetMethod("GroupBrushFor", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            return ((SolidColorBrush)method.Invoke(view, [clip])!).Color;
+        });
+
+    /// <summary>The colour a group clip falls back to when it holds no real media.</summary>
+    private static Color DefaultGroupColour() => OnSta(() =>
     {
-        var method = typeof(TimelineView).GetMethod("GroupMediaBrush", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var brush = (SolidColorBrush?)method.Invoke(null, [project, groupId, new HashSet<string>()]);
-        return brush?.Color;
+        var field = typeof(TimelineView).GetField("GroupBrush", BindingFlags.Static | BindingFlags.NonPublic)!;
+        return ((SolidColorBrush)field.GetValue(null)!).Color;
+    });
+
+    /// <summary>WPF needs STA: the timeline control is a <see cref="FrameworkElement"/>.</summary>
+    private static T OnSta<T>(Func<T> func)
+    {
+        T result = default!;
+        Exception? error = null;
+        var thread = new Thread(() => { try { result = func(); } catch (Exception ex) { error = ex; } });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "STA test timed out");
+        if (error != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+        return result;
     }
 
     private static Color Colour(string id, MediaKind kind)

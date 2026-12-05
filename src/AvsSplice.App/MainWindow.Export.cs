@@ -12,7 +12,11 @@ public partial class MainWindow
         Preview.Stop();
         var fps = _project.Settings.Fps;
         var g = ScriptGenerator.Generate(_project, GeneratorOptions());
-        string baseName = _projectPath != null ? Path.GetFileNameWithoutExtension(_projectPath) : "video";
+        // An unsaved project has no name, so suggest the first clip's file name (empty clips and
+        // empty groups skipped) rather than a generic "video".
+        string baseName = _projectPath != null ? Path.GetFileNameWithoutExtension(_projectPath)
+            : _project.FirstMedia() is { } first ? Path.GetFileNameWithoutExtension(first.Path) + "-exported"
+            : "video";
         string baseDir = _projectPath != null ? Path.GetDirectoryName(_projectPath)!
             : _project.Media.FirstOrDefault() is { } m ? Path.GetDirectoryName(m.Path)!
             : Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);

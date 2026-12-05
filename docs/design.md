@@ -6,6 +6,14 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Unsaved-project export name (implemented). Exporting a project with no file no longer suggests the
+plain `video` name: it uses the first real video-lane clip's file name plus `-exported` (e.g.
+`clip-exported.mp4`), falling back to `video` when the lane has only empty clips/empty groups.
+The lookup is `Project.FirstMedia` in Core – the same recursion the group timeline colour already
+needed – so `TimelineView.GroupBrushFor` and the colour tests now use it instead of a private
+`GroupMediaBrush`; both behaviours were unchanged, and `FirstMedia` has its own Core tests. All
+641 tests pass; the Save-as suggestion itself is a real-app check left for the user.
+
 Explorer files dropped on the timeline's video track (implemented; UI review left to user).
 `TimelineView` now accepts a `FileDrop` on the main track and raises `FilesDropped(paths, index)`,
 drawing the same insertion line a media-bin drop shows (no length outline); drops on the audio,
