@@ -33,6 +33,7 @@ public partial class PreviewPanel : UserControl
     private WriteableBitmap? _bitmap;
     private int _currentFrame;
     private bool _suppressScrub;
+    private bool _muted;
     private int _openSequence;
     private int? _markIn, _markOut;
 
@@ -60,11 +61,12 @@ public partial class PreviewPanel : UserControl
         CompositionTarget.Rendering += OnRendering;
         PreviewImage.SizeChanged += (_, _) => DrawSelection();
         UpdateTransport();
+        UpdateMuteButton();
     }
 
     /// <summary>Raised whenever the displayed/current frame changes (seek or playback).</summary>
     public event Action<int>? FrameChanged;
-    /// <summary>Raised when the volume slider moves.</summary>
+    /// <summary>Raised when the volume slider moves (not when mute toggles).</summary>
     public event Action<double>? VolumeChanged;
     /// <summary>Raised when a selection drag ends (new model X/Y in project pixels).</summary>
     public event Action<double, double>? DragCompleted;
@@ -89,7 +91,34 @@ public partial class PreviewPanel : UserControl
     public double Volume
     {
         get => VolumeSlider.Value;
-        set => VolumeSlider.Value = value;
+        set
+        {
+            VolumeSlider.Value = value;
+            ApplyVolume();
+        }
+    }
+
+    /// <summary>
+    /// Silences preview audio without touching <see cref="Volume"/>; unmuting restores that level.
+    /// </summary>
+    public bool Muted
+    {
+        get => _muted;
+        set
+        {
+            if (_muted == value) return;
+            _muted = value;
+            UpdateMuteButton();
+            ApplyVolume();
+        }
+    }
+
+    private void ApplyVolume() => _engine.Volume = (float)(_muted ? 0 : VolumeSlider.Value);
+
+    private void UpdateMuteButton()
+    {
+        MuteButton.Content = _muted ? "🔇" : "🔊";
+        MuteButton.ToolTip = _muted ? "Unmute" : "Mute";
     }
 
     public string Badge
@@ -267,7 +296,7 @@ public partial class PreviewPanel : UserControl
         else
         {
             if (_currentFrame >= _info.FrameCount - 1) _currentFrame = 0;
-            _engine.Volume = (float)VolumeSlider.Value;
+            ApplyVolume();
             _engine.Play(_currentFrame);
         }
         UpdateTransport();
@@ -798,9 +827,11 @@ public partial class PreviewPanel : UserControl
 
     private void OnVolumeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        _engine.Volume = (float)e.NewValue;
+        ApplyVolume();
         VolumeChanged?.Invoke(e.NewValue);
     }
+
+    private void OnMuteClick(object sender, RoutedEventArgs e) => Muted = !Muted;
 
     private void OnFrameBoxKeyDown(object sender, KeyEventArgs e)
     {

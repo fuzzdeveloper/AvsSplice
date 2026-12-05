@@ -336,7 +336,11 @@ item's lane keeps other items, and the height follows.
 (`Preview/`, `Controls/PreviewPanel`)
 
 - `PreviewPanel`: wraps `PreviewEngine` + transport (play, step, frame box, scrubber with in/out
-  marks, volume, zoom) and `Timecode.Format`. The picture has a `SelectionCanvas` in its scroll
+  marks, volume, zoom) and `Timecode.Format`. Both sliders are `IsMoveToPointEnabled`, so a
+  track click seeks/jumps to that position. The 🔇/🔊 button left of the volume slider is an
+  independent mute: it sets the engine volume to 0 without moving the slider (`PreviewPanel.Muted`,
+  session-only, not saved in settings), and unmuting re-applies the slider level; moving the
+  slider while muted does not unmute. The picture has a `SelectionCanvas` in its scroll
   content: `SetDragTarget(PreviewDragTarget?)` draws the selected overlay/text box and handles
   move drags (Ctrl axis lock, Escape cancel), raising `DragCompleted(x, y)` only on mouse-up.
   A `Resizable` target (overlays only – text size comes from its style) also gets eight 8 px

@@ -24,9 +24,12 @@
                     <TextBlock x:Name="TimecodeText" FontFamily="Consolas" Margin="0,0,8,0" />
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <TextBlock Text="🔊" Margin="6,0,4,0" />
+                    <!-- Mute is independent of the slider: it silences output without moving the level. -->
+                    <Button x:Name="MuteButton" Style="{DynamicResource TransportButton}" Content="🔊"
+                            MinWidth="24" Margin="6,0,4,0" ToolTip="Mute" Click="OnMuteClick" />
                     <Slider x:Name="VolumeSlider" Width="80" Minimum="0" Maximum="1" Value="1" Focusable="False"
-                            ValueChanged="OnVolumeChanged" VerticalAlignment="Center" />
+                            IsMoveToPointEnabled="True" ValueChanged="OnVolumeChanged" VerticalAlignment="Center"
+                            ToolTip="Volume" />
                 </StackPanel>
                 <Grid Margin="6,0" VerticalAlignment="Center">
                     <!-- In/out range marker drawn behind the slider track. -->
