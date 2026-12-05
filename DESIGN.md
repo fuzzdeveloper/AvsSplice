@@ -73,7 +73,8 @@ through editor interfaces; the shell owns project context, undo and coordination
 - Shell: media bin left, Preview / Script / Source tabs centre, inspector right,
   timeline below. Preview and Source share one transport/engine but remember separate
   frame positions. Source provides normalized in/out editing; audio-only Source plays
-  without video trim controls. Double-clicking a group opens its contents.
+  without video trim controls. Double-clicking a group opens its contents. Preview speed
+  is adjustable and survives pauses; audio plays only at 1×.
 - The same editor handles the project and open groups via CurrentTimeline. Breadcrumbs
   navigate ancestors; playheads map through trim/speed/loops, while zoom/scroll restore.
   Save and export always generate the whole project, even while editing a group.

@@ -51,6 +51,7 @@ internal sealed class PreviewEngine : IDisposable
     private volatile int _playTargetFrame;
     private readonly Stopwatch _clock = new();
     private float _volume = 1f;
+    private volatile float _rate = 1f;
 
     // Audio device: created (initialising WASAPI costs ~250–350 ms) on a background thread
     // when a script is opened, then kept across pauses, seeks and edits. Re-creating it per
@@ -88,6 +89,21 @@ internal sealed class PreviewEngine : IDisposable
     {
         get => _volume;
         set { _volume = value; lock (_audioLock) _audio?.Volume = value; }
+    }
+
+    public const float MinPlaybackRate = 0.125f;
+    public const float MaxPlaybackRate = 8f;
+
+    /// <summary>
+    /// Preview speed multiplier. Audio only plays at 1× (there is no tempo shifting, so other
+    /// rates would play pitch-shifted or drift out of sync); they drive the clock silently.
+    /// Changing it during playback is the caller's business: restart playback at the current
+    /// frame so the new rate is anchored there.
+    /// </summary>
+    public float PlaybackRate
+    {
+        get => _rate;
+        set => _rate = Math.Clamp(value, MinPlaybackRate, MaxPlaybackRate);
     }
 
     // ---- Opening ---------------------------------------------------------
@@ -342,6 +358,7 @@ internal sealed class PreviewEngine : IDisposable
         AudioOutput? audio;
         lock (_audioLock) audio = _audio;
         if (info == null || audio == null || !info.HasAudio) return;
+        if (Math.Abs(_rate - 1f) > 0.0001f) return; // silent at other speeds, see PlaybackRate
         long startSample = (long)Math.Round(_playStartFrame * (double)info.AudioRate * info.FpsDenominator / info.FpsNumerator);
         try
         {
@@ -364,7 +381,7 @@ internal sealed class PreviewEngine : IDisposable
             var audio = _audio;
             if (audio is { IsRunning: true }) seconds = audio.PlayedSeconds;
         }
-        return _playStartFrame + (int)Math.Floor(seconds * info.FpsNumerator / info.FpsDenominator);
+        return _playStartFrame + (int)Math.Floor(seconds * _rate * info.FpsNumerator / info.FpsDenominator);
     }
 
     // ---- Presentation (UI thread) ----------------------------------------

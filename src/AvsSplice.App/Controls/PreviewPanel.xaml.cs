@@ -86,6 +86,12 @@ public partial class PreviewPanel : UserControl
     public int CurrentFrame => _currentFrame;
     public bool IsPlaying => _engine.IsPlaying;
 
+    /// <summary>Raised when the preview speed actually changes (keyboard or menu).</summary>
+    public event Action<float>? PlaybackRateChanged;
+
+    /// <summary>Current preview speed multiplier (1 = normal, audio plays only at 1×).</summary>
+    public float PlaybackRate => _engine.PlaybackRate;
+
     public PreviewMatrix Matrix { get => _engine.Matrix; set => _engine.Matrix = value; }
 
     public double Volume
@@ -121,15 +127,34 @@ public partial class PreviewPanel : UserControl
         MuteButton.ToolTip = _muted ? "Unmute" : "Mute";
     }
 
+    /// <summary>Text of the overlay in the picture's top-left corner ("Timeline", "Source: …").
+    /// A preview speed other than 1× is appended to it; see <see cref="UpdateBadge"/>.</summary>
     public string Badge
     {
-        get => ModeBadge.Text;
+        get => _badge;
         set
         {
-            ModeBadge.Text = value;
-            ModeBadge.Visibility = string.IsNullOrEmpty(value) ? Visibility.Collapsed : Visibility.Visible;
+            _badge = value;
+            UpdateBadge();
         }
     }
+
+    private string _badge = "";
+
+    private void UpdateBadge()
+    {
+        float rate = _engine.PlaybackRate;
+        bool sped = Math.Abs(rate - 1f) > 0.0001f;
+        string text = sped && _badge.Length > 0 ? _badge + "  Rate: " + FormatRate(rate) + "×" : _badge;
+        ModeBadge.Text = text;
+        ModeBadge.ToolTip = sped
+            ? "Preview speed is not 1×, so audio is off (Ctrl+Down / Ctrl+Up to change it, Ctrl+R for 1×)."
+            : null;
+        ModeBadge.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    internal static string FormatRate(float rate) =>
+        rate.ToString("G", System.Globalization.CultureInfo.InvariantCulture);
 
     public bool ZoomFit
     {
@@ -278,6 +303,25 @@ public partial class PreviewPanel : UserControl
 
     public void Step(int delta) => Seek(_currentFrame + delta);
 
+    /// <summary>
+    /// Changes the preview speed. Playback is restarted at the frame on screen so the new rate
+    /// is anchored there (and so audio starts/stops as it crosses 1×); paused playback just
+    /// takes the rate for the next play.
+    /// </summary>
+    public void SetPlaybackRate(float rate)
+    {
+        rate = Math.Clamp(rate, PreviewEngine.MinPlaybackRate, PreviewEngine.MaxPlaybackRate);
+        if (Math.Abs(rate - _engine.PlaybackRate) < 0.0001f) return;
+        bool wasPlaying = _engine.IsPlaying;
+        int at = Math.Clamp(_currentFrame, 0, Math.Max(0, (_info?.FrameCount ?? 1) - 2));
+        if (wasPlaying) _engine.Stop();
+        _engine.PlaybackRate = rate;
+        UpdateBadge();
+        PlaybackRateChanged?.Invoke(_engine.PlaybackRate);
+        if (wasPlaying) _engine.Play(at);
+        UpdateTransport();
+    }
+
     public void Stop()
     {
         if (!_engine.IsPlaying) return;
@@ -317,6 +361,9 @@ public partial class PreviewPanel : UserControl
             case Key.Right: Step(ctrl ? FramesForSeconds(10) : shift ? FramesForSeconds(1) : 1); return true;
             case Key.Home: Seek(0); return true;
             case Key.End: Seek(int.MaxValue); return true;
+            case Key.Up when ctrl: SetPlaybackRate(_engine.PlaybackRate * 2); return true;
+            case Key.Down when ctrl: SetPlaybackRate(_engine.PlaybackRate / 2); return true;
+            case Key.R when ctrl: SetPlaybackRate(1f); return true;
             case Key.J when ctrl:
                 FrameBox.Focus();
                 FrameBox.SelectAll();

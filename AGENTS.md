@@ -37,6 +37,11 @@ examples are not proof of Windows runtime behaviour.
 ## Working rules
 
 - OK to force-close all running AvsSplice App/Host instances before build/test.
+- When finalising changes, build the whole solution (`dotnet build AvsSplice.slnx`,
+  as `make.bat` does), not a single project. Only the solution build selects the x64
+  platform and writes the output that is actually run (`bin/x64/Debug/...`); a bare
+  `dotnet build <project>.csproj` goes to `bin/Debug/...` and leaves the app stale.
+  Also close any running instance first so the old DLL is not kept loaded.
 - Never simulate mouse drags. Leave drag checks and other difficult UI checks to
   the user; ask before taking over keyboard/mouse and stop if asked.
 - Do not scan outside the repository without asking. Do not read private todo

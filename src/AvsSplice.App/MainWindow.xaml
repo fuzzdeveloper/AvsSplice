@@ -62,14 +62,14 @@
                 <MenuItem x:Name="EditPaste" Header="_Paste" InputGestureText="Ctrl+V" Click="OnPasteTimelineItem" />
                 <MenuItem x:Name="EditDuplicate" Header="_Duplicate" InputGestureText="Ctrl+D" Click="OnDuplicateTimelineItem" />
                 <Separator />
-                <MenuItem x:Name="EditAddEmptyClip" Header="Add _empty clip" InputGestureText="E" Click="OnAddEmptyClip" />
+                <MenuItem x:Name="EditAddEmptyClip" Header="Add _empty clip" Click="OnAddEmptyClip" />
                 <MenuItem x:Name="EditAddText" Header="Add _text at playhead" InputGestureText="T" Click="OnAddText" />
                 <MenuItem x:Name="EditAddOverlay" Header="Add _overlay from selected media" Click="OnAddOverlay" />
-                <MenuItem x:Name="EditAddBox" Header="Add _box at playhead" InputGestureText="B" Click="OnAddBox" />
-                <MenuItem x:Name="EditAddBlur" Header="Add bl_ur box at playhead" InputGestureText="U" Click="OnAddBlur" />
+                <MenuItem x:Name="EditAddBox" Header="Add _box at playhead" Click="OnAddBox" />
+                <MenuItem x:Name="EditAddBlur" Header="Add bl_ur box at playhead" Click="OnAddBlur" />
                 <Separator />
                 <MenuItem Header="_Delete selected" InputGestureText="Del" Click="OnDeleteSegment" />
-                <MenuItem Header="_Split at playhead" InputGestureText="S" Click="OnSplit" />
+                <MenuItem Header="_Split at playhead" InputGestureText="Ctrl+K" Click="OnSplit" />
                 <MenuItem x:Name="EditGroup" Header="_Group selection" InputGestureText="Ctrl+G" Click="OnGroupSelection" />
                 <MenuItem x:Name="EditUngroup" Header="_Ungroup" InputGestureText="Ctrl+Shift+G" Click="OnUngroup" />
             </MenuItem>
@@ -89,6 +89,10 @@
                 </MenuItem>
                 <MenuItem x:Name="ZoomFitItem" Header="_Fit preview to window" IsCheckable="True" IsChecked="True" Click="OnZoomFit" />
                 <MenuItem Header="_Reload preview" InputGestureText="F5" Click="OnReload" />
+                <Separator />
+                <MenuItem Header="Playback _slower" InputGestureText="Ctrl+Down" Click="OnSlowerPlayback" />
+                <MenuItem Header="Playback _faster" InputGestureText="Ctrl+Up" Click="OnFasterPlayback" />
+                <MenuItem Header="_Normal playback speed" InputGestureText="Ctrl+R" Click="OnNormalPlaybackSpeed" />
             </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="_Help…" InputGestureText="F1" Click="OnHelp" />
@@ -185,10 +189,10 @@
                         <Button Style="{StaticResource BarButton}" x:Name="AddButton" Content="Add ▾" Click="OnAddButtonClick" ToolTip="Add an empty clip, text, a box, a blur box, or the selected media as an overlay or audio">
                             <Button.ContextMenu>
                                 <ContextMenu x:Name="AddMenu" Opened="OnAddMenuOpened">
-                                    <MenuItem x:Name="AddMenuEmpty" Header="_Empty clip" InputGestureText="E" Click="OnAddEmptyClip" />
+                                    <MenuItem x:Name="AddMenuEmpty" Header="_Empty clip" Click="OnAddEmptyClip" />
                                     <MenuItem x:Name="AddMenuText" Header="_Text" InputGestureText="T" Click="OnAddText" />
-                                    <MenuItem x:Name="AddMenuBox" Header="_Box" InputGestureText="B" Click="OnAddBox" />
-                                    <MenuItem x:Name="AddMenuBlur" Header="B_lur box" InputGestureText="U" Click="OnAddBlur" />
+                                    <MenuItem x:Name="AddMenuBox" Header="_Box" Click="OnAddBox" />
+                                    <MenuItem x:Name="AddMenuBlur" Header="B_lur box" Click="OnAddBlur" />
                                     <Separator />
                                     <MenuItem x:Name="AddMenuOverlay" Header="_Overlay from selected media" Click="OnAddOverlay" />
                                     <MenuItem x:Name="AddMenuAudio" Header="_Audio from selected media" Click="OnAddSelectedMediaAudio" />
@@ -196,7 +200,7 @@
                             </Button.ContextMenu>
                         </Button>
                         <Button Style="{StaticResource BarButton}" x:Name="DeleteButton" Content="Delete [Del]" Click="OnDeleteSegment" ToolTip="Delete the selected segment, overlay, text or audio clip" />
-                        <Button Style="{StaticResource BarButton}" x:Name="SplitButton" Content="Split [S]" Click="OnSplit" ToolTip="Split the segment under the playhead" />
+                        <Button Style="{StaticResource BarButton}" x:Name="SplitButton" Content="Split [Ctrl+K]" Click="OnSplit" ToolTip="Split the segment under the playhead" />
                         <ToggleButton x:Name="GroupButton" Content="Group [Ctrl+G]" Margin="0,0,4,0" Padding="8,2" Focusable="False"
                                       Click="OnGroupSelection" IsEnabled="False"
                                       ToolTip="Press once to start selecting items for a group (this clears the current selection), then press again to group them. Drag a lasso, or click / Ctrl+click items; press again with nothing selected to cancel." />

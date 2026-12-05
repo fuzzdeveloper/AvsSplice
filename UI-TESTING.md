@@ -123,7 +123,7 @@ screen (1017, 1036).
 
 Measured on the real app (2026-11, `vids/testproject.avsproj`, 132 elements, 39 ids):
 
-- Menu items, `Settings`, Import / Add to timeline, `Add ▾`, `Delete [Del]`, `Split [S]`,
+- Menu items, `Settings`, Import / Add to timeline, `Add ▾`, `Delete [Del]`, `Split [Ctrl+K]`,
   `Group [Ctrl+G]` (with toggle state), `Zoom to fit`, `Export video…`, transport buttons,
   `Preview`/`Script`/`Source` tabs, `StatusText`, `StatusRight`, `TimelineInfo`,
   `TimecodeText`, `FrameCountText`, `FrameBox`, `ModeBadge`, `MediaList`, `VolumeSlider`,

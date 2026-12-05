@@ -181,7 +181,9 @@ TabControl realizes selected content only; shortcut handling must respect text/e
 focus and hand focus to Timeline rather than clearing keyboard focus.
 
 PreviewEngine allows one scrub fetch in flight and presents playback from a bounded
-decode-ahead queue against audio (stopwatch if silent). Generations reject stale work;
+decode-ahead queue against audio (stopwatch if silent). `PlaybackRate` multiplies the
+presentation clock while audio plays only at 1× (no tempo shifting; silent otherwise), and
+changing the rate mid-play restarts playback at the frame on screen. Generations reject stale work;
 shown frames are retained/reused. WASAPI is prepared in the background and reused across
 pause/reopen with matching format. PreviewPanel must reject mismatched frame dimensions.
 

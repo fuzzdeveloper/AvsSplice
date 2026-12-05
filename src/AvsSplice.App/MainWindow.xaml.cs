@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using AvsSplice.App.Controls;
 using AvsSplice.App.Preview;
 using AvsSplice.Core;
 using AvsSplice.Core.Generation;
@@ -61,6 +62,7 @@ public partial class MainWindow : Window
         Preview.DragCompleted += OnPreviewDragCompleted;
         Preview.ResizeCompleted += OnPreviewResizeCompleted;
         Preview.FocusReleaseRequested += FocusTimeline;
+        Preview.PlaybackRateChanged += OnPlaybackRateChanged;
         CenterTabs.SelectionChanged += OnCenterTabChanged;
         RebuildRecentMenu();
 
@@ -276,7 +278,7 @@ public partial class MainWindow : Window
     /// <summary>
     /// Hands focus to the timeline after a text field gives it up. Clearing focus instead left
     /// <see cref="Keyboard.FocusedElement"/> null, and then this window's PreviewKeyDown never
-    /// fired at all — no Esc, F1-F5, Ctrl+Z, Ctrl+G or S/E/T/B/U/Del until something was clicked.
+    /// fired at all — no Esc, F1-F5, Ctrl+Z, Ctrl+G or T/Ctrl+K/Del until something was clicked.
     /// </summary>
     private void FocusTimeline()
     {
@@ -310,6 +312,7 @@ public partial class MainWindow : Window
         if (ctrl && e.Key == Key.V) { PasteClipboard(); e.Handled = true; return; }
         if (ctrl && e.Key == Key.X) { CutSelection(); e.Handled = true; return; }
         if (ctrl && e.Key == Key.D) { DuplicateSelection(); e.Handled = true; return; }
+        if (ctrl && e.Key == Key.K && _mode == PreviewMode.Timeline) { Split(); e.Handled = true; return; }
 
         // Ctrl+G is grouping now; "go to frame" moved to Ctrl+J in the preview transport.
         if (ctrl && e.Key == Key.G)
@@ -338,11 +341,7 @@ public partial class MainWindow : Window
         {
             switch (e.Key)
             {
-                case Key.S when _mode == PreviewMode.Timeline: Split(); e.Handled = true; return;
-                case Key.E: AddEmptyClip(); e.Handled = true; return;
                 case Key.T: AddText(); e.Handled = true; return;
-                case Key.B: if (!SimpleMode) AddBox(); e.Handled = true; return;
-                case Key.U: if (!SimpleMode) AddBlur(); e.Handled = true; return;
                 // Up/Down step through the timeline items (1-frame segments are hard to click),
                 // unless a list, combo box, slider or menu has the keys.
                 case Key.Up or Key.Down when Keyboard.FocusedElement is not (ListBoxItem or ListBox or ComboBox or ComboBoxItem or Slider or MenuItem):
@@ -408,6 +407,16 @@ public partial class MainWindow : Window
 
     private void OnZoomFit(object sender, RoutedEventArgs e) => Preview.ZoomFit = ZoomFitItem.IsChecked;
     private void OnReload(object sender, RoutedEventArgs e) => ReloadPreview();
+    private void OnSlowerPlayback(object sender, RoutedEventArgs e) => Preview.SetPlaybackRate(Preview.PlaybackRate / 2);
+    private void OnFasterPlayback(object sender, RoutedEventArgs e) => Preview.SetPlaybackRate(Preview.PlaybackRate * 2);
+    private void OnNormalPlaybackSpeed(object sender, RoutedEventArgs e) => Preview.SetPlaybackRate(1f);
+
+    private void OnPlaybackRateChanged(float rate)
+    {
+        SetStatus(Math.Abs(rate - 1f) < 0.0001f
+            ? "Preview speed 1×"
+            : $"Preview speed {PreviewPanel.FormatRate(rate)}× (audio disabled)");
+    }
     private void OnExit(object sender, RoutedEventArgs e) => Close();
     private void OnShowTimeline(object sender, RoutedEventArgs e) => ShowTimeline();
     private void OnShowSource(object sender, RoutedEventArgs e) => ShowSelectedSource();
@@ -453,17 +462,17 @@ public partial class MainWindow : Window
         "Left / Right\tPrevious / next frame (Shift: 1 s, Ctrl: 10 s)\n" +
         "Home / End\tFirst / last frame\n" +
         "Ctrl+J\t\tGo to frame\n" +
+        "Ctrl+Up / Down\tFaster / slower preview (audio only at 1×)\n" +
+        "Ctrl+R\t\tReset preview speed to 1×\n" +
         "Ctrl+N / O / S\tNew / open / save project\n" +
         "Ctrl+I\t\tImport media\n\n" +
         "F2\t\tTimeline preview\n" +
         (SimpleMode ? "" : "F3\t\tScript\n") +
         "F4\t\tSource preview\n" +
         "F5\t\tReload preview\n" +
-        "E\t\tAdd an empty clip\n" +
         "T\t\tAdd text\n" +
-        (SimpleMode ? "" : "B\t\tAdd a box\nU\t\tAdd a blur / censor box\n") +
         "Del\t\tDelete the selected timeline item\n" +
-        "S\t\tSplit segment at playhead\n" +
+        "Ctrl+K\t\tSplit segment at playhead\n" +
         "Ctrl+C / Ctrl+V\tCopy / paste the selected timeline item\n" +
         "Ctrl+X / Ctrl+D\tCut / duplicate the selected timeline item\n" +
         (SimpleMode ? "" : "Ctrl+G\t\tGroup the selected timeline items\nCtrl+Shift+G\tUngroup the selected group\nEsc\t\tClear selection / leave group\n") +
