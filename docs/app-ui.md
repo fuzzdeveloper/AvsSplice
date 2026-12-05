@@ -428,6 +428,18 @@ item's lane keeps other items, and the height follows.
   Save as defaults to the project file name, or for an unsaved project to the first real
   video-lane clip's file name with `-exported` (`Project.FirstMedia`, so empty clips and
   groups holding only empty clips are skipped), falling back to `video`.
+  The window is modeless (owned, so it stays above the shell) and only one may be open at
+  a time: `MainWindow.CanExport` disables the Export command (menu, toolbar button and
+  Ctrl+E) until the dialog's `Closed` event. While it encodes the project stays fully
+  editable, because opening it snapshots the generated script, frame count and duration
+  (`ExportSource`); later edits affect the next dialog only. One export per window: a
+  successful run freezes the settings, hides Export (Done actions and Close remain) and
+  hints `Close this window to export again.`; a cancelled or failed run keeps the window
+  usable for a retry. Closing it during an export asks, then keeps the
+  window open (`Cancelling…`, Close no longer asks again) until the runner killed its
+  processes and deleted its temp files, so a follow-up export cannot collide with the
+  fixed `export-audio.*` names. The shell's close handler closes the dialog first and
+  aborts its own close if the export was left running.
   CRF slider (0–51 for x264/x265, 0–63 otherwise) has changing quality hints for every encoder.
   Approximate bucket boundaries (visually lossless / high / good / smaller-file): x264
   18/22/26/30, x265 23/27/31/35, AOM/SVT 21/28/37/47, VP9 23/30/36/42, interpolated from

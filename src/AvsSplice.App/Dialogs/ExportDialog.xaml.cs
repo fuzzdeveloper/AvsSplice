@@ -17,6 +17,8 @@ public partial class ExportDialog : Window
     private readonly ExportSource _timeline;
     private readonly string _tempDir;
     private CancellationTokenSource? _cts;
+    private bool _closeWhenDone; // a running export was cancelled by closing: close after cleanup
+    private bool _finished;       // a successful export ends this window: close it to export again
     private string? _outputPath;
     private readonly Stopwatch _clock = new();
     private readonly ExportSettings _draft;
@@ -441,8 +443,9 @@ public partial class ExportDialog : Window
         {
             await runner.RunAsync(steps, duration, _cts.Token);
             _outputPath = s.OutputPath;
+            _finished = true; // one export per window: settings freeze and Export disappears
             StepText.Text = $"Finished in {FormatSpan(_clock.Elapsed)} – {Path.GetFileName(s.OutputPath)} ({new FileInfo(s.OutputPath).Length / 1048576.0:0.0} MB)";
-            EtaText.Text = "";
+            EtaText.Text = "Close this window to export again.";
             DonePanel.Visibility = Visibility.Visible;
         }
         catch (OperationCanceledException)
@@ -465,6 +468,8 @@ public partial class ExportDialog : Window
             _cts.Dispose();
             _cts = null;
             SetRunning(false);
+            // Closing waits for this cleanup: another export reuses the same temp file names.
+            if (_closeWhenDone) Close();
         }
     }
 
@@ -524,9 +529,12 @@ public partial class ExportDialog : Window
 
     private void SetRunning(bool running)
     {
-        SettingsPanel.IsEnabled = !running;
+        // After a successful export only Close (and the Done actions) remain: the snapshot is used
+        // up, so another export needs a new window.
+        SettingsPanel.IsEnabled = !running && !_finished;
         ProgressPanel.Visibility = Visibility.Visible;
-        ExportButton.IsEnabled = !running;
+        ExportButton.IsEnabled = !running && !_finished;
+        ExportButton.Visibility = _finished ? Visibility.Collapsed : Visibility.Visible;
         CloseButton.Content = running ? "Cancel" : "Close";
         if (running)
         {
@@ -571,16 +579,33 @@ public partial class ExportDialog : Window
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        if (_cts != null)
+        if (_cts is not { } cts)
+        {
+            base.OnClosing(e);
+            return;
+        }
+        // Ask once; a second close while the cancelled run is winding down just waits for it.
+        if (!cts.IsCancellationRequested)
         {
             if (MessageBox.Show(this, "Cancel the export?", "Export", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             {
                 e.Cancel = true;
                 return;
             }
-            _cts.Cancel();
+            // The question pumps the dispatcher, so the export can finish (and dispose/clear _cts)
+            // while it is up. Re-check rather than touch a disposed token source.
+            if (!ReferenceEquals(_cts, cts))
+            {
+                base.OnClosing(e);
+                return;
+            }
+            cts.Cancel();
         }
-        base.OnClosing(e);
+        StepText.Text = "Cancelling…";
+        // Keep the window open until the runner has killed its processes and deleted its temp
+        // files; a second export would reuse the same names. The finally block then closes it.
+        _closeWhenDone = true;
+        e.Cancel = true;
     }
 
     private void OnPlay(object sender, RoutedEventArgs e)

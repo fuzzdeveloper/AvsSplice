@@ -30,7 +30,7 @@
         <CommandBinding Command="Save" Executed="OnSave" />
         <CommandBinding Command="SaveAs" Executed="OnSaveAs" />
         <CommandBinding Command="{StaticResource ImportCommand}" Executed="OnImport" />
-        <CommandBinding Command="{StaticResource ExportCommand}" Executed="OnExport" />
+        <CommandBinding Command="{StaticResource ExportCommand}" Executed="OnExport" CanExecute="CanExport" />
         <CommandBinding Command="Undo" Executed="OnUndo" CanExecute="CanUndo" />
         <CommandBinding Command="Redo" Executed="OnRedo" CanExecute="CanRedo" />
     </Window.CommandBindings>

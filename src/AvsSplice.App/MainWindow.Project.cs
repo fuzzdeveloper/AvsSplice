@@ -218,6 +218,17 @@ public partial class MainWindow
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        // The export window is only owned, not modal: close it first (it asks before cancelling a
+        // running export) and keep the app open if the user decides to let the export finish.
+        if (_exportDialog is { } export)
+        {
+            export.Close();
+            if (_exportDialog != null)
+            {
+                e.Cancel = true;
+                return;
+            }
+        }
         if (ConfirmDiscard())
         {
             DiscardAutosave();

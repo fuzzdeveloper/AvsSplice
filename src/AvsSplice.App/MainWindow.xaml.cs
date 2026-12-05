@@ -19,7 +19,7 @@ public partial class MainWindow : Window
     private readonly MediaMeasurer _measurer = new();
     private readonly WaveformCache _waveforms;
     private readonly DispatcherTimer _regenTimer;
-    private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "AvsSplice", Environment.ProcessId.ToString());
+    private readonly string _tempDir = Path.Combine(TempDirs.Root, Environment.ProcessId.ToString());
 
     private PreviewMode _mode = PreviewMode.Timeline;
     private bool _selectingPreviewTab;
@@ -35,6 +35,9 @@ public partial class MainWindow : Window
         InitializeComponent();
         Tools.Settings = _settings;
         Directory.CreateDirectory(_tempDir);
+        // Killed/crashed runs never reach OnClosed, so clean up their session folders off the UI
+        // thread (deleting large leftover export files must not delay the first paint).
+        _ = Task.Run(() => TempDirs.PruneStaleSessions(TempDirs.Root, Environment.ProcessId, TempDirs.IsProcessRunning));
 
         _regenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _regenTimer.Tick += (_, _) => { _regenTimer.Stop(); RegenerateTimeline(); };

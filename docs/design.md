@@ -6,6 +6,34 @@ structured: [`IMPLEMENTATION.md`](IMPLEMENTATION.md); main-window details:
 
 ## Progress (keep updated)
 
+Stale temp session folders are pruned at startup (implemented). A killed/crashed run never reaches
+`MainWindow.OnClosed`, so `%TEMP%\AvsSplice\<pid>` accumulated (mostly empty folders, sometimes
+leftover `export-audio.*`). `TempDirs` (new App file) enumerates the root, and on a background
+thread deletes numeric folders whose process is gone (`Process.GetProcessById`, unknown/denied
+counts as running so nothing live is touched); its own folder is always kept, non-pid folders are
+left alone, and deletion failures are ignored (retried next start). Three tests cover the keep/
+delete rules and a missing root. All 644 tests pass.
+
+The export window is modeless (implemented; UI review left to user). `MainWindow.ShowExport` opens
+it with `Show()` (still owned, so it floats above the shell) and a `CanExecute` on the Export
+command keeps it to one at a time — menu, toolbar button and Ctrl+E are disabled until its
+`Closed` event. Opening snapshots the generated script, frame count and duration (as before), so
+the project stays editable while it encodes and the running export is unaffected; edits show up
+in the next dialog. One export per window: a successful run freezes the settings and hides
+Export (Done actions and Close stay; the hint says to close the window to export again),
+while a cancelled or failed run leaves it usable for a retry. Closing the main window closes
+the dialog first and aborts its own close if
+the export was kept running. Closing the dialog during an export asks, then holds the window
+(`Cancelling…`) until the runner has killed its processes and deleted its temp files, so the next
+export cannot share the fixed `export-audio.*` names. Build clean; all 641 tests pass; no
+real-app check of the concurrent edit/encode flow (left for the user).
+
+Cancelling a running export no longer crashes with a null-reference dialog (user report). The
+"Cancel the export?" question pumps the dispatcher, so the export could finish and clear/dispose
+`_cts` while the MessageBox was up; `ExportDialog.OnClosing` now captures the token source and
+re-checks it after the answer instead of calling `Cancel()` on a stale field. Build clean; all
+641 tests pass; the close-while-exporting path is a real-app check left for the user.
+
 Unsaved-project export name (implemented). Exporting a project with no file no longer suggests the
 plain `video` name: it uses the first real video-lane clip's file name plus `-exported` (e.g.
 `clip-exported.mp4`), falling back to `video` when the lane has only empty clips/empty groups.

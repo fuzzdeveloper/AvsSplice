@@ -505,6 +505,9 @@ function ProjectAudioSource(string source, int "track", bool "cache", string "ca
 ## AvsSplice.App
 
 WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into a message box.
+`TempDirs.cs` owns the `%TEMP%\AvsSplice\<pid>` session folder: the root path, the session
+path helper and startup pruning of folders whose process is gone (killed/crashed runs leave
+them behind; the window deletes its own on a clean close).
 `MainWindow` is split into partial files:
 
 | File | Holds |
@@ -518,7 +521,7 @@ WPF UI; `App.xaml.cs` logs errors and turns `DispatcherUnhandledException` into 
 | `MainWindow.Motion.cs` | shared overlay/text motion edits, keyframe navigation and easing through `IPositionMotion`; no inspector controls |
 | `MainWindow.CustomCode.cs` | project start/end custom code and per-item code targets, dialog entry points and Apply/OK/Cancel commits |
 | `MainWindow.Groups.cs` | open-group stack and breadcrumb, multi-select, group/ungroup |
-| `MainWindow.Export.cs` | `ExportSource` + `ExportDialog` |
+| `MainWindow.Export.cs` | `ExportSource` (open-time snapshot) + modeless `ExportDialog`, one at a time (`CanExport` gates the command) |
 | `MainWindow.Autosave.cs` | autosave timer/write/delete (`Core/Autosave.cs` files) and the startup recovery prompt |
 | `MainWindow.SimpleMode.cs` | mode choice, persisted flag, visibility switching |
 | `MainWindow.Theme.cs` | dark native title bar |
