@@ -44,6 +44,13 @@ WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
 
+; Show the licence page when the repository file is present. The installed
+; LICENSE.txt (copied into artifacts\publish by build-installer.bat) is the
+; copy that actually accompanies the release.
+#if FileExists("..\LICENSE.txt")
+LicenseFile=..\LICENSE.txt
+#endif
+
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
@@ -75,5 +82,5 @@ Root: HKCU; Subkey: "Software\Classes\.avsproj\OpenWithProgids"; ValueType: stri
 ; UI), where the user can choose it explicitly.
 Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "{#MyAppName}"; ValueData: "Software\AvsSplice\Capabilities"; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\AvsSplice\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#MyAppName}"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\AvsSplice\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "AviSynth+ video editor"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\AvsSplice\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Video Editor"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\AvsSplice\Capabilities\FileAssociations"; ValueType: string; ValueName: ".avsproj"; ValueData: "{#MyAppProgId}"; Flags: uninsdeletekey

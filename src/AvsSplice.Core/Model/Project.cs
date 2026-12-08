@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 fuzzdeveloper
+
 namespace AvsSplice.Core.Model;
 
 /// <summary>Root of an <c>.avsproj</c> file.</summary>

@@ -1,4 +1,7 @@
-﻿using AvsSplice.Avs;
+﻿// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 fuzzdeveloper
+
+using AvsSplice.Avs;
 using AvsSplice.Core.Generation;
 using AvsSplice.Core.Media;
 using AvsSplice.Core.Model;

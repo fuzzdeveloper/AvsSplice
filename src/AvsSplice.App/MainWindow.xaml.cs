@@ -1,4 +1,7 @@
-﻿using System.IO;
+﻿// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 fuzzdeveloper
+
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -451,6 +454,8 @@ public partial class MainWindow : Window
     }
 
     private void OnHelp(object sender, RoutedEventArgs e) => ShowHelp();
+
+    private void OnAbout(object sender, RoutedEventArgs e) => new Dialogs.AboutDialog { Owner = this }.ShowDialog();
 
     private void ShowHelp() => MessageBox.Show(this,
         (SimpleMode

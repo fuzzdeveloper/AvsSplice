@@ -96,6 +96,8 @@
             </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="_Help…" InputGestureText="F1" Click="OnHelp" />
+                <Separator />
+                <MenuItem Header="_About AvsSplice…" Click="OnAbout" />
             </MenuItem>
         </Menu>
 

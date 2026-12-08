@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 fuzzdeveloper
+
 namespace AvsSplice.Core.Model;
 
 /// <summary>How a position moves from one keyframe to the next.</summary>

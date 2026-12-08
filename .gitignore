@@ -10,11 +10,9 @@ artifacts/
 examples/
 vids/
 avisynthdocs/
-*.ffindex
-
 deps/
+installer-extras/
 
+*.ffindex
 pi-session*.html
 user-todo*.txt
-installer-extras/
-test-tmp/

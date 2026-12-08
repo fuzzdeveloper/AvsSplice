@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 fuzzdeveloper
+
 namespace AvsSplice.Core.Generation;
 
 /// <summary>What a <see cref="ScriptProblem"/> is about, so the UI can word it without script names.</summary>

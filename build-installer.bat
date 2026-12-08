@@ -22,6 +22,8 @@ set "ROOT=%~dp0"
 set "PUBLISH=%ROOT%artifacts\publish"
 set "OUTPUT=%ROOT%artifacts\installer"
 set "EXTRAS=%ROOT%installer-extras"
+rem Keep the published runtime and its accompanying license files on the same version.
+set "DOTNET_RUNTIME_VERSION=10.0.15"
 
 taskkill /f /im AvsSplice.App.exe >nul 2>&1
 
@@ -29,8 +31,27 @@ echo Publishing AvsSplice %VERSION%...
 if exist "%PUBLISH%" rmdir /s /q "%PUBLISH%"
 if not exist "%PUBLISH%" mkdir "%PUBLISH%"
 dotnet publish "%ROOT%src\AvsSplice.App\AvsSplice.App.csproj" -c Release -r win-x64 --self-contained true ^
+    -p:RuntimeFrameworkVersion=%DOTNET_RUNTIME_VERSION% -p:TargetLatestRuntimePatch=false ^
     -p:Version=%VERSION% -p:DebugType=None -p:DebugSymbols=false -o "%PUBLISH%" --nologo
 if errorlevel 1 goto :fail
+
+rem Licence and third-party notices must travel with the binaries.
+echo Adding license files...
+copy /y "%ROOT%LICENSE.txt" "%PUBLISH%\LICENSE.txt" >nul
+if errorlevel 1 goto :fail
+set "DOTNET_PACK=%USERPROFILE%\.nuget\packages\microsoft.netcore.app.runtime.win-x64\%DOTNET_RUNTIME_VERSION%"
+set "NOTICES_FILE=%ROOT%installer\THIRD-PARTY-NOTICES.txt"
+if not exist "%NOTICES_FILE%" (
+    echo ERROR: %NOTICES_FILE% is missing; the release would ship without notices.
+    goto :fail
+)
+if exist "%DOTNET_PACK%\LICENSE.TXT" (
+    copy /y "%DOTNET_PACK%\LICENSE.TXT" "%PUBLISH%\dotnet-LICENSE.txt" >nul
+    copy /y "%DOTNET_PACK%\THIRD-PARTY-NOTICES.TXT" "%PUBLISH%\dotnet-THIRD-PARTY-NOTICES.txt" >nul
+) else (
+    echo WARNING: .NET runtime %DOTNET_RUNTIME_VERSION% license files not found in the NuGet cache.
+    echo          The release will be missing dotnet-LICENSE.txt and dotnet-THIRD-PARTY-NOTICES.txt.
+)
 
 set "HAS_EXTRAS="
 for /f "delims=" %%F in ('dir /b /a "%EXTRAS%" 2^>nul') do set "HAS_EXTRAS=1"
@@ -39,6 +60,12 @@ if defined HAS_EXTRAS (
     robocopy "%EXTRAS%" "%PUBLISH%" /E /NFL /NDL /NJH /NJS /NP >nul
     if errorlevel 8 goto :fail
 )
+
+rem The maintained notices are authoritative and are copied last, so a bundled
+rem component cannot replace them with its own or leave them out.
+echo Adding third-party notices...
+copy /y "%NOTICES_FILE%" "%PUBLISH%\THIRD-PARTY-NOTICES.txt" >nul
+if errorlevel 1 goto :fail
 
 set "ISCC="
 for %%P in (

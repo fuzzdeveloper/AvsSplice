@@ -1,0 +1,421 @@
+AvsSplice - Third-Party Notices
+===============================
+
+AvsSplice itself is licensed under the GNU General Public License, version 2 or
+(at your option) any later version.  See LICENSE.txt.
+
+This file covers the third-party components that AvsSplice uses.
+
+  Section 1 lists components bundled with this release and reproduces the
+            notices their licenses require.
+  Section 2 lists optional components AvsSplice uses but does not bundle.
+  Section 3 explains how to obtain the source code for the bundled components.
+
+Project:  https://github.com/fuzzdeveloper/AvsSplice
+Releases: https://github.com/fuzzdeveloper/AvsSplice/releases
+
+
+1. BUNDLED COMPONENTS
+---------------------
+
+1.1  .NET Runtime 10.0.15
+     Microsoft Corporation
+     License: MIT
+
+     Files: the .NET runtime, WPF assemblies and native libraries in this
+     installation.
+
+     The MIT license text for .NET is in dotnet-LICENSE.txt; the notices for
+     third-party code included in the .NET runtime are in
+     dotnet-THIRD-PARTY-NOTICES.txt.
+
+1.2  NAudio.Core 2.2.1
+     NAudio.Wasapi 2.2.1
+     License: MIT
+
+     Files: NAudio.Core.dll, NAudio.Wasapi.dll
+
+     Copyright 2008-2026 Mark Heath
+
+     Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+     The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+     THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+1.3  AviSynth+ 3.7.6
+     Copyright (C) 2000-2026 Ben Rudiak-Gould and others
+     License: GNU General Public License, version 2 or later
+
+     Files: AviSynth.dll
+
+     AviSynth+ is licensed under the GNU General Public License, version 2 or
+     (at your option) any later version; see LICENSE.txt.  Its copyright
+     holders additionally grant permission to link AviSynth+ with independent
+     modules that communicate with it solely through the interfaces defined in
+     avisynth.h, regardless of the license terms of those modules.
+
+     Source: AviSynthPlus-3.7.6.tar.gz, distributed alongside the installer
+     (see Section 3).
+
+1.4  FFmpeg 9.1
+     Copyright (C) 2000-2026 the FFmpeg developers
+     License: GNU General Public License, version 2 or later
+
+     Files: ffmpeg.exe, ffprobe.exe, avcodec-63.dll, avfilter-12.dll,
+     avformat-63.dll, avutil-61.dll, swresample-7.dll, swscale-10.dll
+
+     This is a custom shared build of FFmpeg 9.1 for Windows x86-64.
+     It enables GPL support, AviSynth input, x264, x265, libvpx, Opus and
+     Vorbis, without --enable-version3 or --enable-nonfree. FFplay and avdevice
+     are disabled. The complete configuration and Linux cross-build commands
+     are in build.sh in ffmpeg-build-sources.7z (see Section 3).
+
+     The following libraries are linked statically into the FFmpeg binaries
+     above; their sources are included in ffmpeg-build-sources.7z:
+
+       libx264    commit b35605ace3ddf7c1a5d67a2eb553f034aef41d55
+                  GNU GPL version 2 or later
+                  https://code.videolan.org/videolan/x264
+       libx265    3.6 (commit aa7f602f7592eddb9d87749be7466da005b556ee)
+                  GNU GPL version 2 or later
+                  https://bitbucket.org/multicoreware/x265_git
+       libvpx     1.15.0 - BSD 3-Clause
+                  https://chromium.googlesource.com/webm/libvpx
+       libopus    1.5.2 - BSD 3-Clause
+                  https://opus-codec.org
+       libvorbis  1.3.7 - BSD 3-Clause
+                  https://xiph.org/vorbis
+       libogg     1.3.5 - BSD 3-Clause
+                  https://xiph.org/ogg
+
+     FFmpeg is licensed under the GNU General Public License, version 2 or
+     later; see LICENSE.txt. FFmpeg is a trademark of Fabrice Bellard,
+     originator of the FFmpeg project. AvsSplice is not affiliated with,
+     endorsed by or sponsored by the FFmpeg project.
+
+     The incorporated BSD libraries' license notices follow.
+
+  libvpx 1.15.0
+  -------------
+     Copyright (c) 2010, The WebM Project authors. All rights reserved.
+
+     Redistribution and use in source and binary forms, with or without
+     modification, are permitted provided that the following conditions are
+     met:
+
+       * Redistributions of source code must retain the above copyright
+         notice, this list of conditions and the following disclaimer.
+
+       * Redistributions in binary form must reproduce the above copyright
+         notice, this list of conditions and the following disclaimer in
+         the documentation and/or other materials provided with the
+         distribution.
+
+       * Neither the name of Google, nor the WebM Project, nor the names
+         of its contributors may be used to endorse or promote products
+         derived from this software without specific prior written
+         permission.
+
+     THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+     "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+     LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+     A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+     HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+     SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+     LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+     DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+     THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+     (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+     OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+  Opus 1.5.2
+  ----------
+     Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic,
+                         Jean-Marc Valin, Timothy B. Terriberry,
+                         CSIRO, Gregory Maxwell, Mark Borgerding,
+                         Erik de Castro Lopo, Mozilla, Amazon
+
+     Redistribution and use in source and binary forms, with or without
+     modification, are permitted provided that the following conditions
+     are met:
+
+     - Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+
+     - Redistributions in binary form must reproduce the above copyright
+     notice, this list of conditions and the following disclaimer in the
+     documentation and/or other materials provided with the distribution.
+
+     - Neither the name of Internet Society, IETF or IETF Trust, nor the
+     names of specific contributors, may be used to endorse or promote
+     products derived from this software without specific prior written
+     permission.
+
+     THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+     ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+     LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+     A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER
+     OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+     EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+     PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+     PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+     LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+     NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+     SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+     Opus is subject to the royalty-free patent licenses which are
+     specified at:
+
+     Xiph.Org Foundation:
+     https://datatracker.ietf.org/ipr/1524/
+
+     Microsoft Corporation:
+     https://datatracker.ietf.org/ipr/1914/
+
+     Broadcom Corporation:
+     https://datatracker.ietf.org/ipr/1526/
+
+  Vorbis 1.3.7
+  ------------
+     Copyright (c) 2002-2020 Xiph.org Foundation
+
+     Redistribution and use in source and binary forms, with or without
+     modification, are permitted provided that the following conditions
+     are met:
+
+     - Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+
+     - Redistributions in binary form must reproduce the above copyright
+     notice, this list of conditions and the following disclaimer in the
+     documentation and/or other materials provided with the distribution.
+
+     - Neither the name of the Xiph.org Foundation nor the names of its
+     contributors may be used to endorse or promote products derived from
+     this software without specific prior written permission.
+
+     THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+     ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+     LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+     A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION
+     OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+     SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+     LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+     DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+     THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+     (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+     OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+  Ogg 1.3.5
+  ---------
+     Copyright (c) 2002, Xiph.org Foundation
+
+     Redistribution and use in source and binary forms, with or without
+     modification, are permitted provided that the following conditions
+     are met:
+
+     - Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+
+     - Redistributions in binary form must reproduce the above copyright
+     notice, this list of conditions and the following disclaimer in the
+     documentation and/or other materials provided with the distribution.
+
+     - Neither the name of the Xiph.org Foundation nor the names of its
+     contributors may be used to endorse or promote products derived from
+     this software without specific prior written permission.
+
+     THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+     ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+     LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+     A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION
+     OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+     SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+     LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+     DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+     THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+     (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+     OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+1.5  L-SMASH Works (commit 7e63c8400a252f4dbbeea80cc3bfec895abf12cf)
+     License: ISC, with included code under the licenses described below
+
+     Files: tools\LSMASHSource.dll
+
+     This custom build links dynamically against the FFmpeg shared libraries
+     listed in 1.4 and statically includes l-smash, obuparse, xxHash and zlib.
+     Their notices follow. The AviSynth+ plugin interface code in this build
+     is covered by the GNU GPL version 2 or later; see LICENSE.txt.
+     Sources, dependency revisions and the FFmpeg 9.1 compatibility patch are
+     in lsmash-build-sources.7z, distributed alongside the installer
+     (see Section 3).
+
+  L-SMASH Works
+  -------------
+     Copyright (C) 2012-2015 L-SMASH Works project
+
+     Permission to use, copy, modify, and/or distribute this software for any
+     purpose with or without fee is hereby granted, provided that the above
+     copyright notice and this permission notice appear in all copies.
+
+     THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+     WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+     MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+     ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+     WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+     ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+     OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+  L-SMASH
+  -------
+     Copyright (C) 2010-2017 L-SMASH project
+
+     Permission to use, copy, modify, and/or distribute this software for any
+     purpose with or without fee is hereby granted, provided that the above
+     copyright notice and this permission notice appear in all copies.
+
+     THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+     WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+     MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+     ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+     WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+     ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+     OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+  obuparse
+  --------
+     Copyright (c) 2020, Derek Buitenhuis
+
+     Permission to use, copy, modify, and/or distribute this software for any
+     purpose with or without fee is hereby granted, provided that the above
+     copyright notice and this permission notice appear in all copies.
+
+     THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+     WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+     MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+     ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+     WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+     ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+     OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+  xxHash
+  ------
+     xxHash Library
+     Copyright (c) 2012-2021 Yann Collet
+     All rights reserved.
+
+     BSD 2-Clause License (https://www.opensource.org/licenses/bsd-license.php)
+
+     Redistribution and use in source and binary forms, with or without modification,
+     are permitted provided that the following conditions are met:
+
+     * Redistributions of source code must retain the above copyright notice, this
+       list of conditions and the following disclaimer.
+
+     * Redistributions in binary form must reproduce the above copyright notice, this
+       list of conditions and the following disclaimer in the documentation and/or
+       other materials provided with the distribution.
+
+     THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+     ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+     WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+     DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+     ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+     (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+     LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+     ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+     (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+     SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+  zlib 1.3.1
+  ----------
+     Copyright notice:
+
+      (C) 1995-2022 Jean-loup Gailly and Mark Adler
+
+       This software is provided 'as-is', without any express or implied
+       warranty.  In no event will the authors be held liable for any damages
+       arising from the use of this software.
+
+       Permission is granted to anyone to use this software for any purpose,
+       including commercial applications, and to alter it and redistribute it
+       freely, subject to the following restrictions:
+
+       1. The origin of this software must not be misrepresented; you must not
+          claim that you wrote the original software. If you use this software
+          in a product, an acknowledgment in the product documentation would be
+          appreciated but is not required.
+       2. Altered source versions must be plainly marked as such, and must not be
+          misrepresented as being the original software.
+       3. This notice may not be removed or altered from any source distribution.
+
+       Jean-loup Gailly        Mark Adler
+       jloup@gzip.org          madler@alumni.caltech.edu
+
+
+2. COMPONENTS NOT BUNDLED
+-------------------------
+
+AvsSplice uses the optional components below when they are installed on the
+machine. They are not included in this release or in the accompanying
+source archives. Obtain them from their own projects, under their own
+licenses.
+
+  FFMS2                https://github.com/FFMS/ffms2
+                       Optional source plugin (ffms2.dll).
+
+  qaac                 https://github.com/nu774/qaac
+                       Optional AAC encoder.  qaac wraps Apple's
+                       CoreAudioToolbox, which is not redistributable; obtain
+                       and install it yourself.
+
+
+3. SOURCE CODE AVAILABILITY
+---------------------------
+
+The following source archives are distributed alongside this installer on
+the same release download page:
+
+  https://github.com/fuzzdeveloper/AvsSplice/releases
+
+  AviSynthPlus-3.7.6.tar.gz
+    Source for the bundled AviSynth+ 3.7.6 runtime.
+
+  ffmpeg-build-sources.7z
+    Corresponding sources and Linux-to-Windows cross-build script for FFmpeg
+    9.1 and its incorporated codec libraries. Includes README.md, build.sh,
+    prepared source trees and their .source-pin files:
+      FFmpeg       9.1
+      AviSynth+    3.7.6 (headers used to build FFmpeg's AviSynth input)
+      x264         b35605ace3ddf7c1a5d67a2eb553f034aef41d55
+      x265         3.6 / aa7f602f7592eddb9d87749be7466da005b556ee
+      libvpx       1.15.0
+      Opus         1.5.2
+      Ogg          1.3.5
+      Vorbis       1.3.7
+
+  lsmash-build-sources.7z
+    Corresponding sources, compatibility patch and native Windows build
+    scripts for the bundled L-SMASH Works plugin. Includes README.md,
+    build.ps1, build.bat, patches/ and prepared sources:
+      L-SMASH Works  7e63c8400a252f4dbbeea80cc3bfec895abf12cf
+      l-smash       d186eb95388710a7a91f6fd353169b457ebbb9db
+      obuparse      a67fcab9cd9d56c866a7a860f8c4aeb91b8817e8
+      xxHash        e626a72bc2321cd320e953a0ccf1584cad60f363
+      zlib          1.3.1
+    The FFmpeg 9.1 compatibility patch is already applied to the prepared
+    L-SMASH Works source tree and is also supplied in patches/.
+
+Read the README.md in each build bundle for prerequisites and commands.
+Build FFmpeg on Linux first, then copy its complete ffmpeg-build-output/
+directory (including installed headers and import libraries) to the Windows
+L-SMASH Works builder as documented. Ordinary host build tools are not
+included in these source archives.
+
+AvsSplice's own source code is available from:
+
+  https://github.com/fuzzdeveloper/AvsSplice
+
+Use the source revision/tag corresponding to the installed release.

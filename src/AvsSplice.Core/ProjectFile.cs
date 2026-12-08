@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 fuzzdeveloper
+
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AvsSplice.Core.Model;
