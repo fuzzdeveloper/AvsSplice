@@ -24,6 +24,14 @@ set "OUTPUT=%ROOT%artifacts\installer"
 set "EXTRAS=%ROOT%installer-extras"
 rem Keep the published runtime and its accompanying license files on the same version.
 set "DOTNET_RUNTIME_VERSION=10.0.15"
+rem The base runtime and the WPF desktop runtime ship as separate packs, each with
+rem its own license files. Resolve the real NuGet global-packages path so custom
+rem cache locations work.
+set "NUGET_PACKAGES="
+for /f "usebackq tokens=1,* delims=:" %%A in (`dotnet nuget locals global-packages --list 2^>nul`) do set "NUGET_PACKAGES=%%B"
+if "%NUGET_PACKAGES:~0,1%"==" " set "NUGET_PACKAGES=%NUGET_PACKAGES:~1%"
+if "%NUGET_PACKAGES:~-1%"=="\" set "NUGET_PACKAGES=%NUGET_PACKAGES:~0,-1%"
+if not defined NUGET_PACKAGES set "NUGET_PACKAGES=%USERPROFILE%\.nuget\packages"
 
 taskkill /f /im AvsSplice.App.exe >nul 2>&1
 
@@ -35,23 +43,21 @@ dotnet publish "%ROOT%src\AvsSplice.App\AvsSplice.App.csproj" -c Release -r win-
     -p:Version=%VERSION% -p:DebugType=None -p:DebugSymbols=false -o "%PUBLISH%" --nologo
 if errorlevel 1 goto :fail
 
-rem Licence and third-party notices must travel with the binaries.
+rem License and third-party notices must travel with the binaries.
 echo Adding license files...
 copy /y "%ROOT%LICENSE.txt" "%PUBLISH%\LICENSE.txt" >nul
 if errorlevel 1 goto :fail
-set "DOTNET_PACK=%USERPROFILE%\.nuget\packages\microsoft.netcore.app.runtime.win-x64\%DOTNET_RUNTIME_VERSION%"
 set "NOTICES_FILE=%ROOT%installer\THIRD-PARTY-NOTICES.txt"
 if not exist "%NOTICES_FILE%" (
     echo ERROR: %NOTICES_FILE% is missing; the release would ship without notices.
     goto :fail
 )
-if exist "%DOTNET_PACK%\LICENSE.TXT" (
-    copy /y "%DOTNET_PACK%\LICENSE.TXT" "%PUBLISH%\dotnet-LICENSE.txt" >nul
-    copy /y "%DOTNET_PACK%\THIRD-PARTY-NOTICES.TXT" "%PUBLISH%\dotnet-THIRD-PARTY-NOTICES.txt" >nul
-) else (
-    echo WARNING: .NET runtime %DOTNET_RUNTIME_VERSION% license files not found in the NuGet cache.
-    echo          The release will be missing dotnet-LICENSE.txt and dotnet-THIRD-PARTY-NOTICES.txt.
-)
+rem The base runtime pack is the one that carries third-party notices; the desktop
+rem pack ships only a license, so its notices file is optional.
+call :copy_runtime_pack "microsoft.netcore.app.runtime.win-x64" "dotnet" required
+if errorlevel 1 goto :fail
+call :copy_runtime_pack "microsoft.windowsdesktop.app.runtime.win-x64" "dotnet-desktop"
+if errorlevel 1 goto :fail
 
 set "HAS_EXTRAS="
 for /f "delims=" %%F in ('dir /b /a "%EXTRAS%" 2^>nul') do set "HAS_EXTRAS=1"
@@ -102,3 +108,26 @@ exit /b 1
 echo.
 echo Installer build failed.
 exit /b 1
+
+rem Copies the license (and, when present, the third-party notices) of a runtime
+rem pack out of the NuGet cache. %1 = pack id, %2 = output prefix, %3 = "required"
+rem when the pack must ship a THIRD-PARTY-NOTICES.TXT.
+:copy_runtime_pack
+setlocal
+set "PACK_DIR=%NUGET_PACKAGES%\%~1\%DOTNET_RUNTIME_VERSION%"
+set "PACK_LICENSE="
+for %%F in ("%PACK_DIR%\LICENSE.TXT" "%PACK_DIR%\LICENSE") do if not defined PACK_LICENSE if exist "%%~F" set "PACK_LICENSE=%%~F"
+if not defined PACK_LICENSE (
+    echo ERROR: %~1 %DOTNET_RUNTIME_VERSION% has no license file in %PACK_DIR%.
+    endlocal & exit /b 1
+)
+copy /y "%PACK_LICENSE%" "%PUBLISH%\%~2-LICENSE.txt" >nul
+if errorlevel 1 (endlocal & exit /b 1)
+if exist "%PACK_DIR%\THIRD-PARTY-NOTICES.TXT" (
+    copy /y "%PACK_DIR%\THIRD-PARTY-NOTICES.TXT" "%PUBLISH%\%~2-THIRD-PARTY-NOTICES.txt" >nul
+    if errorlevel 1 (endlocal & exit /b 1)
+) else if /i "%~3"=="required" (
+    echo ERROR: %~1 %DOTNET_RUNTIME_VERSION% has no THIRD-PARTY-NOTICES.TXT in %PACK_DIR%.
+    endlocal & exit /b 1
+)
+endlocal & exit /b 0

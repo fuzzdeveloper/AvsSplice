@@ -4,12 +4,14 @@ AvsSplice - Third-Party Notices
 AvsSplice itself is licensed under the GNU General Public License, version 2 or
 (at your option) any later version.  See LICENSE.txt.
 
-This file covers the third-party components that AvsSplice uses.
+This file covers the third-party components that are shipped with the AvsSplice
+installer. They are not part of the source code, even though this file is.
 
   Section 1 lists components bundled with this release and reproduces the
             notices their licenses require.
-  Section 2 lists optional components AvsSplice uses but does not bundle.
-  Section 3 explains how to obtain the source code for the bundled components.
+  Section 2 lists optional components AvsSplice may use but does not bundle.
+  Section 3 explains how to obtain the source code for the components bundled
+            with the installer.
 
 Project:  https://github.com/fuzzdeveloper/AvsSplice
 Releases: https://github.com/fuzzdeveloper/AvsSplice/releases
@@ -25,9 +27,11 @@ Releases: https://github.com/fuzzdeveloper/AvsSplice/releases
      Files: the .NET runtime, WPF assemblies and native libraries in this
      installation.
 
-     The MIT license text for .NET is in dotnet-LICENSE.txt; the notices for
+     The MIT license text is in dotnet-LICENSE.txt (.NET runtime) and
+     dotnet-desktop-LICENSE.txt (Windows Desktop/WPF runtime). The notices for
      third-party code included in the .NET runtime are in
-     dotnet-THIRD-PARTY-NOTICES.txt.
+     dotnet-THIRD-PARTY-NOTICES.txt; the Windows Desktop runtime pack used here
+     ships no separate third-party notices file.
 
 1.2  NAudio.Core 2.2.1
      NAudio.Wasapi 2.2.1
