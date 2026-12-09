@@ -21,7 +21,7 @@ public class ExportCompletenessTests(ITestOutputHelper output)
 {
     [Theory]
     [InlineData(VideoEncoder.X264, "libx264", "-preset medium", 25)]
-    [InlineData(VideoEncoder.X265, "libx265", "-preset medium", 25)]
+    [InlineData(VideoEncoder.X265, "libx265", "-preset medium", 30)]
     [InlineData(VideoEncoder.Vp9, "libvpx-vp9", "-cpu-used 4 -b:v 0", 32)]
     [InlineData(VideoEncoder.SvtAv1, "libsvtav1", "-preset 8 -pix_fmt yuv420p", 32)]
     [InlineData(VideoEncoder.AomAv1, "libaom-av1", "-cpu-used 6 -b:v 0", 32)]
@@ -203,7 +203,8 @@ public class ExportCompletenessTests(ITestOutputHelper output)
             Assert.Equal(21, dialog.ReadSettings().X265Crf);
             if (FfmpegEncoders.Supports(Tools.Ffmpeg, "libvorbis"))
             {
-                ((RadioButton)dialog.FindName("AudioVorbis")).IsChecked = true;
+                var audio = (ComboBox)dialog.FindName("AudioBox");
+                audio.SelectedItem = audio.Items.Cast<ComboBoxItem>().Single(i => (AudioEncoder)i.Tag == AudioEncoder.Vorbis);
                 Assert.False(((ComboBox)dialog.FindName("ContainerBox")).IsEnabled);
                 Assert.EndsWith(".mkv", ((TextBox)dialog.FindName("OutputBox")).Text);
             }
@@ -241,7 +242,10 @@ public class ExportCompletenessTests(ITestOutputHelper output)
         var grid = (Grid)dialog.FindName("FormatGrid");
         Assert.Equal(2, grid.ColumnDefinitions.Count);
         Assert.Equal(9, grid.RowDefinitions.Count);
-        Assert.Equal(5, Grid.GetRow((UIElement)dialog.FindName("AudioPanel")));
+        Assert.Equal("Video", ((TextBlock)dialog.FindName("VideoLabel")).Text);
+        var audioPanel = (StackPanel)dialog.FindName("AudioPanel");
+        Assert.Equal(5, Grid.GetRow(audioPanel));
+        Assert.Same(dialog.FindName("AudioBox"), audioPanel.Children[0]);
         Assert.Equal(6, Grid.GetRow((UIElement)dialog.FindName("ContainerPanel")));
         Assert.Equal(7, Grid.GetRow((UIElement)((FrameworkElement)dialog.FindName("OutputBox")).Parent));
         var controls = grid.Children.Cast<FrameworkElement>().Where(e => Grid.GetColumn(e) == 1).ToArray();
@@ -254,28 +258,103 @@ public class ExportCompletenessTests(ITestOutputHelper output)
     });
 
     [Fact]
-    public void OnlySelectedAvailableAudioEncoderValueCanBeEdited() => OnSta(() =>
+    public void OnlySelectedAudioEncoderOptionsAndHintsAreShown() => OnSta(() =>
     {
         var settings = new AppSettings { SimpleMode = false };
         settings.Export.Audio = AudioEncoder.FfmpegAac;
         var dialog = Dialog(settings);
-        var controls = new[] { ("AudioFfmpeg", "AacBox"), ("AudioFdk", "FdkBox"), ("AudioQaac", "QaacBox"),
-            ("AudioOpus", "OpusBox"), ("AudioVorbis", "VorbisBox") }
-            .Select(pair => ((RadioButton)dialog.FindName(pair.Item1), (TextBox)dialog.FindName(pair.Item2))).ToArray();
-        void Check() => Assert.All(controls, pair => Assert.Equal(pair.Item1.IsEnabled && pair.Item1.IsChecked == true, pair.Item2.IsEnabled));
+        var audio = (ComboBox)dialog.FindName("AudioBox");
+        var controls = new[] { (AudioEncoder.FfmpegAac, "AacBox"), (AudioEncoder.FdkAac, "FdkBox"),
+            (AudioEncoder.Qaac, "QaacBox"), (AudioEncoder.Opus, "OpusBox"), (AudioEncoder.Vorbis, "VorbisBox"),
+            (AudioEncoder.Mp3, "Mp3Box"), (AudioEncoder.Wav, "WavBitsBox") }
+            .Select(pair => (Encoder: pair.Item1, Control: (FrameworkElement)dialog.FindName(pair.Item2))).ToArray();
+        void Check() => Assert.All(controls, pair => Assert.Equal(
+            audio.SelectedItem is ComboBoxItem item && (AudioEncoder)item.Tag == pair.Encoder ? Visibility.Visible : Visibility.Collapsed,
+            ((UIElement)pair.Control.Parent).Visibility));
         Check();
-        foreach (var (radio, _) in controls)
+        foreach (ComboBoxItem item in audio.Items)
         {
-            if (!radio.IsEnabled) continue;
-            radio.IsChecked = true;
+            audio.SelectedItem = item;
             Check();
-            Assert.Single(controls, pair => pair.Item2.IsEnabled);
+            // Each hint lives in the same collapsed/visible row as its setting.
+            var visible = controls.Where(pair => ((UIElement)pair.Control.Parent).Visibility == Visibility.Visible).ToArray();
+            if ((AudioEncoder)item.Tag == AudioEncoder.Flac) Assert.Empty(visible);
+            else Assert.Single(visible);
+            if (((ComboBox)dialog.FindName("VideoBox")).Items.Count > 0)
+                Assert.Equal((AudioEncoder)item.Tag, dialog.ReadSettings().Audio);
+        }
+        // Switching away and back keeps the per-encoder draft value.
+        var aac = audio.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (AudioEncoder)i.Tag == AudioEncoder.FfmpegAac);
+        if (aac != null)
+        {
+            audio.SelectedItem = aac;
+            ((TextBox)dialog.FindName("AacBox")).Text = "256";
+            audio.SelectedItem = audio.Items[audio.Items.Count - 1];
+            audio.SelectedItem = aac;
+            Assert.Equal("256", ((TextBox)dialog.FindName("AacBox")).Text);
         }
         dialog.Close();
     });
 
     [Fact]
-    public void UnavailableEncoderChoicesAreDisabledWithoutOverwritingPreferences() => OnSta(() =>
+    public void EncoderDropdownsContainExactlyTheAvailableChoices() => OnSta(() =>
+    {
+        var dialog = Dialog(new AppSettings { SimpleMode = false });
+        var video = ((ComboBox)dialog.FindName("VideoBox")).Items.Cast<ComboBoxItem>().ToArray();
+        var audio = ((ComboBox)dialog.FindName("AudioBox")).Items.Cast<ComboBoxItem>().ToArray();
+        var bits = ((ComboBox)dialog.FindName("WavBitsBox")).Items.Cast<ComboBoxItem>().ToArray();
+        Assert.All(video.Concat(audio).Concat(bits), item => Assert.True(item.IsEnabled));
+        foreach (var encoder in Enum.GetValues<VideoEncoder>())
+            Assert.Equal(FfmpegEncoders.Supports(Tools.Ffmpeg, VideoEncoding.Name(encoder)), video.Any(i => (VideoEncoder)i.Tag == encoder));
+        foreach (int depth in new[] { 16, 24 })
+            Assert.Equal(FfmpegEncoders.Supports(Tools.Ffmpeg, depth == 16 ? "pcm_s16le" : "pcm_s24le"), bits.Any(i => (int)i.Tag == depth));
+        foreach (var encoder in Enum.GetValues<AudioEncoder>())
+        {
+            bool available = encoder switch
+            {
+                AudioEncoder.Qaac => Tools.Qaac != null,
+                AudioEncoder.Wav => bits.Length > 0,
+                _ => FfmpegEncoders.Supports(Tools.Ffmpeg, AudioEncoding.Name(new ExportSettings { Audio = encoder })!),
+            };
+            Assert.Equal(available, audio.Any(i => (AudioEncoder)i.Tag == encoder));
+        }
+        dialog.Close();
+    });
+
+    [Fact]
+    public void AudioDropdownRestoresAvailablePreferencesAndFallsBackWithoutMutatingSettings() => OnSta(() =>
+    {
+        foreach (var encoder in Enum.GetValues<AudioEncoder>())
+        {
+            var settings = new AppSettings { SimpleMode = false };
+            settings.Export.Type = ExportType.AudioOnly;
+            settings.Export.Audio = encoder;
+            string before = JsonSerializer.Serialize(settings.Export);
+            var dialog = Dialog(settings);
+            var audio = (ComboBox)dialog.FindName("AudioBox");
+            var items = audio.Items.Cast<ComboBoxItem>().ToArray();
+            var expected = new[] { encoder, AudioEncoder.Qaac, AudioEncoder.FdkAac, AudioEncoder.FfmpegAac }
+                .Select(choice => items.FirstOrDefault(i => (AudioEncoder)i.Tag == choice)).FirstOrDefault(i => i != null)
+                ?? items.FirstOrDefault();
+            Assert.Same(expected, audio.SelectedItem);
+            if (expected != null)
+            {
+                Assert.Equal((AudioEncoder)expected.Tag, dialog.ReadSettings().Audio);
+                foreach (var item in items)
+                {
+                    audio.SelectedItem = item;
+                    Assert.EndsWith(AudioEncoding.Extension((AudioEncoder)item.Tag), ((TextBox)dialog.FindName("OutputBox")).Text);
+                }
+            }
+            audio.SelectedIndex = -1;
+            Assert.Equal("No supported audio encoder is available.", Assert.Throws<InvalidOperationException>(() => dialog.ReadSettings()).Message);
+            Assert.Equal(before, JsonSerializer.Serialize(settings.Export));
+            dialog.Close();
+        }
+    });
+
+    [Fact]
+    public void UnavailableEncoderChoicesAreAbsentWithoutOverwritingPreferences() => OnSta(() =>
     {
         var previous = Tools.Settings;
         try
@@ -285,8 +364,11 @@ public class ExportCompletenessTests(ITestOutputHelper output)
             settings.Export.Video = VideoEncoder.AomAv1;
             string before = JsonSerializer.Serialize(settings.Export);
             var dialog = Dialog(settings);
-            Assert.All(((ComboBox)dialog.FindName("VideoBox")).Items.Cast<ComboBoxItem>(), item => Assert.False(item.IsEnabled));
-            Assert.False(((RadioButton)dialog.FindName("AudioOpus")).IsEnabled);
+            Assert.Empty(((ComboBox)dialog.FindName("VideoBox")).Items);
+            var audio = (ComboBox)dialog.FindName("AudioBox");
+            Assert.All(audio.Items.Cast<ComboBoxItem>(), item => Assert.Equal(AudioEncoder.Qaac, item.Tag));
+            Assert.Equal(Tools.Qaac == null ? 0 : 1, audio.Items.Count);
+            Assert.Empty(((ComboBox)dialog.FindName("WavBitsBox")).Items);
             Assert.Throws<InvalidOperationException>(() => dialog.ReadSettings());
             Assert.Equal(before, JsonSerializer.Serialize(settings.Export));
             dialog.Close();

@@ -108,9 +108,10 @@ uses RGB32 alpha-in/alpha-out; text is rendered on a local, anchor-centred padde
 User code owns output length/format/fps and alpha preservation. Relative asset paths
 resolve from the project folder (first media folder for unsaved projects).
 
-Advanced export supports video+audio (MP4/MKV) or audio-only, encoder-specific settings,
-optional VP9 two-pass constant quality, additional output arguments and an inclusive
-frame range. A range trims the final composition once, consistently across all passes.
+Advanced export supports video+audio (MP4/MKV) or audio-only, encoder dropdowns listing
+only available choices with settings for the selected encoder, optional VP9 two-pass
+constant quality, additional output arguments and an inclusive frame range. A range trims
+the final composition once, consistently across all passes.
 Simple export is full-project x264/native AAC/MP4 and preserves Advanced preferences.
 Export is modeless, one window at a time, with an open-time composition snapshot so
 editing can continue. Success completes that window; failure/cancellation permits retry.

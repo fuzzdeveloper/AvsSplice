@@ -33,7 +33,7 @@ public sealed class ExportSettings
     public VideoEncoder Video { get; set; } = VideoEncoder.X264;
     public VideoContainer Container { get; set; } = VideoContainer.Mp4;
     public string ExtraArguments { get; set; } = "";
-    public int X265Crf { get; set; } = 25;
+    public int X265Crf { get; set; } = 30;
     public string X265Preset { get; set; } = "medium";
     public int Vp9Crf { get; set; } = 32;
     public int Vp9Speed { get; set; } = 4;

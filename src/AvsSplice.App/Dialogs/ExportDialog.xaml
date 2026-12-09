@@ -21,7 +21,7 @@
                     <ComboBoxItem Content="Video + audio" /><ComboBoxItem Content="Audio only" />
                 </ComboBox>
 
-                <TextBlock Grid.Row="1" x:Name="VideoLabel" Text="Video encoder" Margin="0,0,10,0" />
+                <TextBlock Grid.Row="1" x:Name="VideoLabel" Text="Video" Margin="0,0,10,0" />
                 <DockPanel Grid.Row="1" Grid.Column="1" x:Name="VideoPanel" Margin="0,3">
                     <CheckBox DockPanel.Dock="Right" x:Name="Vp9TwoPassBox" Content="Two-pass" Visibility="Collapsed"
                               VerticalAlignment="Center" Margin="10,0,0,0"
@@ -52,40 +52,38 @@
                     <TextBlock x:Name="TuneHint" Foreground="Gray" Margin="8,0,0,0" TextWrapping="Wrap" />
                 </DockPanel>
 
-                <TextBlock Grid.Row="5" x:Name="AudioLabel" Text="Audio" Margin="0,0,10,0" />
+                <TextBlock Grid.Row="5" x:Name="AudioLabel" Text="Audio" VerticalAlignment="Top" Margin="0,6,10,0" />
                 <StackPanel Grid.Row="5" Grid.Column="1" x:Name="AudioPanel" Margin="0,3">
-                    <StackPanel Orientation="Horizontal">
-                        <RadioButton x:Name="AudioFfmpeg" GroupName="audio" VerticalAlignment="Center" Content="Native ffmpeg AAC, kbps " />
+                    <ComboBox x:Name="AudioBox" SelectionChanged="OnAudioChanged" />
+                    <StackPanel x:Name="AacOptions" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                        <TextBlock Text="Bitrate (kbps)" />
                         <TextBox x:Name="AacBox" Width="40" Margin="4,0" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <RadioButton x:Name="AudioFdk" GroupName="audio" VerticalAlignment="Center" Content="FDK AAC, VBR " />
+                    <StackPanel x:Name="FdkOptions" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                        <TextBlock Text="VBR" />
                         <TextBox x:Name="FdkBox" Width="40" Margin="4,0" />
                         <TextBlock Text="(1–5; 4 ≈ 128 kbps)" Foreground="Gray" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <RadioButton x:Name="AudioQaac" GroupName="audio" VerticalAlignment="Center" Content="qaac (Apple AAC), quality " />
+                    <StackPanel x:Name="QaacOptions" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                        <TextBlock Text="Quality" />
                         <TextBox x:Name="QaacBox" Width="40" Margin="4,0" />
                         <TextBlock Text="(-V, 0–127; 63 ≈ 160 kbps)" Foreground="Gray" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <RadioButton x:Name="AudioOpus" GroupName="audio" VerticalAlignment="Center" Content="libopus (Opus), kbps " />
+                    <StackPanel x:Name="OpusOptions" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                        <TextBlock Text="Bitrate (kbps)" />
                         <TextBox x:Name="OpusBox" Width="40" Margin="4,0" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <RadioButton x:Name="AudioVorbis" GroupName="audio" VerticalAlignment="Center" Content="libvorbis (Vorbis), quality " />
+                    <StackPanel x:Name="VorbisOptions" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                        <TextBlock Text="Quality" />
                         <TextBox x:Name="VorbisBox" Width="40" Margin="4,0" />
                         <TextBlock Text="(-1–10; higher = better quality)" Foreground="Gray" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <RadioButton x:Name="AudioMp3" GroupName="audio" VerticalAlignment="Center" Content="libmp3lame (MP3), kbps " />
+                    <StackPanel x:Name="Mp3Options" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                        <TextBlock Text="Bitrate (kbps)" />
                         <TextBox x:Name="Mp3Box" Width="40" Margin="4,0" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <RadioButton x:Name="AudioFlac" GroupName="audio" VerticalAlignment="Center" Content="FLAC (lossless)" />
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <RadioButton x:Name="AudioWav" GroupName="audio" VerticalAlignment="Center" Content="WAV / PCM, bit depth " />
+                    <StackPanel x:Name="WavOptions" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                        <TextBlock Text="Bit depth" />
                         <ComboBox x:Name="WavBitsBox" Width="60" Margin="4,0" />
                     </StackPanel>
                 </StackPanel>

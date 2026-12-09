@@ -72,48 +72,45 @@ public partial class ExportDialog : Window
         Vp9TwoPassBox.IsChecked = s.Vp9TwoPass;
 
         string? ffmpeg = Tools.Ffmpeg;
-        bool haveQaac = !_simpleMode && Tools.Qaac != null;
-        bool haveFdk = !_simpleMode && FfmpegEncoders.Supports(ffmpeg, "libfdk_aac");
-        AudioQaac.IsEnabled = haveQaac;
-        AudioFdk.IsEnabled = haveFdk;
-        AudioOpus.IsEnabled = !_simpleMode && FfmpegEncoders.Supports(ffmpeg, "libopus");
-        AudioVorbis.IsEnabled = !_simpleMode && FfmpegEncoders.Supports(ffmpeg, "libvorbis");
-        AudioFfmpeg.IsEnabled = _simpleMode || FfmpegEncoders.Supports(ffmpeg, "aac");
-        AudioMp3.IsEnabled = !_simpleMode && FfmpegEncoders.Supports(ffmpeg, "libmp3lame");
-        AudioFlac.IsEnabled = !_simpleMode && FfmpegEncoders.Supports(ffmpeg, "flac");
         foreach (int bits in new[] { 16, 24 })
-            WavBitsBox.Items.Add(new ComboBoxItem { Content = bits.ToString(CultureInfo.InvariantCulture), Tag = bits,
-                IsEnabled = !_simpleMode && FfmpegEncoders.Supports(ffmpeg, bits == 16 ? "pcm_s16le" : "pcm_s24le") });
-        WavBitsBox.SelectedItem = WavBitsBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (int)i.Tag == s.WavBits && i.IsEnabled)
-            ?? WavBitsBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => i.IsEnabled);
-        AudioWav.IsEnabled = WavBitsBox.Items.Cast<ComboBoxItem>().Any(i => i.IsEnabled);
-        if (!AudioWav.IsEnabled) AudioWav.ToolTip = "The selected ffmpeg build does not include 16- or 24-bit PCM encoding.";
-        AudioWav.Checked += OnAudioChanged;
-        foreach (var (button, name) in new[] { (AudioFdk, "libfdk_aac"), (AudioOpus, "libopus"), (AudioVorbis, "libvorbis"), (AudioFfmpeg, "aac"), (AudioMp3, "libmp3lame"), (AudioFlac, "flac") })
         {
-            if (!button.IsEnabled) button.ToolTip = $"The selected ffmpeg build does not include {name}.";
-            button.Checked += OnAudioChanged;
+            if (!_simpleMode && FfmpegEncoders.Supports(ffmpeg, bits == 16 ? "pcm_s16le" : "pcm_s24le"))
+                WavBitsBox.Items.Add(new ComboBoxItem { Content = bits.ToString(CultureInfo.InvariantCulture), Tag = bits });
         }
-        AudioQaac.Checked += OnAudioChanged;
-        if (!haveQaac) AudioQaac.ToolTip = "qaac was not found. Set its path in File → Options.";
-
-        // Keep an explicit saved choice if it is available; otherwise prefer qaac, then FDK, then native.
-        RadioButton chosen = _simpleMode ? AudioFfmpeg : s.Audio switch
+        WavBitsBox.SelectedItem = WavBitsBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (int)i.Tag == s.WavBits)
+            ?? WavBitsBox.Items.Cast<ComboBoxItem>().FirstOrDefault();
+        foreach (var encoder in Enum.GetValues<AudioEncoder>())
         {
-            AudioEncoder.Qaac when haveQaac => AudioQaac,
-            AudioEncoder.FdkAac when haveFdk => AudioFdk,
-            AudioEncoder.FfmpegAac when AudioFfmpeg.IsEnabled => AudioFfmpeg,
-            AudioEncoder.Opus when AudioOpus.IsEnabled => AudioOpus,
-            AudioEncoder.Vorbis when AudioVorbis.IsEnabled => AudioVorbis,
-            AudioEncoder.Mp3 when AudioMp3.IsEnabled => AudioMp3,
-            AudioEncoder.Flac when AudioFlac.IsEnabled => AudioFlac,
-            AudioEncoder.Wav when AudioWav.IsEnabled => AudioWav,
-            _ => haveQaac ? AudioQaac : haveFdk ? AudioFdk : AudioFfmpeg,
-        };
-        chosen.IsChecked = true;
+            bool available = _simpleMode ? encoder == AudioEncoder.FfmpegAac : encoder switch
+            {
+                AudioEncoder.Qaac => Tools.Qaac != null,
+                AudioEncoder.Wav => WavBitsBox.Items.Count > 0,
+                _ => FfmpegEncoders.Supports(ffmpeg, AudioEncoding.Name(new ExportSettings { Audio = encoder })!),
+            };
+            if (!available) continue;
+            AudioBox.Items.Add(new ComboBoxItem
+            {
+                Content = encoder switch
+                {
+                    AudioEncoder.FfmpegAac => "Native ffmpeg AAC", AudioEncoder.FdkAac => "FDK AAC",
+                    AudioEncoder.Qaac => "qaac (Apple AAC)", AudioEncoder.Opus => "libopus (Opus)",
+                    AudioEncoder.Vorbis => "libvorbis (Vorbis)", AudioEncoder.Mp3 => "libmp3lame (MP3)",
+                    AudioEncoder.Flac => "FLAC (lossless)", _ => "WAV / PCM",
+                },
+                Tag = encoder,
+            });
+        }
+        // Keep an available saved choice; otherwise prefer qaac, FDK, native, then any available encoder.
+        var audioItems = AudioBox.Items.Cast<ComboBoxItem>().ToArray();
+        AudioBox.SelectedItem = audioItems.FirstOrDefault(i => (AudioEncoder)i.Tag == s.Audio)
+            ?? audioItems.FirstOrDefault(i => (AudioEncoder)i.Tag == AudioEncoder.Qaac)
+            ?? audioItems.FirstOrDefault(i => (AudioEncoder)i.Tag == AudioEncoder.FdkAac)
+            ?? audioItems.FirstOrDefault(i => (AudioEncoder)i.Tag == AudioEncoder.FfmpegAac)
+            ?? audioItems.FirstOrDefault();
         foreach (var encoder in Enum.GetValues<VideoEncoder>())
         {
             bool available = _simpleMode ? encoder == VideoEncoder.X264 : FfmpegEncoders.Supports(ffmpeg, VideoEncoding.Name(encoder));
+            if (!available) continue;
             VideoBox.Items.Add(new ComboBoxItem
             {
                 Content = encoder switch
@@ -121,12 +118,11 @@ public partial class ExportDialog : Window
                     VideoEncoder.X264 => "libx264 (H.264)", VideoEncoder.X265 => "libx265 (H.265 / HEVC)",
                     VideoEncoder.Vp9 => "libvpx-vp9 (VP9)", VideoEncoder.SvtAv1 => "libsvtav1 (AV1)", _ => "libaom-av1 (AV1)",
                 },
-                Tag = encoder, IsEnabled = available,
-                ToolTip = available ? null : $"The selected ffmpeg build does not include {VideoEncoding.Name(encoder)}.",
+                Tag = encoder,
             });
         }
-        VideoBox.SelectedItem = VideoBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (VideoEncoder)i.Tag == s.Video && i.IsEnabled)
-            ?? VideoBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => i.IsEnabled);
+        VideoBox.SelectedItem = VideoBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (VideoEncoder)i.Tag == s.Video)
+            ?? VideoBox.Items.Cast<ComboBoxItem>().FirstOrDefault();
         if (s.Type == ExportType.Video && VideoBox.SelectedItem is ComboBoxItem item) _draft.Video = (VideoEncoder)item.Tag;
         ContainerBox.SelectedIndex = s.Container == VideoContainer.Mkv ? 1 : 0;
         _ready = true;
@@ -291,24 +287,21 @@ public partial class ExportDialog : Window
         finally { _loadingControls = false; }
     }
 
-    private AudioEncoder SelectedAudio => AudioWav.IsChecked == true ? AudioEncoder.Wav
-        : AudioFlac.IsChecked == true ? AudioEncoder.Flac : AudioMp3.IsChecked == true ? AudioEncoder.Mp3
-        : AudioOpus.IsChecked == true ? AudioEncoder.Opus
-        : AudioVorbis.IsChecked == true ? AudioEncoder.Vorbis : AudioFdk.IsChecked == true ? AudioEncoder.FdkAac
-        : AudioQaac.IsChecked == true ? AudioEncoder.Qaac : AudioEncoder.FfmpegAac;
+    private AudioEncoder SelectedAudio => AudioBox.SelectedItem is ComboBoxItem item ? (AudioEncoder)item.Tag : _draft.Audio;
 
-    private void OnAudioChanged(object sender, RoutedEventArgs e)
+    private void OnAudioChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_ready) return;
+        if (!_ready || e.Source != AudioBox) return;
         UpdateAudioControls();
         UpdateContainer();
     }
 
     private void UpdateAudioControls()
     {
-        foreach (var (button, box) in new[] { (AudioFfmpeg, AacBox), (AudioFdk, FdkBox), (AudioQaac, QaacBox), (AudioOpus, OpusBox), (AudioVorbis, VorbisBox), (AudioMp3, Mp3Box) })
-            box.IsEnabled = button.IsChecked == true && button.IsEnabled;
-        WavBitsBox.IsEnabled = AudioWav.IsChecked == true && AudioWav.IsEnabled;
+        foreach (var (encoder, panel) in new[] { (AudioEncoder.FfmpegAac, AacOptions), (AudioEncoder.FdkAac, FdkOptions),
+            (AudioEncoder.Qaac, QaacOptions), (AudioEncoder.Opus, OpusOptions), (AudioEncoder.Vorbis, VorbisOptions),
+            (AudioEncoder.Mp3, Mp3Options), (AudioEncoder.Wav, WavOptions) })
+            panel.Visibility = AudioBox.SelectedItem != null && SelectedAudio == encoder ? Visibility.Visible : Visibility.Collapsed;
     }
     private void OnContainerChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -486,6 +479,8 @@ public partial class ExportDialog : Window
     internal ExportSettings ReadSettings()
     {
         var s = ReadContainerSettings();
+        if (AudioBox.SelectedItem is not ComboBoxItem)
+            throw new InvalidOperationException("No supported audio encoder is available.");
         if (s.Type == ExportType.Video)
         {
             if (VideoBox.SelectedItem is not ComboBoxItem { IsEnabled: true } || PresetBox.SelectedItem is not string speed)

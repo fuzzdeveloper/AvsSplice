@@ -39,7 +39,7 @@ echo Publishing AvsSplice %VERSION%...
 if exist "%PUBLISH%" rmdir /s /q "%PUBLISH%"
 if not exist "%PUBLISH%" mkdir "%PUBLISH%"
 dotnet publish "%ROOT%src\AvsSplice.App\AvsSplice.App.csproj" -c Release -r win-x64 --self-contained true ^
-    -p:RuntimeFrameworkVersion=%DOTNET_RUNTIME_VERSION% -p:TargetLatestRuntimePatch=false ^
+    -p:SatelliteResourceLanguages=en -p:RuntimeFrameworkVersion=%DOTNET_RUNTIME_VERSION% -p:TargetLatestRuntimePatch=false ^
     -p:Version=%VERSION% -p:DebugType=None -p:DebugSymbols=false -o "%PUBLISH%" --nologo
 if errorlevel 1 goto :fail
 

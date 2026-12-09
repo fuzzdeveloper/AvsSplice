@@ -157,7 +157,7 @@ public class SimpleModeTests
         var dialog = new ExportDialog(settings, source, @"C:\unused-test-dir");
         foreach (string name in new[] { "TuneLabel", "TunePanel", "AudioLabel", "AudioPanel" })
             Assert.Equal(Visibility.Collapsed, ((UIElement)dialog.FindName(name)).Visibility);
-        Assert.True(((RadioButton)dialog.FindName("AudioFfmpeg")).IsChecked);
+        Assert.Equal(AudioEncoder.FfmpegAac, ((ComboBoxItem)((ComboBox)dialog.FindName("AudioBox")).SelectedItem).Tag);
         Assert.Equal(Visibility.Visible, ((ComboBox)dialog.FindName("PresetBox")).Visibility);
         Assert.Equal(before, JsonSerializer.Serialize(settings));
         dialog.Close();
