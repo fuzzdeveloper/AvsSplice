@@ -194,7 +194,7 @@ public class SimpleModeTests
             }
             Refresh("RefreshSegmentPanel", segment);
             Check("SegStart", 90, true);
-            Check("SegLength", 97, true);
+            Check("SegLength", 97, false);
             Check("SegIn", 30, false);
             Check("SegOut", 126, false);
             var range = ((TextBlock)((InspectorPanel)window.FindName("Inspector")).FindName("SegProjectRange")).Text;

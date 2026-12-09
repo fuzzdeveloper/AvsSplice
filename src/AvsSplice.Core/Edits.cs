@@ -59,6 +59,43 @@ public static partial class Edits
         return true;
     }
 
+    /// <summary>Out for a requested timeline duration, preserving In, speed and loops.
+    /// Rounds to whole source frames, then clamps to the available source and a nonzero duration.</summary>
+    public static int SegmentOutForLength(Project p, Segment seg, int length)
+    {
+        if (length < 1) return seg.Out;
+        var (num, den) = seg.SpeedRatio;
+        long Duration(int end) => (((long)end - seg.In + 1) * den * 2 + num) / (2L * num) * Math.Max(1, seg.Loops);
+        int min = ClampSegmentOut(p, seg, seg.In), max = ClampSegmentOut(p, seg, int.MaxValue);
+        int lo = min, hi = max;
+        // Find the closest realizable duration, not just an inverse-speed estimate:
+        // ChangeFPS rounds each play before the loop count multiplies it.
+        while (lo < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            if (Duration(mid) < length) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo > min && Math.Abs(Duration(lo - 1) - length) < Math.Abs(Duration(lo) - length) ? lo - 1 : lo;
+    }
+
+    /// <summary>Clamps an inclusive Out to the source and a positive, representable timeline duration.</summary>
+    public static int ClampSegmentOut(Project p, Segment seg, int @out)
+    {
+        var (num, den) = seg.SpeedRatio;
+        int loops = Math.Max(1, seg.Loops);
+        // ChangeFPS rounds half up: at least ceil(speed / 2) source frames are needed.
+        long minSource = Math.Max(1, (num + 2L * den - 1) / (2L * den));
+        long maxSource = (2L * num * ((long)int.MaxValue / loops + 1) - num - 1) / (2L * den);
+        long maxOut = seg.IsGroup ? GroupContentLength(p, seg) - 1L
+            : p.FindMedia(seg.MediaId)?.FramesAt(p.Settings.Fps) is int total ? total - 1L : int.MaxValue;
+        maxSource = Math.Min(maxSource, Math.Min(int.MaxValue, maxOut - seg.In + 1));
+        // Empty/missing group content or an invalid source window cannot be repaired by moving Out.
+        if (maxSource < minSource) return seg.Out;
+        long source = Math.Clamp((long)@out - seg.In + 1, minSource, maxSource);
+        return (int)Math.Min(int.MaxValue, seg.In + source - 1);
+    }
+
     public static bool CanSplitAt(Project p, int frame, Timeline? timeline = null)
     {
         var tl = timeline ?? p.Timeline;

@@ -51,7 +51,8 @@ Current choices worth preserving, not a feature history or roadmap. Behaviour is
 - Main-track trims are right-edge-only; inspector owns source In. Overlay/audio edge
   trims also keep In fixed. Drag bounds prevent overhang; inspector overhang remains a warning.
 - No persistent auto-fit mode: fit on explicit request/open, zoom out for content growth,
-  never auto-fit on shrink. Right-edge growth is capped to prevent zoom/drag feedback.
+  never auto-fit on shrink. Right-edge growth beyond the initial viewport is capped to
+  prevent zoom/drag feedback without restricting on-screen trims.
 - Position keyframes are relative to Start; start trims retain hidden keys to preserve
   motion. Turning Animate off removes keys, confirming edited motion first. Size/style
   remain fixed; opacity animation is already covered by fades.

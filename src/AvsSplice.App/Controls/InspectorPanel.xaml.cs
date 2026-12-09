@@ -187,7 +187,6 @@ public partial class InspectorPanel : UserControl
         }
         SegEmptyColorLabel.Visibility = SegEmptyColor.Visibility = seg.IsEmpty && !seg.IsGroup ? Visibility.Visible : Visibility.Collapsed;
         SetBox(SegEmptyColor, Hex(seg.EmptyColor ?? 0));
-        SegLength.IsReadOnly = !seg.IsEmpty;
         SegMedia.ToolTip = seg.IsGroup ? "Double-click the clip to edit its contents" : media?.Path;
         SegIn.ToolTip = seg.IsGroup ? "First frame of the group's output (trim)" : "Where to begin playback of source (increase to trim start)";
         SegOut.ToolTip = seg.IsGroup ? "Last frame of the group's output (trim)" : "Where to end playback of source (decrease to trim end)";
@@ -196,8 +195,8 @@ public partial class InspectorPanel : UserControl
         int start = CurrentTimeline.LayoutMain().Starts[idx];
         SetTimingBox(SegStart, start);
         SetTimingBox(SegLength, seg.Length);
-        SegLength.ToolTip = seg.IsGroup ? "Calculated from the trim, speed and loop count"
-            : seg.IsEmpty ? "Duration of the empty clip" : "Calculated from the source range, speed and loop count";
+        SegLength.ToolTip = seg.IsEmpty ? "Duration of the empty clip"
+            : "Duration after speed and loops; adjusts Out within the source remaining after In, rounded to an achievable duration";
         SegProjectRange.Text = ProjectRange(start, seg.Length);
         SetBox(SegSpeed, Num(seg.Speed));
         SetBox(SegLoops, Int(seg.Loops));
@@ -442,15 +441,21 @@ public partial class InspectorPanel : UserControl
             finally { _committingInspectorBox = null; }
         }
 
-        int MaxFrame(string? mediaId) => mediaId != null && _project.FindMedia(mediaId)?.FramesAt(_project.Settings.Fps) is int total ? total - 1 : int.MaxValue;
-        int MaxOut(Segment s) => s.IsGroup ? Math.Max(s.In, Edits.GroupContentLength(_project, s) - 1) : MaxFrame(s.MediaId);
-
         switch (box.Name)
         {
             // Segment
-            case nameof(SegLength) when seg is { IsEmpty: true } && Int(out int v) && v > 0 && v != seg.Length:
-                Apply("Change empty clip length", () => Edits.SetEmptyClipLength(seg, v));
+            case nameof(SegLength) when seg != null && Int(out int v) && v > 0 && v != seg.Length:
+            {
+                if (seg.IsEmpty)
+                    Apply("Change empty clip length", () => Edits.SetEmptyClipLength(seg, v));
+                else
+                {
+                    int newOut = Edits.SegmentOutForLength(_project, seg, v);
+                    if (newOut != seg.Out) Apply("Change segment length", () => seg.Out = newOut);
+                    else RefreshInspectorAfterCommit(box);
+                }
                 break;
+            }
             case nameof(SegEmptyColor) when seg is { IsEmpty: true } && Color(out int c) && c != seg.EmptyColor:
                 Apply("Change empty clip colour", () => seg.EmptyColor = c);
                 break;
@@ -459,9 +464,13 @@ public partial class InspectorPanel : UserControl
                     () => seg.In = Math.Min(v, seg.IsGroup ? Math.Min(seg.Out, Edits.GroupContentLength(_project, seg) - 1) : seg.Out));
                 break;
             case nameof(SegOut) when seg != null && Int(out int v) && v != seg.Out:
-                Apply(seg.IsGroup ? "Trim group output" : "Change out point",
-                    () => seg.Out = Math.Clamp(v, seg.In, MaxOut(seg)));
+            {
+                int newOut = Edits.ClampSegmentOut(_project, seg, v);
+                if (newOut != seg.Out)
+                    Apply(seg.IsGroup ? "Trim group output" : "Change out point", () => seg.Out = newOut);
+                else RefreshInspectorAfterCommit(box);
                 break;
+            }
             case nameof(SegLabel) when seg != null && text != (seg.Label ?? ""):
                 if (seg.IsGroup && !Edits.ValidateGroupLabel(_project, seg, text, out string? labelError))
                 {

@@ -84,9 +84,13 @@ through editor interfaces; the shell owns project context, undo and coordination
 - Timeline drags snap to item edges, frame zero and playhead; Shift bypasses snapping.
   Overlay/text/audio drags clamp to the main-track end, but inspector edits may overhang
   and warn. Zoom is explicit except when content grows beyond a previously visible end;
-  shrinking never auto-fits. Right-edge trim growth is rate-limited to avoid zoom feedback.
+  shrinking never auto-fits. Right-edge trims freely follow the pointer across the viewport
+  visible at drag start; growth beyond that fixed range is rate-limited to avoid zoom feedback.
 - Inspector fields commit on Enter or focus loss (Ctrl+Enter for multiline text),
-  validate/revert invalid input and coalesce undo. Calculated fields are read-only.
+  validate/revert invalid input and coalesce undo. Main-track Length and source Out
+  are both editable: Length adjusts Out while preserving In, speed and loops, snapping
+  to the nearest achievable duration within source limits (at least one timeline frame).
+  Other calculated fields are read-only.
   Successful Enter keeps focus; Escape/rejected Enter returns focus to the timeline.
   Media info follows the relevant selection without unnecessarily closing Source.
 - Preview boxes move overlays/text and resize overlays only. Gestures are visual until

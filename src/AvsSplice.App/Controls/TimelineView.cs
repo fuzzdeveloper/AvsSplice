@@ -42,7 +42,7 @@ public sealed class TimelineView : FrameworkElement
     private const double LaneGap = 2;
     private const double GroupGap = 6;
     private const double EdgeGrab = 6;
-    // A right-edge trim may add this many timeline seconds per second of real dragging.
+    // Beyond the initial viewport, a right-edge trim may add this many timeline seconds per real second.
     private const double MaxTrimGrowthSecondsPerSecond = 30;
     private const double HeaderWidth = 68;
     private const double LeftPad = HeaderWidth + 6;
@@ -79,6 +79,7 @@ public sealed class TimelineView : FrameworkElement
     private int? _snapFrame;           // guide drawn while a drag or media drop is snapped
     private long _trimStartedAt;        // Environment.TickCount64 when the edge drag began
     private long _trimGrowthBase;       // Out/end/length when the edge drag began
+    private long _trimVisibleGrowthFrames; // free growth to the initial viewport's right edge (timeline frames)
 
     public TimelineView()
     {
@@ -1379,24 +1380,28 @@ public sealed class TimelineView : FrameworkElement
     }
 
     /// <summary>
-    /// Frames an edge trim may add <paramref name="elapsedSeconds"/> into the drag: 30 seconds of
-    /// timeline content per second of real dragging. Applying the same limit to every right-edge
-    /// trim keeps the feel consistent between media, empty clips, overlays and text, and stops the
-    /// automatic zoom-out from feeding back into the pointer→frame mapping (a short drag could
-    /// otherwise add days of content).
+    /// Frames an edge trim may add: unrestricted growth within the viewport captured at drag start,
+    /// plus 30 seconds of timeline content per real second beyond it. The visible allowance stays
+    /// fixed throughout the drag so automatic zoom-out cannot feed back into the pointer→frame
+    /// mapping and let a short drag add days of content.
     /// </summary>
-    internal static long MaxTrimGrowthFrames(double elapsedSeconds, Rational fps)
+    internal static long MaxTrimGrowthFrames(double elapsedSeconds, Rational fps, long visibleGrowthFrames = 0)
     {
-        if (!double.IsFinite(elapsedSeconds) || elapsedSeconds <= 0) return 0;
+        long visible = Math.Max(0, visibleGrowthFrames);
+        if (!double.IsFinite(elapsedSeconds) || elapsedSeconds <= 0) return visible;
         double rate = elapsedSeconds * MaxTrimGrowthSecondsPerSecond * (fps.IsValid ? fps.Value : Rational.Fps30.Value);
-        return (long)Math.Floor(rate);
+        return visible + (long)Math.Floor(rate);
     }
 
-    /// <summary>Remembers what a right-edge trim may grow from, and when the drag started.</summary>
+    /// <summary>Captures the original edge, time and unrestricted on-screen growth allowance.</summary>
     private void CaptureTrimGrowthBase(TimelineSel s)
     {
         var tl = Context!;
         _trimStartedAt = Environment.TickCount64;
+        // Use the grab position, just like OnMouseMove's delta, so even an off-centre edge grab
+        // can follow the pointer all the way across a zoomed-out or scrolled view. Never recapture
+        // this allowance after auto-fit: that would reintroduce runaway growth beyond the window.
+        _trimVisibleGrowthFrames = (long)Math.Max(0, Math.Round((ActualWidth - _downPos.X) / _ppf));
         _trimGrowthBase = s.Kind switch
         {
             TimelineItemKind.Segment => _origLoops > 1 ? tl.Main[s.Index].Length : tl.Main[s.Index].Out,
@@ -1414,7 +1419,7 @@ public sealed class TimelineView : FrameworkElement
     /// </summary>
     private long TrimGrowthLimit(double sourceScale = 1)
     {
-        long frames = MaxTrimGrowthFrames((Environment.TickCount64 - _trimStartedAt) / 1000.0, Fps);
+        long frames = MaxTrimGrowthFrames((Environment.TickCount64 - _trimStartedAt) / 1000.0, Fps, _trimVisibleGrowthFrames);
         if (sourceScale != 1) frames = (long)Math.Floor(frames * sourceScale);
         return _trimGrowthBase + frames;
     }
@@ -1454,9 +1459,9 @@ public sealed class TimelineView : FrameworkElement
                     : _project!.FindMedia(seg.MediaId)?.FramesAt(Fps) is int total ? total - 1 : int.MaxValue;
                 int newIn = seg.In;
                 int newOut = Math.Clamp(_origOut + sd, _origIn, max);
-                // Cap every right-edge trim: the automatic zoom-out must not turn a short drag into
-                // a huge jump, and the same limit should apply to media, groups and empty clips.
-                // A sped-up segment's source Out moves faster than its timeline length.
+                // Beyond the initial viewport, cap growth to prevent automatic zoom-out feedback.
+                // This applies to media, groups and empty clips; a sped-up segment's source Out
+                // moves faster than its timeline length.
                 var ratio = seg.SpeedRatio;
                 newOut = (int)Math.Min(newOut, TrimGrowthLimit((double)ratio.Num / ratio.Den));
                 // Keep at least one timeline frame (very high speeds can round a short range to 0).

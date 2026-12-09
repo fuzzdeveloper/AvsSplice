@@ -24,7 +24,7 @@ public partial class AboutDialog : Window
         InitializeComponent();
         VersionText.Text = "Version " + VersionString();
         LicenseBox.Text = ReadOrExplain(_licensePath,
-            "The full licence text is not installed with this build.\n\n" +
+            "The full licence was not found with this build.\n\n" +
             "AvsSplice is licensed under the GNU General Public License, version 2 or\n" +
             "(at your option) any later version. See " + ProjectUrl + " for the full text.");
         NoticesBox.Text = ReadOrExplain(_noticesPath,

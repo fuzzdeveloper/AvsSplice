@@ -18,6 +18,7 @@ public class InspectorPanelTests
 {
     [Theory]
     [InlineData(TimelineItemKind.Segment, "SegOut", 40, 50)]
+    [InlineData(TimelineItemKind.Segment, "SegLength", 41, 51)]
     [InlineData(TimelineItemKind.Overlay, "OverlayLength", 41, 51)]
     [InlineData(TimelineItemKind.Text, "TextLength", 41, 51)]
     [InlineData(TimelineItemKind.Audio, "AudioLength", 41, 51)]
@@ -60,7 +61,7 @@ public class InspectorPanelTests
             }
             int Value() => kind switch
             {
-                TimelineItemKind.Segment => project.Timeline.Main[0].Out,
+                TimelineItemKind.Segment => field == "SegLength" ? project.Timeline.Main[0].Length : project.Timeline.Main[0].Out,
                 TimelineItemKind.Overlay => project.Timeline.Overlays[0].Length,
                 TimelineItemKind.Text => project.Timeline.Texts[0].Length,
                 _ => project.Timeline.Audio[0].Length,
@@ -82,6 +83,92 @@ public class InspectorPanelTests
             var readOnly = (TextBox)inspector.FindName("AudioOut");
             Assert.Equal(Color.FromRgb(0x33, 0x33, 0x37), ((SolidColorBrush)readOnly.Background).Color);
             Assert.False(readOnly.IsTabStop);
+        }
+        finally
+        {
+            surface?.Close();
+            Tools.Settings = previousSettings;
+            ((PreviewPanel)window.FindName("Preview")).Shutdown();
+            ((IDisposable)Field(window, "_measurer")).Dispose();
+            ((System.Windows.Threading.DispatcherTimer)Field(window, "_regenTimer")).Stop();
+        }
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void SegmentLengthAndOutStayInSyncAndRespectSpeedAndSource(bool group, bool simple) => OnSta(() =>
+    {
+        var previousSettings = Tools.Settings;
+        var window = new MainWindow();
+        Window? surface = null;
+        try
+        {
+            ((AppSettings)Field(window, "_settings")).SimpleMode = simple;
+            var project = new Project();
+            var media = new MediaItem { Id = "m1", FrameCount = 100, FrameCountFps = project.Settings.Fps };
+            project.Media.Add(media);
+            var seg = new Segment { MediaId = media.Id, In = 10, Out = 29, Speed = 0.5 };
+            if (group)
+            {
+                var definition = new Group { Id = "g1" };
+                definition.Content.Main.Add(new Segment { Out = 99 });
+                project.Groups.Add(definition);
+                seg.MediaId = "";
+                seg.GroupId = definition.Id;
+            }
+            project.Timeline.Main.Add(seg);
+            SetField(window, "_project", project);
+            var timeline = (TimelineView)window.FindName("Timeline");
+            timeline.Project = project;
+            timeline.Selection = new TimelineSel(TimelineItemKind.Segment, 0);
+            var inspector = (InspectorPanel)window.FindName("Inspector");
+            ((Panel)VisualTreeHelper.GetParent(inspector)).Children.Remove(inspector);
+            surface = new Window { Content = inspector, Width = 400, Height = 700,
+                Left = -10000, Top = -10000, ShowActivated = false, ShowInTaskbar = false };
+            surface.Show();
+            inspector.RefreshInspector();
+            var length = (TextBox)inspector.FindName("SegLength");
+            var end = (TextBox)inspector.FindName("SegOut");
+            Assert.False(length.IsReadOnly);
+            Assert.True(length.IsTabStop);
+            string Display(int frames) => TimingInput.Format(frames, project.Settings.Fps, simple);
+            void Commit(TextBox box, string value)
+            {
+                box.Text = value;
+                box.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, box, null)
+                    { RoutedEvent = Keyboard.LostKeyboardFocusEvent });
+            }
+            void Check(int expectedOut, int expectedLength)
+            {
+                Assert.Equal(expectedOut, seg.Out);
+                Assert.Equal(expectedLength, seg.Length);
+                Assert.Equal(Display(expectedOut), end.Text);
+                Assert.Equal(Display(expectedLength), length.Text);
+                Assert.Equal(10, seg.In);
+                Assert.Equal(0.5, seg.Speed);
+            }
+            Commit(length, Display(20));
+            Check(19, 20);
+            Commit(length, Display(1)); // A single half-speed source frame lasts two timeline frames.
+            Check(10, 2);
+            Commit(length, Display(1)); // Clamped no-op must also restore the displayed length.
+            Check(10, 2);
+            foreach (string invalid in new[] { "0", "-1", "invalid" })
+            {
+                Commit(length, invalid);
+                Check(10, 2);
+            }
+            Commit(length, Display(1000));
+            Check(99, 180);
+            if (!simple) // Source range fields are hidden in Simple mode.
+            {
+                Commit(end, "24");
+                Check(24, 30);
+                Commit(end, "1000");
+                Check(99, 180);
+            }
         }
         finally
         {

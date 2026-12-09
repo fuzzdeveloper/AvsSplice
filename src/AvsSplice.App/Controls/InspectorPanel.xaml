@@ -117,7 +117,7 @@
                     <TextBlock Grid.Row="2" Style="{StaticResource InspectorLabel}" Text="Start" />
                     <TextBox Grid.Row="2" Grid.Column="1" x:Name="SegStart" Style="{StaticResource InspectorBox}" IsReadOnly="True" ToolTip="Calculated from preceding segments and transitions" />
                     <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Length" />
-                    <TextBox Grid.Row="2" Grid.Column="3" x:Name="SegLength" Style="{StaticResource InspectorBox}" IsReadOnly="True" ToolTip="Calculated from the source range, speed and loop count" />
+                    <TextBox Grid.Row="2" Grid.Column="3" x:Name="SegLength" Style="{StaticResource InspectorBox}" ToolTip="Duration after speed and loops; adjusts the source Out point" />
                     <TextBlock Grid.Row="3" Grid.ColumnSpan="4" x:Name="SegProjectRange" TextWrapping="Wrap" Margin="0,2" />
                     <TextBlock Grid.Row="4" Grid.ColumnSpan="4" Text="Source range" FontWeight="SemiBold" Margin="0,8,0,2" />
                     <TextBlock Grid.Row="5" Style="{StaticResource InspectorLabel}" Text="In" />
