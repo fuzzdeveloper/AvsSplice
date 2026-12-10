@@ -13,3 +13,8 @@ for /D %%D in (*) do (
     rmdir /s /q %%D\bin
 )
 popd
+pushd "%~dp0\artifacts"
+for /D %%D in (publish*) do (
+    rmdir /s /q %%D
+)
+popd

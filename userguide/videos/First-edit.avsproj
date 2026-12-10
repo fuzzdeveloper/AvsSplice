@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "settings": {
+    "sourceLoader": "lsmashWorks",
+    "width": 1920,
+    "height": 1080,
+    "fps": "30/1",
+    "pixelType": "yV12",
+    "audioRate": 48000,
+    "audioChannels": 2,
+    "fit": "fit",
+    "borderColor": 0,
+    "resizer": "BilinearResize",
+    "defaultImageFrames": 150
+  },
+  "customCodeStart": "",
+  "customCodeEnd": "",
+  "media": [
+    {
+      "id": "m1",
+      "path": "ClipBright.mp4",
+      "kind": "video",
+      "info": {
+        "container": "mov,mp4,m4a,3gp,3g2,mj2",
+        "durationSeconds": 15,
+        "hasVideo": true,
+        "videoCodec": "h264",
+        "width": 1920,
+        "height": 1080,
+        "fps": "30/1",
+        "isVariableFrameRate": false,
+        "pixelFormat": "yuv420p",
+        "bitDepth": 8,
+        "isFullRange": false,
+        "hasAlpha": false,
+        "hasAudio": false,
+        "audioRate": 0,
+        "audioChannels": 0
+      },
+      "fileSize": 738805,
+      "fileWriteTimeUtc": "2026-11-27T06:14:56.6440108Z",
+      "frameCount": 450,
+      "frameCountFps": "30/1"
+    },
+    {
+      "id": "m2",
+      "path": "ClipEditorial.mp4",
+      "kind": "video",
+      "info": {
+        "container": "mov,mp4,m4a,3gp,3g2,mj2",
+        "durationSeconds": 15,
+        "hasVideo": true,
+        "videoCodec": "h264",
+        "width": 1920,
+        "height": 1080,
+        "fps": "30/1",
+        "isVariableFrameRate": false,
+        "pixelFormat": "yuv420p",
+        "bitDepth": 8,
+        "isFullRange": false,
+        "hasAlpha": false,
+        "hasAudio": false,
+        "audioRate": 0,
+        "audioChannels": 0
+      },
+      "fileSize": 856211,
+      "fileWriteTimeUtc": "2026-11-27T06:15:25.1201423Z",
+      "frameCount": 450,
+      "frameCountFps": "30/1"
+    },
+    {
+      "id": "m3",
+      "path": "ClipNocturne.mp4",
+      "kind": "video",
+      "info": {
+        "container": "mov,mp4,m4a,3gp,3g2,mj2",
+        "durationSeconds": 15,
+        "hasVideo": true,
+        "videoCodec": "h264",
+        "width": 1920,
+        "height": 1080,
+        "fps": "30/1",
+        "isVariableFrameRate": false,
+        "pixelFormat": "yuv420p",
+        "bitDepth": 8,
+        "isFullRange": false,
+        "hasAlpha": false,
+        "hasAudio": false,
+        "audioRate": 0,
+        "audioChannels": 0
+      },
+      "fileSize": 1453717,
+      "fileWriteTimeUtc": "2026-11-27T06:15:10.9478159Z",
+      "frameCount": 450,
+      "frameCountFps": "30/1"
+    }
+  ],
+  "timeline": {
+    "main": [
+      {
+        "id": "s1",
+        "mediaId": "m1",
+        "in": 60,
+        "out": 179,
+        "volume": 1,
+        "speed": 1,
+        "loops": 1,
+        "customCode": ""
+      },
+      {
+        "id": "s3",
+        "mediaId": "m1",
+        "in": 240,
+        "out": 359,
+        "volume": 1,
+        "speed": 1,
+        "loops": 1,
+        "customCode": ""
+      },
+      {
+        "id": "s2",
+        "mediaId": "m2",
+        "in": 0,
+        "out": 239,
+        "volume": 1,
+        "speed": 1,
+        "loops": 1,
+        "customCode": ""
+      },
+      {
+        "id": "s4",
+        "mediaId": "m3",
+        "in": 90,
+        "out": 329,
+        "volume": 1,
+        "speed": 1,
+        "loops": 1,
+        "customCode": ""
+      }
+    ],
+    "texts": [],
+    "audio": [],
+    "overlays": [],
+    "fadeInFrames": 0,
+    "fadeOutFrames": 0,
+    "fadeInColor": 0,
+    "fadeOutColor": 0
+  },
+  "groups": []
+}

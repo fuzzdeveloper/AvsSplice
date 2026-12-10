@@ -26,7 +26,9 @@ Switch to **Advanced Mode** for frame-based timing, overlays, animation,
 You can **switch modes at any time**, switching modes doesnt change your project
 and simple mode doesnt disable or remove any existing edits/effects.
 
-## What you can do
+A brief intro to using AviSplice can be found [here](userguide/README.md).
+
+## What it can do
 
 - **Cut and assemble:** trim, split, reorder, and join clips; add fades and
   dissolves.
@@ -70,7 +72,7 @@ Projects are saved as `.avsproj` files with generated `.avs` alongside.
 ## Requirements
 
 - Windows 10 or 11, 64 bit
-- Full installer packages the needed dependancies, otherwise you need:
+- The **full** installer includes the needed dependancies, otherwise you need:
    - [.NET 10.0 x64 Runtime](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe)
    - [AviSynth+ 3.7.6](https://github.com/AviSynth/AviSynthPlus/releases) (earlier versions may work too)
    - [FFMS2](https://github.com/ffms/ffms2/releases) or [L-SMASH Works](https://github.com/HomeOfAviSynthPlusEvolution/L-SMASH-Works/releases) AviSynth plugin
