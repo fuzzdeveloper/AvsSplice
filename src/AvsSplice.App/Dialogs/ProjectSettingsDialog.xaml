@@ -45,24 +45,8 @@
                 <ComboBoxItem Content="59.94" /><ComboBoxItem Content="60" />
             </ComboBox>
 
-            <Label Grid.Row="2" Content="Source loader" />
-            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="SourceLoaderBox"
-                      ToolTipService.ShowOnDisabled="True"
-                      ToolTip="Decoder used for video and audio files in both preview and export. Changing it remeasures video lengths; images and imported AviSynth scripts are unaffected.">
-                <ComboBoxItem Content="FFMS2" Tag="FFMS2" />
-                <ComboBoxItem Content="L-SMASH" Tag="LSMASHWorks" />
-            </ComboBox>
-
-            <Label Grid.Row="3" Content="Colour format" />
-            <ComboBox Grid.Row="3" Grid.Column="1" x:Name="PixelTypeBox">
-                <ComboBoxItem Content="YV12 (4:2:0, standard for x264)" Tag="YV12" />
-                <ComboBoxItem Content="YV16 (4:2:2)" Tag="YV16" />
-                <ComboBoxItem Content="YV24 (4:4:4)" Tag="YV24" />
-                <ComboBoxItem Content="RGB32" Tag="RGB32" />
-            </ComboBox>
-
-            <Label Grid.Row="4" Content="Audio" />
-            <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal">
+            <Label Grid.Row="2" Content="Audio" />
+            <UniformGrid Grid.Row="2" Grid.Column="1" Rows="1">
                 <ComboBox x:Name="AudioRateBox" MinWidth="100">
                     <ComboBoxItem Content="48000 Hz" Tag="48000" />
                     <ComboBoxItem Content="44100 Hz" Tag="44100" />
@@ -71,7 +55,23 @@
                     <ComboBoxItem Content="Stereo" Tag="2" />
                     <ComboBoxItem Content="Mono" Tag="1" />
                 </ComboBox>
-            </StackPanel>
+            </UniformGrid>
+
+            <Label Grid.Row="3" Content="Source loader" />
+            <ComboBox Grid.Row="3" Grid.Column="1" x:Name="SourceLoaderBox"
+                      ToolTipService.ShowOnDisabled="True"
+                      ToolTip="Decoder used for video and audio files in both preview and export. Changing it remeasures video lengths; images and imported AviSynth scripts are unaffected.">
+                <ComboBoxItem Content="FFMS2" Tag="FFMS2" />
+                <ComboBoxItem Content="L-SMASH" Tag="LSMASHWorks" />
+            </ComboBox>
+
+            <Label Grid.Row="4" Content="Colour format" />
+            <ComboBox Grid.Row="4" Grid.Column="1" x:Name="PixelTypeBox">
+                <ComboBoxItem Content="YV12 (4:2:0, standard for x264)" Tag="YV12" />
+                <ComboBoxItem Content="YV16 (4:2:2)" Tag="YV16" />
+                <ComboBoxItem Content="YV24 (4:4:4)" Tag="YV24" />
+                <ComboBoxItem Content="RGB32" Tag="RGB32" />
+            </ComboBox>
 
             <Label Grid.Row="5" Content="Scaling" />
             <ComboBox Grid.Row="5" Grid.Column="1" x:Name="FitBox">

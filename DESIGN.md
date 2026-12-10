@@ -49,7 +49,9 @@ through editor interfaces; the shell owns project context, undo and coordination
   Fit scaling, BilinearResize. The default content duration applies to items without
   their own source length (stills, empty clips, text, boxes and blur boxes).
   With Match first clip pending, imports remain available but timeline additions wait
-  for a video to establish the format or for accepted Project settings.
+  for a video to establish the format or for accepted Project settings. Matching locks
+  only size, frame rate and audio settings; processing choices stay editable, and the
+  default content duration keeps its seconds when the first video changes project fps.
 - Ordinary media uses the project-wide FFMS2 or L-SMASH Works loader. Video is loaded
   at project fps by timestamp (including VFR). Images and imported scripts use their
   own source paths. Audio replacement is per media item, aligned to the source start.

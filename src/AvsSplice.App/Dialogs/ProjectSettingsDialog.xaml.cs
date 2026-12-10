@@ -93,8 +93,18 @@ public partial class ProjectSettingsDialog : Window
         }
     }
 
-    private void OnMatchChanged(object sender, RoutedEventArgs e) =>
-        FormatGrid.Opacity = MatchFirstClip.IsChecked == true ? 0.6 : 1;
+    private void OnMatchChanged(object sender, RoutedEventArgs e)
+    {
+        bool match = MatchFirstClip.IsChecked == true;
+        // Only size, fps and audio come from the first clip. Processing choices and
+        // the default content duration still belong to the user.
+        foreach (UIElement field in FormatGrid.Children)
+        {
+            if (Grid.GetRow(field) is not (0 or 1 or 2)) continue;
+            field.IsEnabled = !match;
+            field.Opacity = match ? 0.6 : 1;
+        }
+    }
 
     private void OnSizePreset(object sender, SelectionChangedEventArgs e)
     {

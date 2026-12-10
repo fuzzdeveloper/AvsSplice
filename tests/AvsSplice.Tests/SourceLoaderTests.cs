@@ -121,7 +121,10 @@ public class SourceLoaderTests(ITestOutputHelper output)
                     ffms2Available: true, lsmashAvailable: true);
                 var box = (ComboBox)dialog.FindName("SourceLoaderBox");
                 Assert.Equal(simple ? Visibility.Collapsed : Visibility.Visible, box.Visibility);
-                Assert.Equal(Grid.GetRow((ComboBox)dialog.FindName("FpsBox")) + 1, Grid.GetRow(box));
+                var audioPanel = (FrameworkElement)((ComboBox)dialog.FindName("AudioRateBox")).Parent;
+                Assert.Equal(Grid.GetRow((ComboBox)dialog.FindName("FpsBox")) + 1, Grid.GetRow(audioPanel));
+                Assert.Equal(Grid.GetRow(audioPanel) + 1, Grid.GetRow(box));
+                Assert.Equal(Grid.GetRow(box) + 1, Grid.GetRow((ComboBox)dialog.FindName("PixelTypeBox")));
                 Assert.Equal("L-SMASH", ((ComboBoxItem)box.Items[1]).Content);
                 // Even an accidental programmatic change of a hidden field must not overwrite it.
                 box.SelectedIndex = 0;

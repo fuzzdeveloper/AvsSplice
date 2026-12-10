@@ -117,19 +117,32 @@ public class SimpleModeTests
     });
 
     [Theory]
-    [InlineData("30", 123)]
-    [InlineData("60", 246)]
-    public void SimpleProjectSettingsPreserveHiddenValues(string newFps, int expectedDuration) => OnSta(() =>
+    [InlineData("30", 123, false)]
+    [InlineData("60", 246, false)]
+    [InlineData("30", 123, true)]
+    [InlineData("60", 246, true)]
+    public void SimpleProjectSettingsPreserveHiddenValues(string newFps, int expectedDuration, bool isNew) => OnSta(() =>
     {
         var original = new ProjectSettings
         {
             Fps = Rational.Fps30, PixelType = PixelType.RGB32, AudioRate = 96000,
             AudioChannels = 6, Resizer = "CustomResize", DefaultImageFrames = 123, SourceLoader = SourceLoader.LSMASHWorks,
         };
-        var dialog = new ProjectSettingsDialog(original, isNew: false, simpleMode: true);
+        var dialog = new ProjectSettingsDialog(original, isNew: isNew, simpleMode: true);
         var grid = (Grid)dialog.FindName("FormatGrid");
-        foreach (UIElement element in grid.Children)
-            Assert.Equal(Grid.GetRow(element) is 2 or 3 or 4 or 6 or 7 ? Visibility.Collapsed : Visibility.Visible, element.Visibility);
+        var match = (CheckBox)dialog.FindName("MatchFirstClip");
+        Assert.Equal(isNew ? Visibility.Visible : Visibility.Collapsed, match.Visibility);
+        foreach (bool matching in isNew ? new[] { true, false } : new[] { false })
+        {
+            match.IsChecked = matching;
+            foreach (UIElement element in grid.Children)
+                Assert.Equal(Grid.GetRow(element) is 2 or 3 or 4 or 6 or 7 ? Visibility.Collapsed : Visibility.Visible, element.Visibility);
+            var audioPanel = (FrameworkElement)((ComboBox)dialog.FindName("AudioRateBox")).Parent;
+            Assert.Equal(Visibility.Collapsed, audioPanel.Visibility);
+            Assert.Equal(!matching, audioPanel.IsEnabled);
+            Assert.Equal(Visibility.Visible, ((ComboBox)dialog.FindName("FitBox")).Visibility);
+            Assert.True(((ComboBox)dialog.FindName("FitBox")).IsEnabled);
+        }
         dialog.Dispatcher.BeginInvoke(() =>
         {
             ((ComboBox)dialog.FindName("FpsBox")).Text = newFps;

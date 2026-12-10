@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using AvsSplice.App;
 using AvsSplice.App.Controls;
+using AvsSplice.App.Dialogs;
 using AvsSplice.Core;
 using AvsSplice.Core.Model;
 
@@ -57,6 +58,80 @@ public class FormatPendingTests
             ((IDisposable)typeof(MainWindow).GetField("_measurer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!).Dispose();
         }
     });
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void MatchFirstClipOnlyLocksMatchedFieldsAndKeepsOtherChoices(bool ffms2, bool lsmash) => OnSta(() =>
+    {
+        var dialog = new ProjectSettingsDialog(new(), isNew: true,
+            ffms2Available: ffms2, lsmashAvailable: lsmash);
+        var match = (CheckBox)dialog.FindName("MatchFirstClip");
+        var loader = (ComboBox)dialog.FindName("SourceLoaderBox");
+        var grid = (Grid)dialog.FindName("FormatGrid");
+        foreach (bool enabledMatch in new[] { true, false, true })
+        {
+            match.IsChecked = enabledMatch;
+            foreach (string name in new[] { "WidthBox", "HeightBox", "SizePresets", "FpsBox", "AudioRateBox", "ChannelsBox" })
+                Assert.Equal(!enabledMatch, ((UIElement)dialog.FindName(name)).IsEnabled);
+            foreach (string name in new[] { "FitBox", "ResizerBox", "ImageSecondsBox", "PixelTypeBox" })
+            {
+                var field = (UIElement)dialog.FindName(name);
+                Assert.True(field.IsEnabled);
+                Assert.Equal(1d, field.Opacity);
+                Assert.Equal(1d, grid.Opacity);
+            }
+            // Toggling match must not override the plugin-availability restriction.
+            Assert.Equal(ffms2 && lsmash, loader.IsEnabled);
+        }
+        ((ComboBox)dialog.FindName("FitBox")).SelectedIndex = 1; // Fill
+        ((ComboBox)dialog.FindName("ResizerBox")).SelectedIndex = 3; // LanczosResize
+        ((TextBox)dialog.FindName("ImageSecondsBox")).Text = "7.5";
+        dialog.Loaded += (_, _) => typeof(ProjectSettingsDialog)
+            .GetMethod("OnOk", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(dialog, [dialog, new RoutedEventArgs()]);
+        Assert.True(dialog.ShowDialog());
+        Assert.True(dialog.MatchFirstClipChecked);
+
+        var matched = Edits.MatchMedia(dialog.Result, new() { Fps = new(60, 1) });
+        Assert.Equal(FitMode.Fill, matched.Fit);
+        Assert.Equal("LanczosResize", matched.Resizer);
+        Assert.Equal(450, matched.DefaultImageFrames);
+        Assert.Equal(225, dialog.Result.DefaultImageFrames);
+    });
+
+    [Theory]
+    [InlineData(30, 1, 150, 60, 1, 300)]
+    [InlineData(60, 1, 450, 24, 1, 180)]
+    [InlineData(30000, 1001, 150, 60000, 1001, 300)]
+    [InlineData(30, 1, 150, 24000, 1001, 120)]
+    [InlineData(60, 1, 1, 24, 1, 1)]
+    public void MatchingFrameRatePreservesDefaultContentSeconds(
+        int oldNum, int oldDen, int frames, int newNum, int newDen, int expected)
+    {
+        var project = new Project { Settings = new() { Fps = new(oldNum, oldDen), DefaultImageFrames = frames } };
+        var initial = project.Settings;
+        var matched = Edits.MatchMedia(initial, new() { Fps = new(newNum, newDen) });
+        Assert.Equal(frames, initial.DefaultImageFrames);
+        Assert.Equal(new Rational(oldNum, oldDen), initial.Fps);
+        Edits.ApplySettings(project, matched);
+        Assert.Equal(new Rational(newNum, newDen), project.Settings.Fps);
+        Assert.Equal(expected, project.Settings.DefaultImageFrames);
+    }
+
+    [Theory]
+    [InlineData(60, true)]
+    [InlineData(0, false)]
+    [InlineData(30, false)]
+    public void MatchingWithoutAFrameRateChangePreservesDefaultFrames(int fps, bool variable)
+    {
+        var initial = new ProjectSettings { DefaultImageFrames = 217 };
+        var matched = Edits.MatchMedia(initial, new() { Fps = new(fps, 1), IsVariableFrameRate = variable });
+        Assert.Equal(initial.Fps, matched.Fps);
+        Assert.Equal(217, matched.DefaultImageFrames);
+    }
 
     private static object? Field(MainWindow window, string name) =>
         typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window);

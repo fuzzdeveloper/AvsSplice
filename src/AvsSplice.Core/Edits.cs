@@ -573,6 +573,10 @@ public static partial class Edits
             s.Height = info.Height / 2 * 2;
         }
         if (info.Fps.IsValid && !info.IsVariableFrameRate) s.Fps = info.Fps;
+        // Unlike the settings dialog, matching has no duration input to convert to the
+        // new fps. Preserve the configured seconds rather than the old frame count.
+        if (s.Fps != current.Fps && current.Fps.IsValid)
+            s.DefaultImageFrames = Math.Max(1, s.Fps.FramesFor(current.Fps.SecondsFor(current.DefaultImageFrames)));
         if (info.HasAudio)
         {
             if (info.AudioRate is 44100 or 48000) s.AudioRate = info.AudioRate;
