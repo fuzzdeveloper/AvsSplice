@@ -83,3 +83,6 @@ Current choices worth preserving, not a feature history or roadmap. Behaviour is
   offered file. View state is excluded; multiple instances share a saved project's copy.
 - Packaging uses a per-user Inno Setup installer; register an available `.avsproj`
   handler without forcing the user's Windows default association.
+- A second, lite installer (`build-installer-lite.bat`) is framework-dependent and
+  bundles no runtime or `installer-extras`. It reuses the full installer's AppId so
+  either variant replaces the other in place instead of installing side by side.

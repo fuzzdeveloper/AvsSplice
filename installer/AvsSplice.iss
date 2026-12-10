@@ -1,11 +1,23 @@
 ; AvsSplice per-user installer (Inno Setup 7, or 6.5+).
-; Build with: build-installer.bat <version>   (e.g. 0.1)
+; Build with: build-installer-full.bat <version>  (e.g. 0.1, self-contained)
+; or:         build-installer-lite.bat <version>  (framework-dependent)
 
 #ifndef MyAppVersion
   #define MyAppVersion "0.0"
 #endif
 #ifndef MyAppVersion4
   #define MyAppVersion4 "0.0.0.0"
+#endif
+
+; The lite flavour (build-installer-lite.bat) is framework-dependent and ships no
+; bundled runtime, FFmpeg, LSMASH or VC++ redistributables. It publishes to its own
+; directory and uses its own output name so full builds are left untouched.
+#ifdef MyAppLite
+  #define MyAppOutputBase "AvsSplice-lite-" + MyAppVersion + "-setup"
+  #define MyPublishDir "..\\artifacts\\publish-lite"
+#else
+  #define MyAppOutputBase "AvsSplice-full-" + MyAppVersion + "-setup"
+  #define MyPublishDir "..\\artifacts\\publish"
 #endif
 
 #define MyAppName "AvsSplice"
@@ -37,7 +49,7 @@ RestartApplications=no
 UsePreviousAppDir=yes
 UsePreviousGroup=yes
 OutputDir=..\artifacts\installer
-OutputBaseFilename=AvsSplice-{#MyAppVersion}-setup
+OutputBaseFilename={#MyAppOutputBase}
 SetupIconFile=..\src\AvsSplice.App\Assets\Icons\AvsSplice.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 WizardStyle=modern
@@ -45,7 +57,7 @@ Compression=lzma2/max
 SolidCompression=yes
 
 ; Show the licence page when the repository file is present. The installed
-; LICENSE.txt (copied into artifacts\publish by build-installer.bat) is the
+; LICENSE.txt (copied into the publish directory by the build scripts) is the
 ; copy that actually accompanies the release.
 #if FileExists("..\LICENSE.txt")
 LicenseFile=..\LICENSE.txt
@@ -58,7 +70,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
 
 [Files]
-Source: "..\artifacts\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#MyPublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\src\AvsSplice.App\Assets\Icons\AvsSpliceProject.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

@@ -96,12 +96,12 @@ echo Building installer...
 if errorlevel 1 goto :fail
 
 echo.
-echo Built: %OUTPUT%\AvsSplice-%VERSION%-setup.exe
+echo Built: %OUTPUT%\AvsSplice-full-%VERSION%-setup.exe
 exit /b 0
 
 :usage
-echo Usage: build-installer.bat ^<version^>
-echo Example: build-installer.bat 0.1
+echo Usage: build-installer-full.bat ^<version^>
+echo Example: build-installer-full.bat 0.1
 exit /b 1
 
 :fail

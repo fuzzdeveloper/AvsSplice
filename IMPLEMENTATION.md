@@ -21,10 +21,17 @@ abbreviated App/Core paths refer to `src/AvsSplice.App` / `src/AvsSplice.Core`.
   AviSynth.dll uses normal native DLL loading, not bundled-tool discovery.
 - `App/AppSettings.cs`: settings/error log/recovery files under `%APPDATA%/AvsSplice`.
   `App/TempDirs.cs`: per-process `%TEMP%/AvsSplice` sessions and stale-session pruning.
-- `build-installer.bat <version>` publishes self-contained x64 Release and compiles
-  `installer/AvsSplice.iss` with Inno Setup 7 or 6.5+. It supports a recursive publish
-  overlay; read the batch file for packaging inputs. Installer is per-user and registers
-  `.avsproj` as an available handler without forcing the Windows default.
+- `build-installer-full.bat <version>` publishes self-contained x64 Release to
+  `artifacts/publish` and compiles `installer/AvsSplice.iss` with Inno Setup 7 or 6.5+,
+  producing `AvsSplice-full-<version>-setup.exe`. It supports a recursive publish overlay;
+  read the batch file for packaging inputs. Installer is per-user and registers `.avsproj`
+  as an available handler without forcing the Windows default.
+- `build-installer-lite.bat <version>` builds the framework-dependent lite installer
+  (`AvsSplice-lite-<version>-setup.exe`): no bundled .NET runtime and no
+  `installer-extras` (FFmpeg, LSMASH, AviSynth+, VC++ runtimes), published to
+  `artifacts/publish-lite`. It compiles the same `.iss` with `/DMyAppLite`, which selects
+  the lite publish directory and output name. The target PC needs the .NET 10 Desktop
+  Runtime and a system AviSynth+.
 
 ## Projects and native boundary
 
