@@ -72,13 +72,15 @@ Projects are saved as `.avsproj` files with generated `.avs` alongside.
 ## Requirements
 
 - Windows 10 or 11, 64 bit
-- The **full** installer includes the needed dependancies, otherwise you need:
+- The **full** installer includes the needed dependencies, otherwise you need:
    - [.NET 10.0 x64 Runtime](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe)
    - [AviSynth+ 3.7.6](https://github.com/AviSynth/AviSynthPlus/releases) (earlier versions may work too)
    - [FFMS2](https://github.com/ffms/ffms2/releases) or [L-SMASH Works](https://github.com/HomeOfAviSynthPlusEvolution/L-SMASH-Works/releases) AviSynth plugin
    - [ffmpeg](https://ffmpeg.org/download.html)
 
-## Building
+## Download
+
+[**Find the latest release here**](https://github.com/fuzzdeveloper/AvsSplice/releases). Note that the lite version requires the dependencies listed above.
 
 To build from source, install the .NET 10 SDK and run:
 
@@ -94,5 +96,5 @@ behaviour.
 
 Free and open source under [GPL-2.0-or-later](LICENSE.txt).
 
-Third-party notices for the dependancies bundled in the full installer are found
+Third-party notices for the dependencies bundled in the full installer are found
 in [installer/THIRD-PARTY-NOTICES.txt](installer/THIRD-PARTY-NOTICES.txt).
