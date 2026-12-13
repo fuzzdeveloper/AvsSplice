@@ -38,7 +38,7 @@ public partial class MainWindow
     {
         SimpleModeItem.IsChecked = SimpleMode;
         ExportMenu.Header = SimpleMode ? "_Export video…" : "_Export…";
-        ExportButton.Content = SimpleMode ? "Export video…" : "Export…";
+        ExportButton.Content = SimpleMode ? "Export video" : "Export";
         ExportButton.ToolTip = SimpleMode ? "Render to video file (Ctrl+E)" : "Render to a video or audio file (Ctrl+E)";
         if (SimpleMode && ScriptTab.IsSelected) ShowTimeline();
         var advanced = SimpleMode ? Visibility.Collapsed : Visibility.Visible;

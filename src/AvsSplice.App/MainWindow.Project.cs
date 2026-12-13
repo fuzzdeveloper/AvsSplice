@@ -1285,6 +1285,49 @@ public partial class MainWindow
 
     private void OnSplit(object sender, RoutedEventArgs e) => Split();
 
+    private void TrimAtPlayhead(bool before)
+    {
+        string label = before ? "Trim before" : "Trim after";
+        if (!EnsureFormatDecided(label)) return;
+        Preview.Stop();
+        int frame = Timeline.Playhead;
+        var tl = CurrentTimeline;
+        // Validate with all lanes first so an other-lane-only trim is also available.
+        if (!Edits.CanTrimAtPlayhead(_project, frame, before, true, out var reason, tl))
+        {
+            SetStatus(reason!);
+            return;
+        }
+        bool include = false;
+        if (Edits.PlayheadTrimAffectsOtherLanes(tl, frame, before))
+        {
+            string message = before
+                ? "Also trim overlays, text and audio before the playhead and shift ALL remaining items towards start?"
+                : "Also trim overlays, text and audio after the playhead?";
+            var result = MessageBox.Show(this, message, label, MessageBoxButton.YesNoCancel,
+                MessageBoxImage.Question, MessageBoxResult.Cancel);
+            if (result == MessageBoxResult.Cancel) return;
+            include = result == MessageBoxResult.Yes;
+        }
+        if (!Edits.CanTrimAtPlayhead(_project, frame, before, include, out reason, tl))
+        {
+            SetStatus(reason!);
+            return;
+        }
+        Checkpoint(label);
+        Edits.TrimAtPlayhead(_project, frame, before, include, tl);
+        Timeline.ClearMultiSelection();
+        Timeline.Selection = TimelineSel.None;
+        if (before) Timeline.Playhead = 0;
+        _modeFrames[PreviewMode.Timeline] = Timeline.Playhead;
+        ProjectChanged();
+        SetStatus($"{label} playhead at frame {frame}" + (include ? " (all lanes)." : " (video lane only)."));
+        FocusTimeline();
+    }
+
+    private void OnTrimBefore(object sender, RoutedEventArgs e) => TrimAtPlayhead(true);
+    private void OnTrimAfter(object sender, RoutedEventArgs e) => TrimAtPlayhead(false);
+
     /// <summary>Deletes the selected segment, text item or audio clip (or cuts it when <paramref name="cut"/>).</summary>
     private void DeleteSelectedSegment(bool cut = false)
     {

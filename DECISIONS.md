@@ -30,7 +30,10 @@ Current choices worth preserving, not a feature history or roadmap. Behaviour is
 - Dissolves overlap; FadeOut→FadeIn and the two one-sided fade kinds do not. Use
   FadeIn0/FadeOut0 so fades add no frames. Global fade-in/out colours are independent.
 - Composition order is main → audio levels/mix → overlays → text → global fades.
-  Text/audio/overlays stay pinned when main-track edits change placement or duration.
+  Text/audio/overlays stay pinned when main-track edits change placement or duration,
+  unless explicitly opted into a playhead trim. Before trims prompt for all pinned items
+  because rebasing affects even items outside the deleted range; after trims prompt only
+  for items extending into that range.
 - Audio controls are gain factors, not mix presets or lane master volumes. Overlapping
   MainVolume requests use the lowest level; replacement audio is per media item and
   source-aligned. Mute means zero gain, not removing the audio stream.

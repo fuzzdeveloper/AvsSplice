@@ -316,6 +316,12 @@ public partial class MainWindow : Window
         if (ctrl && e.Key == Key.X) { CutSelection(); e.Handled = true; return; }
         if (ctrl && e.Key == Key.D) { DuplicateSelection(); e.Handled = true; return; }
         if (ctrl && e.Key == Key.K && _mode == PreviewMode.Timeline) { Split(); e.Handled = true; return; }
+        if (Keyboard.Modifiers == ModifierKeys.None && _mode == PreviewMode.Timeline && e.Key is Key.Q or Key.W)
+        {
+            TrimAtPlayhead(e.Key == Key.Q);
+            e.Handled = true;
+            return;
+        }
 
         // Ctrl+G is grouping now; "go to frame" moved to Ctrl+J in the preview transport.
         if (ctrl && e.Key == Key.G)
@@ -478,6 +484,7 @@ public partial class MainWindow : Window
         "T\t\tAdd text\n" +
         "Del\t\tDelete the selected timeline item\n" +
         "Ctrl+K\t\tSplit segment at playhead\n" +
+        "Q / W\t\tTrim before / after playhead (optionally all lanes)\n" +
         "Ctrl+C / Ctrl+V\tCopy / paste the selected timeline item\n" +
         "Ctrl+X / Ctrl+D\tCut / duplicate the selected timeline item\n" +
         (SimpleMode ? "" : "Ctrl+G\t\tGroup the selected timeline items\nCtrl+Shift+G\tUngroup the selected group\nEsc\t\tClear selection / leave group\n") +

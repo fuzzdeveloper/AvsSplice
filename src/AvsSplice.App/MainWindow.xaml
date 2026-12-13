@@ -71,6 +71,8 @@
                 <Separator />
                 <MenuItem Header="_Delete selected" InputGestureText="Del" Click="OnDeleteSegment" />
                 <MenuItem Header="_Split at playhead" InputGestureText="Ctrl+K" Click="OnSplit" />
+                <MenuItem Header="Trim _before playhead" InputGestureText="Q" Click="OnTrimBefore" />
+                <MenuItem Header="Trim _after playhead" InputGestureText="W" Click="OnTrimAfter" />
                 <MenuItem x:Name="EditGroup" Header="_Group selection" InputGestureText="Ctrl+G" Click="OnGroupSelection" />
                 <MenuItem x:Name="EditUngroup" Header="_Ungroup" InputGestureText="Ctrl+Shift+G" Click="OnUngroup" />
             </MenuItem>
@@ -203,8 +205,10 @@
                                 </ContextMenu>
                             </Button.ContextMenu>
                         </Button>
-                        <Button Style="{StaticResource BarButton}" x:Name="DeleteButton" Content="Delete [Del]" Click="OnDeleteSegment" ToolTip="Delete the selected segment, overlay, text or audio clip" />
-                        <Button Style="{StaticResource BarButton}" x:Name="SplitButton" Content="Split [Ctrl+K]" Click="OnSplit" ToolTip="Split the segment under the playhead" />
+                        <Button Style="{StaticResource BarButton}" x:Name="DeleteButton" Content="Delete [Del]" Click="OnDeleteSegment" ToolTip="Delete the selected timeline item" />
+                        <Button Style="{StaticResource BarButton}" x:Name="SplitButton" Content="Split [Ctrl+K]" Click="OnSplit" ToolTip="Split the video under the playhead" />
+                        <Button Style="{StaticResource BarButton}" x:Name="TrimBeforeButton" Content="Trim before [Q]" Click="OnTrimBefore" ToolTip="Remove video before the playhead; optionally include other lanes" />
+                        <Button Style="{StaticResource BarButton}" x:Name="TrimAfterButton" Content="Trim after [W]" Click="OnTrimAfter" ToolTip="Remove video after the playhead; optionally include other lanes" />
                         <ToggleButton x:Name="GroupButton" Content="Group [Ctrl+G]" Margin="0,0,4,0" Padding="8,2" Focusable="False"
                                       Click="OnGroupSelection" IsEnabled="False"
                                       ToolTip="Press once to start selecting items for a group (this clears the current selection), then press again to group them. Drag a lasso, or click / Ctrl+click items; press again with nothing selected to cancel." />
@@ -219,7 +223,7 @@
                     </TextBlock>
                     <StackPanel Grid.Column="2" Orientation="Horizontal">
                         <Button Style="{StaticResource BarButton}" Content="Zoom to fit" Click="OnZoomTimelineFit" ToolTip="Ctrl+wheel zooms, wheel scrolls" />
-                        <Button x:Name="ExportButton" Style="{StaticResource BarButton}" Content="Export…" Command="{StaticResource ExportCommand}" ToolTip="Render to a video or audio file (Ctrl+E)" />
+                        <Button x:Name="ExportButton" Style="{StaticResource BarButton}" Content="Export" Command="{StaticResource ExportCommand}" ToolTip="Render to a video or audio file (Ctrl+E)" />
                     </StackPanel>
                 </Grid>
                 <ScrollBar x:Name="TimelineScroll" DockPanel.Dock="Bottom" Orientation="Horizontal" Scroll="OnTimelineScroll" />

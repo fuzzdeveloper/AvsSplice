@@ -59,6 +59,7 @@ not pipe payloads. Native text bounds/canvas measurement is in-process, outside 
 | `Model/Rational.cs` | Exact fps arithmetic. |
 | `ProjectFile.cs` | CamelCase JSON/string enums, saved-name renames (`RenamedJson`), version checks, atomic save, relative media paths, load normalization and deep Clone. |
 | `Edits.cs` | Shared model operations, trim/source limits, settings rescaling, grouping/ungrouping, relink, media removal; also `UndoHistory`, `UndoStep`, `UndoView`. |
+| `Edits.PlayheadTrim.cs` | Before/after playhead range edits, other-lane prompt detection, source/loop slicing and dissolve overlap preservation. |
 | `Edits.Keyframes.cs` | Position edits, enable/remove motion, keyframe navigation/easing and trim-time shifts. |
 | `Edits.Clipboard.cs` | `TimelineClip`, single-item copy/paste/duplicate, media resolution, fresh group ids/labels and cross-fps rescaling. |
 | `Media/MediaProber.cs` | ffprobe JSON parsing, kind/VFR/range/alpha/audio metadata. |
@@ -134,7 +135,7 @@ extracted inspector/bin controls.
 | File | Responsibility |
 | --- | --- |
 | `MainWindow.xaml(.cs)` | Shell/tabs, command/keyboard wiring, 250 ms regeneration debounce, `GeneratorOptions`, `ProjectWorkingDirectory`, preview load identity and script/problem display. |
-| `MainWindow.Project.cs` | SetProject/new/open/save, import/probe/measure, source editing, add/split/delete, Checkpoint/ProjectChanged/undo, format-pending guards, external-media checks and shutdown. |
+| `MainWindow.Project.cs` | SetProject/new/open/save, import/probe/measure, source editing, add/split/delete/playhead trims and their lane opt-in prompt, Checkpoint/ProjectChanged/undo, format-pending guards, external-media checks and shutdown. |
 | `MainWindow.Groups.cs`, `GroupNavigation.cs` | CurrentTimeline/group stack, grouping selection, breadcrumbs, saved views and bidirectional trim/speed/loop playhead mapping. |
 | `MainWindow.Inspector.cs`, `MainWindow.MediaBin.cs` | Selection/refresh coordination and explicit `IInspectorEditor` / `IMediaBinEditor` adapters. |
 | `MainWindow.Motion.cs`, `MainWindow.PreviewDrag.cs` | Shared motion edits/navigation; preview boxes/paths/nodes and move/resize commits. |

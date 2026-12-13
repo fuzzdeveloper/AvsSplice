@@ -42,7 +42,8 @@ through editor interfaces; the shell owns project context, undo and coordination
   refer to the normalized source shown in Source preview. Pixel geometry stays in pixels.
 - One ordered main track determines clip placement; dissolves overlap, fade
   transitions do not. Text/audio/overlays are independently pinned to timeline frames
-  and do not ripple when the main track changes. Without main video, timed items use
+  and do not ripple when the main track changes, except when explicitly included in a
+  playhead trim. Without main video, timed items use
   a generated blank base. Each timeline has its own global fades and colours.
 - Main-track sources normalize to project size, fps, 8-bit pixel format and audio
   format; absent audio becomes silence. Defaults: 1920×1080, 30 fps, YV12, 48 kHz stereo,
@@ -64,7 +65,9 @@ through editor interfaces; the shell owns project context, undo and coordination
   beneath its lane. Text uses AviSynth Subtitle, with numpad alignment and nullable anchors.
 - Groups are nested timelines used once as compound main-track clips, not shared assets.
   The referencing clip's label names the group; its In/Out trim the group's output.
-  Group-edge transitions affect the whole group composite. Groups without main video remain
+  Group-edge transitions affect the whole group composite. Playhead trims inside an open
+  group edit only its contents, never the parent's clip window or pinned items.
+  Groups without main video remain
   editable and render silent colour bars covering the stored parent trim window, preserving
   placement. They report an error and block export; their timeline edges cannot resize them.
 - Position keyframes are relative to an overlay/text item's Start. Start-edge trims
@@ -84,6 +87,11 @@ through editor interfaces; the shell owns project context, undo and coordination
 - Timeline row order: video, overlays, text, audio. Show used lanes (at least one per
   visible kind). Main-track items reorder and trim from the right only; other kinds
   move between their lanes and trim both ends without changing source In.
+- Trim before [Q] and Trim after [W] retain the playhead frame. Before removes earlier
+  video and rebases it to zero; after removes later video. Other lanes are opt-in via
+  Yes/No/Cancel: before prompts whenever any pinned items exist and rebases all included
+  items, after prompts only when pinned items extend past the playhead. Opt-out leaves
+  those items completely unchanged; each operation is one undo step.
 - Timeline drags snap to item edges, frame zero and playhead; Shift bypasses snapping.
   Overlay/text/audio drags clamp to the main-track end, but inspector edits may overhang
   and warn. Zoom is explicit except when content grows beyond a previously visible end;
