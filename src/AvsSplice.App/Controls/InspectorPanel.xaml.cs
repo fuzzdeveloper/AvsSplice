@@ -171,7 +171,7 @@ public partial class InspectorPanel : UserControl
         SegmentGroup.Header = $"Segment {idx + 1} of {CurrentTimeline.Main.Count}";
         GroupBlock.Visibility = seg.IsGroup ? Visibility.Visible : Visibility.Collapsed;
         if (seg.IsGroup) RefreshGroupBlock(seg, group);
-        SegMedia.Text = seg.IsGroup ? "group clip (double-click to open it)" : seg.IsBlank ? "(blank clip)" : media?.FileName ?? "(missing)";
+        SegMedia.Text = seg.IsGroup ? "(group)" : seg.IsBlank ? "(blank)" : media?.FileName ?? "(missing)";
         // A group clip has no media, crop or scaling; only its output trim, speed/loops,
         // volume, label and transition apply.
         foreach (UIElement field in SegmentFields.Children)

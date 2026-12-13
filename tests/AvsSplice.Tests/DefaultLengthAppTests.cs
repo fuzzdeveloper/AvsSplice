@@ -87,7 +87,7 @@ public class DefaultLengthAppTests
             ((TimelineView)window.FindName("Timeline")).SelectedIndex = 0;
             var inspector = (InspectorPanel)window.FindName("Inspector");
             inspector.RefreshInspector();
-            Assert.Equal("(blank clip)", ((System.Windows.Controls.TextBlock)inspector.FindName("SegMedia")).Text);
+            Assert.Equal("(blank)", ((System.Windows.Controls.TextBlock)inspector.FindName("SegMedia")).Text);
             Assert.Equal(System.Windows.Visibility.Visible, ((System.Windows.FrameworkElement)inspector.FindName("SegBlankColor")).Visibility);
             Assert.Equal("Duration of the blank clip", ((System.Windows.Controls.TextBox)inspector.FindName("SegLength")).ToolTip);
         }
