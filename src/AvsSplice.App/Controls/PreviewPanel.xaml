@@ -59,6 +59,15 @@
                             LostMouseCapture="OnSelectionLostMouseCapture" KeyDown="OnSelectionKeyDown" />
                 </Grid>
             </ScrollViewer>
+            <!-- Invisible 1 px shift animated forever while playing: keeps WPF rendering every
+                 vsync so CompositionTarget.Rendering is a reliable presentation clock. Without
+                 it WPF coalesces compositions and playback visibly stutters. -->
+            <Rectangle x:Name="DummyAnimationRectangle" Width="1" Height="1" Fill="Transparent" IsHitTestVisible="False"
+                       HorizontalAlignment="Left" VerticalAlignment="Top">
+                <Rectangle.RenderTransform>
+                    <TranslateTransform x:Name="DummyAnimationRectangleTransform" />
+                </Rectangle.RenderTransform>
+            </Rectangle>
             <TextBlock x:Name="Placeholder" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                        Foreground="#FF888888" FontSize="15" TextWrapping="Wrap" Margin="20" />
             <Border x:Name="ErrorPanel" Visibility="Collapsed" Background="#E0300000" BorderBrush="#FFFF5050" BorderThickness="1"

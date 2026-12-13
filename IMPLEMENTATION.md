@@ -193,6 +193,10 @@ presentation clock while audio plays only at 1× (no tempo shifting; silent othe
 changing the rate mid-play restarts playback at the frame on screen. Generations reject stale work;
 shown frames are retained/reused. WASAPI is prepared in the background and reused across
 pause/reopen with matching format. PreviewPanel must reject mismatched frame dimensions.
+While playing, PreviewPanel keeps an invisible 1 px animation running; this forces WPF to
+composite every vsync. Without it `CompositionTarget.Rendering` runs only when something is
+dirty (~30–45 Hz between 24 fps bitmap updates), holding/dropping frames despite ample decode
+headroom. Keep the animation tied to playback so idle previews stay on-demand.
 
 ## Export implementation
 

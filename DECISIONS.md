@@ -9,6 +9,9 @@ Current choices worth preserving, not a feature history or roadmap. Behaviour is
   coupling; out-of-process preview isolates plugin crashes from the editor.
 - `.avsproj` is the editing format; readable `.avs` is the render format. Preview uses
   the same composition as export, with display conversions outside generated output.
+- Preview playback runs an invisible animation so WPF composites every vsync. WPF renders
+  on demand; without a continuous change, frame presentation drops and stutters even when
+  decoding and UI work are fast.
 - Generated names use `avssplice_` and sanitized file stems/group labels. Timeline
   bodies use implicit `last`, chained expressions and non-nested joins; group media
   dependencies are explicit parameters, not globals that leak into imported scripts.

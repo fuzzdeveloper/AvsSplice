@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using AvsSplice.App.Preview;
@@ -39,6 +40,7 @@ public partial class PreviewPanel : UserControl
     private bool _muted;
     private int _openSequence;
     private int? _markIn, _markOut;
+    private DoubleAnimation? _vsyncAnimation;
 
     private PreviewDragTarget? _dragTarget;
     private bool _dragging;
@@ -258,6 +260,7 @@ public partial class PreviewPanel : UserControl
     public void Shutdown()
     {
         CompositionTarget.Rendering -= OnRendering;
+        StopDummyAnimation();
         _engine.Dispose();
     }
 
@@ -303,7 +306,7 @@ public partial class PreviewPanel : UserControl
         _engine.RequestFrame(_currentFrame);
         UpdateTransport();
         FrameChanged?.Invoke(_currentFrame);
-        if (wasPlaying) _engine.Play(_currentFrame);
+        if (wasPlaying) { _engine.Play(_currentFrame); StartDummyAnimation(); }
     }
 
     public void Step(int delta) => Seek(_currentFrame + delta);
@@ -323,7 +326,7 @@ public partial class PreviewPanel : UserControl
         _engine.PlaybackRate = rate;
         UpdateBadge();
         PlaybackRateChanged?.Invoke(_engine.PlaybackRate);
-        if (wasPlaying) _engine.Play(at);
+        if (wasPlaying) { _engine.Play(at); StartDummyAnimation(); }
         UpdateTransport();
     }
 
@@ -332,6 +335,7 @@ public partial class PreviewPanel : UserControl
         if (!_engine.IsPlaying) return;
         _engine.Stop();
         _engine.RequestFrame(_currentFrame);
+        StopDummyAnimation();
         UpdateTransport();
     }
 
@@ -347,6 +351,7 @@ public partial class PreviewPanel : UserControl
             if (_currentFrame >= _info.FrameCount - 1) _currentFrame = 0;
             ApplyVolume();
             _engine.Play(_currentFrame);
+            StartDummyAnimation();
         }
         UpdateTransport();
     }
@@ -379,6 +384,38 @@ public partial class PreviewPanel : UserControl
 
     // ---- Render loop ---------------------------------------------------------------------
 
+    /// <summary>
+    /// Keeps WPF compositing every vsync while playback runs. A Rendering subscriber alone does
+    /// not: WPF renders frames on demand, so between 24 fps bitmap updates the callback drifts
+    /// to ~30–45 Hz, frames are held for irregular numbers of refreshes and some are never
+    /// presented. The animated (invisible) 1 px shift gives the composition a reason to render
+    /// every frame, making Rendering tick at the display rate.
+    /// </summary>
+    private void StartDummyAnimation()
+    {
+        if (_vsyncAnimation != null) return;
+        var animation = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(500))
+        {
+            RepeatBehavior = RepeatBehavior.Forever,
+            AutoReverse = true,
+        };
+        DummyAnimationRectangleTransform.BeginAnimation(TranslateTransform.XProperty, animation);
+        _vsyncAnimation = animation;
+    }
+
+    private void StopDummyAnimation()
+    {
+        if (_vsyncAnimation == null) return;
+        DummyAnimationRectangleTransform.BeginAnimation(TranslateTransform.XProperty, null);
+        _vsyncAnimation = null;
+    }
+
+    private void SyncDummyAnimation()
+    {
+        if (_engine.IsPlaying) StartDummyAnimation();
+        else StopDummyAnimation();
+    }
+
     private void OnRendering(object? sender, EventArgs e)
     {
         var fatal = _engine.TakeFatalError();
@@ -394,6 +431,7 @@ public partial class PreviewPanel : UserControl
         if (ended)
         {
             _engine.Stop();
+            StopDummyAnimation();
             if (_info != null) _currentFrame = _info.FrameCount - 1;
             // Keep the last frame on screen (otherwise the idle worker re-serves an older request).
             _engine.RequestFrame(_currentFrame);
@@ -408,6 +446,7 @@ public partial class PreviewPanel : UserControl
             else if (ErrorPanel.Visibility == Visibility.Visible && ErrorText.Text.StartsWith("Error at frame")) HideError();
         }
 
+        SyncDummyAnimation();
         if (_engine.IsPlaying != (PlayButton.Content as string == "⏸")) UpdateTransport();
     }
 
