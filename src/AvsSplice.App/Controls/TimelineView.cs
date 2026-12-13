@@ -1014,7 +1014,7 @@ public sealed class TimelineView : FrameworkElement
     {
         TransitionKind.CutFadeIn => "Cut → FadeIn",
         TransitionKind.FadeOutCut => "FadeOut → Cut",
-        TransitionKind.FadeInFadeOut => "FadeOut → FadeIn",
+        TransitionKind.FadeOutFadeIn => "FadeOut → FadeIn",
         _ => kind.ToString(),
     };
 

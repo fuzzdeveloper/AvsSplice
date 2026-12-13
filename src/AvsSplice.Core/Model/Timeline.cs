@@ -75,7 +75,6 @@ public sealed class Segment
     public bool IsGroup => GroupId != null;
 
     /// <summary>Solid RGB colour (0xRRGGBB) for a blank clip; null means external media.</summary>
-    [JsonPropertyName("emptyColor")] // Keep the saved-project field stable across the terminology change.
     public int? BlankColor { get; set; }
 
     [JsonIgnore]
@@ -301,7 +300,7 @@ public enum TransitionKind
     /// <summary>Cross-dissolve; overlaps the two segments by <see cref="Transition.Frames"/>.</summary>
     Dissolve,
     /// <summary>Fade out to a colour then fade in from it ("FadeOut → FadeIn"); does not overlap.</summary>
-    FadeInFadeOut,
+    FadeOutFadeIn,
     /// <summary>Fade out to a colour, then the next segment cuts in ("FadeOut → Cut"); does not overlap.</summary>
     FadeOutCut,
     /// <summary>Cut to the next segment, which then fades in from a colour ("Cut → FadeIn"); does not overlap.</summary>
@@ -316,5 +315,5 @@ public sealed class Transition
     public int Color { get; set; } = 0x000000;
     /// <summary>Whether this kind fades through <see cref="Color"/> (all but cut and dissolve).</summary>
     [JsonIgnore]
-    public bool UsesColor => Kind is TransitionKind.FadeInFadeOut or TransitionKind.FadeOutCut or TransitionKind.CutFadeIn;
+    public bool UsesColor => Kind is TransitionKind.FadeOutFadeIn or TransitionKind.FadeOutCut or TransitionKind.CutFadeIn;
 }

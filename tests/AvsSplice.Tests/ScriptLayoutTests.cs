@@ -52,7 +52,7 @@ public class ScriptLayoutTests
         var main = p.Timeline.Main;
         main[0].TransitionOut = new() { Kind = TransitionKind.FadeOutCut, Frames = 5, Color = 0x123456 };
         main[1].TransitionOut = new() { Kind = TransitionKind.CutFadeIn, Frames = 4, Color = 0x654321 };
-        main[2].TransitionOut = new() { Kind = TransitionKind.FadeInFadeOut, Frames = 3, Color = 0xABCDEF };
+        main[2].TransitionOut = new() { Kind = TransitionKind.FadeOutFadeIn, Frames = 3, Color = 0xABCDEF };
         return p;
     }
 

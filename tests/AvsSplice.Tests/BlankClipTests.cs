@@ -105,8 +105,8 @@ public class BlankClipTests
         var seg = Edits.AddBlankClip(p, length: 80, color: 0x102030);
         seg.Label = "Title screen";
         string json = ProjectFile.Serialize(p);
-        Assert.Contains("\"emptyColor\":", json);
-        Assert.DoesNotContain("\"blankColor\":", json);
+        Assert.Contains("\"blankColor\":", json);
+        Assert.DoesNotContain("\"emptyColor\":", json);
         var restored = ProjectFile.Deserialize(json);
         Assert.Equal(0x102030, restored.Timeline.Main[0].BlankColor);
         Assert.Equal(80, restored.Timeline.Main[0].Length);

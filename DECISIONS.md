@@ -82,6 +82,8 @@ Current choices worth preserving, not a feature history or roadmap. Behaviour is
   always exports full-project x264/native AAC/MP4, preserving Advanced choices.
 - Additional ffmpeg arguments can override output defaults, not app-managed pipeline
   plumbing. With qaac or VP9 two-pass they apply only to the final ffmpeg pass.
+- Saved names follow code renames: loading rewrites renamed fields and enum values from one
+  table in `ProjectFile`, so new saves carry only current names and old projects still open.
 - Autosave lives in app data, not beside projects: one dirty recovery copy per project
   with absolute media paths. Save/discard/clean close deletes it; recovery adopts the
   offered file. View state is excluded; multiple instances share a saved project's copy.

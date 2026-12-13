@@ -190,7 +190,7 @@ public class InspectorPanelTests
         Assert.NotNull(inspector.FindName("FadeInColorBox"));
         Assert.NotNull(inspector.FindName("FadeOutColorBox"));
         var kinds = (ComboBox)inspector.FindName("TransKind");
-        Assert.Equal(["Cut", "CutFadeIn", "FadeOutCut", "FadeInFadeOut", "Dissolve"],
+        Assert.Equal(["Cut", "CutFadeIn", "FadeOutCut", "FadeOutFadeIn", "Dissolve"],
             kinds.Items.OfType<ComboBoxItem>().Select(i => (string)i.Tag));
     });
 

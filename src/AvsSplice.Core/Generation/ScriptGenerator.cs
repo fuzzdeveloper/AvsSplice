@@ -672,7 +672,7 @@ public sealed class ScriptGenerator
                     length += curLen - n;
                     break;
                 }
-                case TransitionKind.FadeInFadeOut when t!.Frames > 0:
+                case TransitionKind.FadeOutFadeIn when t!.Frames > 0:
                 {
                     int nOut = Math.Min(t.Frames, prevLen);
                     int nIn = Math.Min(t.Frames, curLen);

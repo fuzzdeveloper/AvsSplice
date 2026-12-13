@@ -57,7 +57,7 @@ not pipe payloads. Native text bounds/canvas measurement is in-process, outside 
 | `Model/Overlay.cs` | Media/box/blur overlays, masks/blend/geometry, timing and keyframes. |
 | `Model/IPositionMotion.cs`, `Model/OverlayMotion.cs` | Shared text/overlay position contract and eased interpolation. |
 | `Model/Rational.cs` | Exact fps arithmetic. |
-| `ProjectFile.cs` | CamelCase JSON/string enums, version checks, atomic save, relative media paths, load normalization and deep Clone. |
+| `ProjectFile.cs` | CamelCase JSON/string enums, saved-name renames (`RenamedJson`), version checks, atomic save, relative media paths, load normalization and deep Clone. |
 | `Edits.cs` | Shared model operations, trim/source limits, settings rescaling, grouping/ungrouping, relink, media removal; also `UndoHistory`, `UndoStep`, `UndoView`. |
 | `Edits.Keyframes.cs` | Position edits, enable/remove motion, keyframe navigation/easing and trim-time shifts. |
 | `Edits.Clipboard.cs` | `TimelineClip`, single-item copy/paste/duplicate, media resolution, fresh group ids/labels and cross-fps rescaling. |

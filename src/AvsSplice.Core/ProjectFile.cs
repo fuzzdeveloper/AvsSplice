@@ -2,6 +2,7 @@
 // Copyright (C) 2026 fuzzdeveloper
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using AvsSplice.Core.Model;
 
@@ -19,6 +20,18 @@ public static class ProjectFile
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
+
+    /// <summary>
+    /// Names that older files use for things renamed since: a field of its own, or (with
+    /// <c>Under</c>) the string value of one field, such as an enum member. Loading rewrites them
+    /// before deserializing, so saving only ever writes current names. Add an entry when renaming
+    /// something a project stores; keep entries for good, or old files stop loading.
+    /// </summary>
+    private static readonly (string Old, string New, string? Under)[] RenamedJson =
+    [
+        ("emptyColor", "blankColor", null),
+        ("fadeInFadeOut", "fadeOutFadeIn", "kind"),
+    ];
 
     /// <summary>
     /// Deep-clones a model object through the project file's JSON settings. Used by the timeline
@@ -46,6 +59,7 @@ public static class ProjectFile
 
     public static Project Deserialize(string json, string? projectPath = null)
     {
+        json = MigrateRenamedJson(json);
         var project = JsonSerializer.Deserialize<Project>(json, Options)
                       ?? throw new InvalidDataException("Empty project file.");
         if (project.Version > Project.CurrentVersion)
@@ -64,9 +78,67 @@ public static class ProjectFile
     }
 
     /// <summary>
+    /// Applies <see cref="RenamedJson"/> to the file text, leaving it untouched when it holds no
+    /// old name (the usual case).
+    /// </summary>
+    private static string MigrateRenamedJson(string json)
+    {
+        if (!RenamedJson.Any(r => json.Contains(r.Old, StringComparison.Ordinal))) return json;
+        JsonNode? root;
+        try
+        {
+            root = JsonNode.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return json; // a malformed file fails to load anyway; don't turn that into a migration error
+        }
+        return root != null && Rewrite(root) ? root.ToJsonString() : json;
+
+        // Renames fields by name and field values known to hold a renamed enum member.
+        static bool Rewrite(JsonNode node)
+        {
+            bool changed = false;
+            if (node is JsonObject obj)
+            {
+                foreach (string old in obj.Select(p => p.Key).ToList())
+                {
+                    string name = RenamedJson.FirstOrDefault(r => r.Under == null && r.Old == old).New ?? old;
+                    JsonNode? value = obj[old];
+                    if (name != old)
+                    {
+                        obj.Remove(old);
+                        obj[name] = value;
+                        changed = true;
+                    }
+                    string? text = null;
+                    if (value is JsonValue scalar) scalar.TryGetValue(out text);
+                    if (RenamedJson.FirstOrDefault(r => r.Under == name && r.Old == text).New is { } renamed)
+                    {
+                        obj[name] = renamed;
+                        changed = true;
+                    }
+                    else if (value is JsonObject or JsonArray && Rewrite(value))
+                    {
+                        changed = true;
+                    }
+                }
+            }
+            else if (node is JsonArray array)
+            {
+                foreach (var item in array)
+                    if (item != null && Rewrite(item)) changed = true;
+            }
+            return changed;
+        }
+    }
+
+    /// <summary>
     /// Groups used to have a name of their own (<c>groups[].name</c>). They don't any more: a
     /// group clip's label is its name. Older files still carry the name, so hand it to the clip
     /// that stands for the group when that clip has no label yet, then forget it.
+    /// 
+    /// NOTE: I'm pretty sure this change was pre-0.1 so we can probably drop this method completely
     /// </summary>
     private static void MigrateGroupNames(Project project, string json)
     {

@@ -158,7 +158,7 @@
                         <ComboBoxItem Content="Cut" Tag="Cut" />
                         <ComboBoxItem Content="Cut → FadeIn" Tag="CutFadeIn" />
                         <ComboBoxItem Content="FadeOut → Cut" Tag="FadeOutCut" />
-                        <ComboBoxItem Content="FadeOut → FadeIn" Tag="FadeInFadeOut" />
+                        <ComboBoxItem Content="FadeOut → FadeIn" Tag="FadeOutFadeIn" />
                         <ComboBoxItem Content="Dissolve (overlap)" Tag="Dissolve" />
                     </ComboBox>
                     <TextBlock Grid.Row="13" x:Name="TransLengthLabel" Style="{StaticResource InspectorLabel}" Text="Frames" />

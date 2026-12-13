@@ -338,7 +338,7 @@ public class GroupEquivalenceTests(ITestOutputHelper output)
         {
             Id = p.NewId("s"), MediaId = intro.Id, In = 0, Out = 89,
             TransitionOut = fadeIn
-                ? new Transition { Kind = TransitionKind.FadeInFadeOut, Frames = 15, Color = 0x000000 }
+                ? new Transition { Kind = TransitionKind.FadeOutFadeIn, Frames = 15, Color = 0x000000 }
                 : null,
         });
         tl.Main.Add(new Segment { Id = p.NewId("s"), MediaId = clip.Id, In = 0, Out = 184 });
@@ -402,7 +402,7 @@ public class GroupEquivalenceTests(ITestOutputHelper output)
         tl.Main.Add(new Segment
         {
             Id = p.NewId("s"), MediaId = silentClip.Id, In = 0, Out = 89,
-            TransitionOut = new Transition { Kind = TransitionKind.FadeInFadeOut, Frames = 15, Color = 0xDFFC12 },
+            TransitionOut = new Transition { Kind = TransitionKind.FadeOutFadeIn, Frames = 15, Color = 0xDFFC12 },
         });
         tl.Main.Add(new Segment { Id = p.NewId("s"), MediaId = shortClip.Id, In = 40, Out = 89 });
         // 185 + 118 - 20 + 90 + 50 = 423 frames (a FadeOut → FadeIn keeps its length).
@@ -445,7 +445,7 @@ public class GroupEquivalenceTests(ITestOutputHelper output)
             Assert.NotNull(clip);
             if (groupFadeOut > 0)
                 clip.TransitionOut = new Transition
-                { Kind = TransitionKind.FadeInFadeOut, Frames = groupFadeOut, Color = 0x000000 };
+                { Kind = TransitionKind.FadeOutFadeIn, Frames = groupFadeOut, Color = 0x000000 };
 
             if (nested)
             {

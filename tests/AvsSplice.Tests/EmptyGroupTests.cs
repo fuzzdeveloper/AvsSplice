@@ -111,7 +111,7 @@ public class EmptyGroupTests
 
     [Theory]
     [InlineData(TransitionKind.Dissolve)]
-    [InlineData(TransitionKind.FadeInFadeOut)]
+    [InlineData(TransitionKind.FadeOutFadeIn)]
     public void EmptyGroupKeepsBoundaryTransitions(TransitionKind kind)
     {
         var p = Create(false);
