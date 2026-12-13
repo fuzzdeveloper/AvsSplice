@@ -62,7 +62,8 @@ through editor interfaces; the shell owns project context, undo and coordination
   uses the lowest requested level; gain values are free nonnegative factors.
 - Overlay sources retain native size unless explicitly stretched. Masks are alpha,
   colour key or a separate clip; fades act on the mask. Blur samples the picture
-  beneath its lane. Text uses AviSynth Subtitle, with numpad alignment and nullable anchors.
+  beneath its lane. Text uses AviSynth Subtitle, with numpad alignment, nullable anchors
+  and opacity (0..1) that multiplies with fades and also covers the outline.
 - Groups are nested timelines used once as compound main-track clips, not shared assets.
   The referencing clip's label names the group; its In/Out trim the group's output.
   Group-edge transitions affect the whole group composite. Playhead trims inside an open

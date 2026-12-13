@@ -65,13 +65,13 @@ public class TextAnimationTests
     [InlineData(PixelType.YV12, false)]
     [InlineData(PixelType.RGB32, true)]
     [InlineData(PixelType.YV12, true)]
-    public void RenderedMotionMatchesStaticTextIncludingFadesAndCustomCode(PixelType type, bool custom)
+    public void RenderedMotionMatchesStaticTextIncludingFadesOpacityAndCustomCode(PixelType type, bool custom)
     {
         var p = new Project();
         p.Settings.Width = 320; p.Settings.Height = 240; p.Settings.PixelType = type;
         Edits.AddBlankClip(p, 28);
         var t = Edits.AddText(p, 3, 20, "Moving\ntext");
-        t.Align = 7; t.Size = 22; t.X = 10; t.Y = 10;
+        t.Align = 7; t.Size = 22; t.X = 10; t.Y = 10; t.Opacity = 0.6;
         t.FadeIn = 4; t.FadeOut = 4;
         t.CustomCode = custom ? "Invert()" : "";
         Edits.EnableAnimation(t);

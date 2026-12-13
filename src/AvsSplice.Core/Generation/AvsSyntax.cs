@@ -60,6 +60,17 @@ public static class AvsSyntax
 
     public static string Color(int rgb) => "$" + (rgb & 0xFFFFFF).ToString("X6", CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// Subtitle colour literal. Its top byte is transparency (00 = opaque, FF = fully transparent),
+    /// the opposite of an alpha-plane sample, so one opacity value covers the text and its outline.
+    /// Full opacity keeps the shorter, unchanged $RRGGBB form.
+    /// </summary>
+    public static string SubtitleColor(int rgb, double opacity) =>
+        opacity >= 1
+            ? Color(rgb)
+            : "$" + ((int)Math.Round((1 - Math.Clamp(opacity, 0, 1)) * 255))
+                .ToString("X2", CultureInfo.InvariantCulture) + (rgb & 0xFFFFFF).ToString("X6", CultureInfo.InvariantCulture);
+
     public static string Float(double v) => v.ToString("0.0####", CultureInfo.InvariantCulture);
 
     public static string Bool(bool b) => b ? "true" : "false";

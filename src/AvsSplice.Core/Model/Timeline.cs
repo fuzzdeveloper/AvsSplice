@@ -197,6 +197,8 @@ public sealed class TextItem : IPositionMotion
 
     /// <summary>Numpad-style alignment of the text relative to (X, Y): 7 8 9 / 4 5 6 / 1 2 3.</summary>
     public int Align { get; set; } = 2;
+    /// <summary>0 = invisible, 1 = fully opaque; applies to the text and its outline.</summary>
+    public double Opacity { get; set; } = 1.0;
     /// <summary>Anchor position in pixels; null = Subtitle's default for the alignment (frame edge/centre).</summary>
     public double? X { get; set; }
     public double? Y { get; set; }

@@ -281,7 +281,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <TextBlock Grid.Row="0" Grid.ColumnSpan="4" Text="Position in project" FontWeight="SemiBold" Margin="0,8,0,2" />
                     <TextBlock Grid.Row="1" Style="{StaticResource InspectorLabel}" Text="Start" />
@@ -316,14 +316,16 @@
                         <ComboBoxItem Content="2 – bottom centre" Tag="2" />
                         <ComboBoxItem Content="3 – bottom right" Tag="3" />
                     </ComboBox>
-                    <TextBlock Grid.Row="9" Style="{StaticResource InspectorLabel}" Text="X" />
-                    <TextBox Grid.Row="9" Grid.Column="1" x:Name="TextX" Style="{StaticResource InspectorBox}" ToolTip="Anchor X in pixels; empty = default for the alignment. Also draggable in the preview" />
-                    <TextBlock Grid.Row="9" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Y" />
-                    <TextBox Grid.Row="9" Grid.Column="3" x:Name="TextY" Style="{StaticResource InspectorBox}" ToolTip="Anchor Y in pixels; empty = default for the alignment" />
-                    <TextBlock Grid.Row="10" Style="{StaticResource InspectorLabel}" Text="Fade in" />
-                    <TextBox Grid.Row="10" Grid.Column="1" x:Name="TextFadeIn" Style="{StaticResource InspectorBox}" ToolTip="Fade-in duration" />
-                    <TextBlock Grid.Row="10" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Fade out" />
-                    <TextBox Grid.Row="10" Grid.Column="3" x:Name="TextFadeOut" Style="{StaticResource InspectorBox}" ToolTip="Fade-out duration" />
+                    <TextBlock Grid.Row="9" Style="{StaticResource InspectorLabel}" Text="Opacity" />
+                    <TextBox Grid.Row="9" Grid.Column="1" Grid.ColumnSpan="3" x:Name="TextOpacity" Style="{StaticResource InspectorBox}" ToolTip="0 = invisible, 1 = fully opaque (text and outline)" />
+                    <TextBlock Grid.Row="10" Style="{StaticResource InspectorLabel}" Text="X" />
+                    <TextBox Grid.Row="10" Grid.Column="1" x:Name="TextX" Style="{StaticResource InspectorBox}" ToolTip="Anchor X in pixels; empty = default for the alignment. Also draggable in the preview" />
+                    <TextBlock Grid.Row="10" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Y" />
+                    <TextBox Grid.Row="10" Grid.Column="3" x:Name="TextY" Style="{StaticResource InspectorBox}" ToolTip="Anchor Y in pixels; empty = default for the alignment" />
+                    <TextBlock Grid.Row="11" Style="{StaticResource InspectorLabel}" Text="Fade in" />
+                    <TextBox Grid.Row="11" Grid.Column="1" x:Name="TextFadeIn" Style="{StaticResource InspectorBox}" ToolTip="Fade-in duration" />
+                    <TextBlock Grid.Row="11" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Fade out" />
+                    <TextBox Grid.Row="11" Grid.Column="3" x:Name="TextFadeOut" Style="{StaticResource InspectorBox}" ToolTip="Fade-out duration" />
                 </Grid>
                 <UniformGrid Rows="1" Margin="-2,10,-2,0">
                     <Button x:Name="TextCodeButton" Style="{StaticResource InspectorWideButton}" Margin="2,0" Content="Custom AviSynth code" Click="OnEditItemCustomCode"

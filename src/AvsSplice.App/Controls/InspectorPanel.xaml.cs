@@ -66,7 +66,7 @@ public partial class InspectorPanel : UserControl
             SegLabel, SegVolume, TransFrames, TransColor, FadeInBox, FadeOutBox, FadeInColorBox, FadeOutColorBox,
             OverlayStart, OverlayLength, OverlayIn, OverlayOpacity, OverlayX, OverlayY, OverlayWidth, OverlayHeight,
             OverlayColor, OverlayStrength, OverlayLabel, OverlayKeyColor, OverlayKeyTolerance, OverlayFadeIn, OverlayFadeOut,
-            TextBody, TextStart, TextLength, TextFont, TextSize, TextColor, TextHalo, TextX, TextY, TextFadeIn, TextFadeOut,
+            TextBody, TextStart, TextLength, TextFont, TextSize, TextColor, TextHalo, TextOpacity, TextX, TextY, TextFadeIn, TextFadeOut,
             AudioStart, AudioLength, AudioIn, AudioVolume, AudioMainVolume, AudioFadeIn, AudioFadeOut, AudioLabel,
         ];
         foreach (var box in boxes)
@@ -299,6 +299,7 @@ public partial class InspectorPanel : UserControl
         TextBold.IsChecked = t.Bold;
         TextItalic.IsChecked = t.Italic;
         SelectTag(TextAlign, Int(Math.Clamp(t.Align, 1, 9)));
+        SetBox(TextOpacity, Num(t.Opacity));
         SetBox(TextX, t.X is double x ? Num(x) : "");
         SetBox(TextY, t.Y is double y ? Num(y) : "");
         SetTimingBox(TextFadeIn, t.FadeIn);
@@ -599,6 +600,9 @@ public partial class InspectorPanel : UserControl
                 break;
             case nameof(TextHalo) when txt != null && OptColor(out int? c) && c != txt.HaloColor:
                 Apply("Change outline", () => txt.HaloColor = c);
+                break;
+            case nameof(TextOpacity) when txt != null && Unit(out double v) && Math.Abs(v - txt.Opacity) > 1e-9:
+                Apply("Change text opacity", () => txt.Opacity = v);
                 break;
             case nameof(TextX) when txt is { IsAnimated: true } && Number(out double v):
                 MoveSelectedMotion(txt, (int)Math.Round(v), txt.PositionAt(MotionShownFrame(txt)).Y, "Move text");

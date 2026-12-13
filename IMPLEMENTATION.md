@@ -115,6 +115,8 @@ portable shared options without normalization. Read `EmitProjectSourceFunctions`
 and `avssplice_` identifiers. `Generation/TextCanvas.cs` measures Subtitle coverage through
 Avs and caches local, rotation-padded canvases for custom-code text. Ordinary text uses
 direct Subtitle; code text supplies coverage alpha and composites the returned picture.
+Direct text opacity rides Subtitle's colour transparency byte; the code canvas stays opaque
+and passes opacity to its `Overlay`, so canvased colours are not blended with the blank.
 
 Important runtime traps (keep regression coverage):
 - Inclusive bounds become `Trim(in, length=count)` with nonzero count; zero has special

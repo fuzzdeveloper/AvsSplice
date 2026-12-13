@@ -1387,12 +1387,13 @@ public sealed class ScriptGenerator
         string blank = $"BlankClip(last, length={n}, width={radius * 2 + 1}, height={radius * 2 + 1}, pixel_type=\"RGB32\", color=$000000)";
         Line($"# text {k}: frames {s}..{e} (custom code, padded anchor-centred canvas)");
         Line($"{mask} = {blank}.{SubtitleCall(t, 0, n - 1, asMask: true, localX: localX, localY: localY)}.ShowRed(pixel_type=\"y\")  # white text rendering = coverage");
-        Line($"{pic} = {blank}.{SubtitleCall(t, 0, n - 1, localX: localX, localY: localY)}.ResetMask().AddAlphaPlane({mask})");
+        Line($"{pic} = {blank}.{SubtitleCall(t, 0, n - 1, localX: localX, localY: localY, applyOpacity: false)}.ResetMask().AddAlphaPlane({mask})");
         Line($"{pic} = {CustomName(t)}({pic})  # custom code");
         Line($"{mask} = {pic}.ShowAlpha(pixel_type=\"y\"){MaskFades(t.FadeIn, t.FadeOut, n)}  # custom code output alpha is the mask");
 
         // Keep the returned canvas centre at the anchor even if custom code changes dimensions.
         string args = $"{pic}, mask={mask}, x=Int({Float(Math.Floor(anchor.X))}) - Int(({pic}.Width()-1)/2), y=Int({Float(Math.Floor(anchor.Y))}) - Int(({pic}.Height()-1)/2)";
+        args += OpacityArg(t.Opacity);
         if (_s.PixelType is PixelType.YV12 or PixelType.YV16) args += ", use444=true";
         Line($"{pic} = Overlay(last.Trim({s}, length={n}), {args})");
         EmitSpliceAt(pic, s, e, length);
@@ -1406,14 +1407,14 @@ public sealed class ScriptGenerator
         if (HasCode(t.CustomCode))
         {
             string blank = $"BlankClip(c, length={n}, width={radius * 2 + 1}, height={radius * 2 + 1}, pixel_type=\"RGB32\", color=$000000)";
-            body.Add($"pic = {blank}.{SubtitleCall(t, 0, n - 1, localX: radius, localY: radius)}");
+            body.Add($"pic = {blank}.{SubtitleCall(t, 0, n - 1, localX: radius, localY: radius, applyOpacity: false)}");
             body.Add($"cover = {blank}.{SubtitleCall(t, 0, n - 1, asMask: true, localX: radius, localY: radius)}");
             body.Add("mask = cover.ShowRed(pixel_type=\"y\")");
             body.Add($"pic = {CustomName(t)}(pic.ResetMask().AddAlphaPlane(mask))");
             body.Add("mask = pic.ShowAlpha(pixel_type=\"y\")");
             if (t.FadeIn > 0) body.Add($"mask = mask.FadeIn0({Math.Min(t.FadeIn, n)})");
             if (t.FadeOut > 0) body.Add($"mask = mask.FadeOut0({Math.Min(t.FadeOut, n)})");
-            body.Add($"return Overlay(c, pic, x=x - Int((pic.Width()-1)/2), y=y - Int((pic.Height()-1)/2), mask=mask{(_s.PixelType is PixelType.YV12 or PixelType.YV16 ? ", use444=true" : "")})");
+            body.Add($"return Overlay(c, pic, x=x - Int((pic.Width()-1)/2), y=y - Int((pic.Height()-1)/2), mask=mask{OpacityArg(t.Opacity)}{(_s.PixelType is PixelType.YV12 or PixelType.YV16 ? ", use444=true" : "")})");
         }
         else
         {
@@ -1431,8 +1432,19 @@ public sealed class ScriptGenerator
         EmitSpliceAt(tv, s, e, length);
     }
 
+    /// <summary>
+    /// Opacity as an <c>Overlay</c> argument: text with custom code is composited through its canvas
+    /// alpha, so the colour's own transparency (used on the direct Subtitle path) can't carry it.
+    /// </summary>
+    private static string OpacityArg(double opacity) =>
+        opacity < 1 ? $", opacity={Float(Math.Clamp(opacity, 0, 1))}" : "";
+
+    /// <param name="applyOpacity">
+    /// False for the custom-code canvas, whose transparency comes from its separate mask instead:
+    /// blending a semi-transparent colour with that blank canvas would darken the text instead.
+    /// </param>
     internal static string SubtitleCall(TextItem t, int first, int last, bool asMask = false, bool motion = false,
-        double? localX = null, double? localY = null)
+        double? localX = null, double? localY = null, bool applyOpacity = true)
     {
         string text = t.Text.Replace("\r\n", "\n").Replace('\r', '\n');
         bool multiline = text.Contains('\n');
@@ -1447,10 +1459,11 @@ public sealed class ScriptGenerator
         args.Add($"last_frame={last}");
         args.Add($"font={QuoteAny(t.Font)}");
         args.Add($"size={Float(t.Size)}");
-        args.Add(asMask ? "text_color=$00FFFFFF" : $"text_color={Color(t.Color)}");
+        double opacity = applyOpacity ? t.Opacity : 1;
+        args.Add(asMask ? "text_color=$00FFFFFF" : $"text_color={SubtitleColor(t.Color, opacity)}");
         args.Add(asMask
             ? (t.HaloColor is int ? "halo_color=$00FFFFFF" : "halo_color=$FF000000")
-            : (t.HaloColor is int h ? $"halo_color={Color(h)}" : "halo_color=$FF000000"));
+            : (t.HaloColor is int h ? $"halo_color={SubtitleColor(h, opacity)}" : "halo_color=$FF000000"));
         args.Add($"align={Math.Clamp(t.Align, 1, 9)}");
         if (multiline) args.Add("lsp=0");
         if (!t.Bold) args.Add("bold=false");
