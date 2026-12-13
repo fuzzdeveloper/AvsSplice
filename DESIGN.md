@@ -47,7 +47,7 @@ through editor interfaces; the shell owns project context, undo and coordination
 - Main-track sources normalize to project size, fps, 8-bit pixel format and audio
   format; absent audio becomes silence. Defaults: 1920×1080, 30 fps, YV12, 48 kHz stereo,
   Fit scaling, BilinearResize. The default content duration applies to items without
-  their own source length (stills, empty clips, text, boxes and blur boxes).
+  their own source length (stills, blank clips, text, boxes and blur boxes).
   With Match first clip pending, imports remain available but timeline additions wait
   for a video to establish the format or for accepted Project settings. Matching locks
   only size, frame rate and audio settings; processing choices stay editable, and the

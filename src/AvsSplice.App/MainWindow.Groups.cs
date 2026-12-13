@@ -168,6 +168,24 @@ public partial class MainWindow
         }
     }
 
+    private void AddEmptyGroup()
+    {
+        if (SimpleMode) return;
+        if (!EnsureFormatDecided("Adding an empty group")) return;
+        int index = Timeline.SelectedIndex >= 0 ? Timeline.SelectedIndex + 1 : -1;
+        Checkpoint("Add empty group");
+        var clip = Edits.AddEmptyGroup(_project, index: index, timeline: CurrentTimeline);
+        SetMultiSelect(false);
+        Timeline.SelectedIndex = CurrentTimeline.Main.IndexOf(clip);
+        _modeFrames[PreviewMode.Timeline] = CurrentTimeline.LayoutMain().Starts[Timeline.SelectedIndex];
+        Preview.Stop();
+        SetMode(PreviewMode.Timeline);
+        ProjectChanged();
+        SetStatus($"Added empty group \"{_project.ClipName(clip)}\".");
+    }
+
+    private void OnAddEmptyGroup(object sender, RoutedEventArgs e) => AddEmptyGroup();
+
     // ---- Multi-select and grouping ----------------------------------------------------
 
     private void SetMultiSelect(bool value)

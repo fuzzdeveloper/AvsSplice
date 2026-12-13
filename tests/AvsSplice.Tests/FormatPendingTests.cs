@@ -39,7 +39,9 @@ public class FormatPendingTests
             Assert.Contains("follows it", addButton.ToolTip?.ToString() ?? "");
 
             string before = ProjectFile.Serialize(project);
-            foreach (var add in new[] { "AddEmptyClip", "AddText", "AddBox", "AddBlur" })
+            Assert.False(((MenuItem)window.FindName("EditAddEmptyGroup")).IsEnabled);
+            Assert.False(((MenuItem)window.FindName("AddMenuEmptyGroup")).IsEnabled);
+            foreach (var add in new[] { "AddBlankClip", "AddText", "AddBox", "AddBlur", "AddEmptyGroup" })
             {
                 Call(window, add);
                 Assert.Equal(before, ProjectFile.Serialize(project));
@@ -48,6 +50,8 @@ public class FormatPendingTests
 
             Call(window, "SetMatchFirstClip", false);
             Assert.True(addButton.IsEnabled);
+            Assert.True(((MenuItem)window.FindName("EditAddEmptyGroup")).IsEnabled);
+            Assert.True(((MenuItem)window.FindName("AddMenuEmptyGroup")).IsEnabled);
             Assert.Equal(true, Call(window, "EnsureFormatDecided", "Adding a clip"));
         }
         finally

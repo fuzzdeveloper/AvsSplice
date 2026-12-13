@@ -35,12 +35,12 @@ public static partial class Edits
     }
 
     /// <summary>Adds a black (or coloured) generated clip, after the chosen insertion index or at the end.</summary>
-    public static Segment AddEmptyClip(Project p, int? length = null, int color = 0x000000, int index = -1, Timeline? timeline = null)
+    public static Segment AddBlankClip(Project p, int? length = null, int color = 0x000000, int index = -1, Timeline? timeline = null)
     {
         var tl = timeline ?? p.Timeline;
         var seg = new Segment
         {
-            Id = p.NewId("s"), EmptyColor = Math.Clamp(color, 0, 0xFFFFFF),
+            Id = p.NewId("s"), BlankColor = Math.Clamp(color, 0, 0xFFFFFF),
             Out = Math.Max(1, length ?? p.Settings.DefaultImageFrames) - 1,
         };
         if (index < 0 || index > tl.Main.Count) tl.Main.Add(seg);
@@ -48,10 +48,10 @@ public static partial class Edits
         return seg;
     }
 
-    /// <summary>Changes empty-clip duration; no source-media limit applies.</summary>
-    public static bool SetEmptyClipLength(Segment seg, int length)
+    /// <summary>Changes blank-clip duration; no source-media limit applies.</summary>
+    public static bool SetBlankClipLength(Segment seg, int length)
     {
-        if (!seg.IsEmpty || length < 1 || length == seg.Length) return false;
+        if (!seg.IsBlank || length < 1 || length == seg.Length) return false;
         seg.In = 0;
         seg.Out = length - 1;
         seg.Speed = 1;
@@ -126,7 +126,7 @@ public static partial class Edits
         var b = new Segment
         {
             Id = p.NewId("s"), MediaId = a.MediaId, In = a.In + ks, Out = a.Out, Fit = a.Fit, Label = a.Label,
-            TransitionOut = a.TransitionOut, Volume = a.Volume, Speed = a.Speed, Crop = a.Crop, EmptyColor = a.EmptyColor,
+            TransitionOut = a.TransitionOut, Volume = a.Volume, Speed = a.Speed, Crop = a.Crop, BlankColor = a.BlankColor,
             CustomCode = a.CustomCode,
         };
         a.Out = a.In + ks - 1;
@@ -687,6 +687,22 @@ public static partial class Edits
                 plan.Warnings.Add($"Audio clip {Label(p, a)} runs {a.End - end} frame(s) past the selected video and will be trimmed to the group end.");
         }
         return plan;
+    }
+
+    /// <summary>Adds an empty group clip with the project's default content length.</summary>
+    public static Segment AddEmptyGroup(Project p, int index = -1, Timeline? timeline = null)
+    {
+        var tl = timeline ?? p.Timeline;
+        var group = new Group { Id = p.NewId("g") };
+        p.Groups.Add(group);
+        var clip = new Segment
+        {
+            Id = p.NewId("s"), GroupId = group.Id,
+            Out = Math.Max(1, p.Settings.DefaultImageFrames) - 1, Label = NextGroupLabel(p),
+        };
+        if (index < 0 || index > tl.Main.Count) tl.Main.Add(clip);
+        else tl.Main.Insert(index, clip);
+        return clip;
     }
 
     /// <summary>Applies a <see cref="PlanGroup"/>: moves the items into a new group and replaces them with one group clip.</summary>

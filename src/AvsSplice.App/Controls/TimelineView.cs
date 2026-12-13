@@ -619,7 +619,7 @@ public sealed class TimelineView : FrameworkElement
     private static readonly Brush BlurItemBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x4A, 0x55, 0x6E)));
     private static readonly Brush AudioItemBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x3A, 0x7D, 0x5A)));
     /// <summary>Empty (generated colour) clips show their hex in the label, not on the bar.</summary>
-    private static readonly Brush EmptyClipBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3F)));
+    private static readonly Brush BlankClipBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3F)));
     /// <summary>Group clips (a whole scene on one clip).</summary>
     private static readonly Brush GroupBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x2E, 0x5E, 0x63)));
     /// <summary>Timeline label glyphs; edit these to try another character.</summary>
@@ -746,11 +746,11 @@ public sealed class TimelineView : FrameworkElement
             if (rect.Right < 0 || rect.X > w) continue;
             var media = seg.IsGroup ? null : _project!.FindMedia(seg.MediaId);
             dc.DrawRectangle(seg.IsGroup ? GroupBrushFor(seg)
-                : seg.IsEmpty ? EmptyClipBrush : SegmentBrush(seg.MediaId, media?.Kind), SegPen, rect);
+                : seg.IsBlank ? BlankClipBrush : SegmentBrush(seg.MediaId, media?.Kind), SegPen, rect);
 
             WaveformData? wave = seg.IsGroup
                 ? (_project!.FindGroup(seg.GroupId) is { } g ? _groupWaveform?.Invoke(_project, g) : null)
-                : (!seg.IsEmpty && media != null ? _mediaWaveform?.Invoke(_project!, media) : null);
+                : (!seg.IsBlank && media != null ? _mediaWaveform?.Invoke(_project!, media) : null);
             if (wave != null)
                 DrawSegmentWaveform(dc, rect, starts[i], seg, wave, w);
         }
@@ -801,7 +801,7 @@ public sealed class TimelineView : FrameworkElement
             dc.DrawText(Text(name, 12, dpi, Brushes.White, bold: true), new Point(rect.X + 5, rect.Y + 4));
             string range = seg.IsGroup
                 ? $"{group?.Content.Main.Count ?? 0} clips · {group?.Content.Overlays.Count ?? 0} ov · {group?.Content.Texts.Count ?? 0} text · {group?.Content.Audio.Count ?? 0} audio  ({FormatDuration(seg.Length)})"
-                : seg.IsEmpty ? $"#{seg.EmptyColor:X6}  ({FormatDuration(seg.Length)})"
+                : seg.IsBlank ? $"#{seg.BlankColor:X6}  ({FormatDuration(seg.Length)})"
                 : $"{seg.In}–{seg.Out}  ({FormatDuration(seg.Length)})";
             dc.DrawText(Text(range, 11, dpi, TextBrush), new Point(rect.X + 5, rect.Y + 22));
             var extra = new List<string>();
@@ -1465,7 +1465,7 @@ public sealed class TimelineView : FrameworkElement
                 int newIn = seg.In;
                 int newOut = Math.Clamp(_origOut + sd, _origIn, max);
                 // Beyond the initial viewport, cap growth to prevent automatic zoom-out feedback.
-                // This applies to media, groups and empty clips; a sped-up segment's source Out
+                // This applies to media, groups and blank clips; a sped-up segment's source Out
                 // moves faster than its timeline length.
                 var ratio = seg.SpeedRatio;
                 newOut = (int)Math.Min(newOut, TrimGrowthLimit((double)ratio.Num / ratio.Den));

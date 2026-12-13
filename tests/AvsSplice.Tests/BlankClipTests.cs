@@ -8,38 +8,68 @@ using AvsSplice.Core.Model;
 
 namespace AvsSplice.Tests;
 
-public class EmptyClipTests
+public class BlankClipTests
 {
     [Fact]
     public void Add_DefaultsToBlackAndStillImageDuration_AndInsertsWithoutMedia()
     {
         var p = new Project();
-        var first = Edits.AddEmptyClip(p);
-        var last = Edits.AddEmptyClip(p, length: 10, color: 0xFFFFFF);
-        var middle = Edits.AddEmptyClip(p, length: 20, index: 1);
+        var first = Edits.AddBlankClip(p);
+        var last = Edits.AddBlankClip(p, length: 10, color: 0xFFFFFF);
+        var middle = Edits.AddBlankClip(p, length: 20, index: 1);
         Assert.Equal(new[] { first, middle, last }, p.Timeline.Main);
         Assert.Empty(p.Media);
-        Assert.True(first.IsEmpty);
-        Assert.Equal(0, first.EmptyColor);
+        Assert.True(first.IsBlank);
+        Assert.Equal(0, first.BlankColor);
         Assert.Equal(p.Settings.DefaultImageFrames, first.Length);
         Assert.Equal(0, first.In);
-        Assert.Equal(0xFFFFFF, last.EmptyColor);
+        Assert.Equal(0xFFFFFF, last.BlankColor);
         Assert.Equal(3, p.Timeline.Main.Select(s => s.Id).Distinct().Count());
+    }
+
+    [Fact]
+    public void BlankClipIsNamedDistinctlyFromAnEmptyGroup()
+    {
+        var p = new Project();
+        var blank = Edits.AddBlankClip(p, length: 30);
+        var group = new Group { Id = "g1" };
+        p.Groups.Add(group);
+        var groupClip = new Segment { GroupId = group.Id, Out = 29 };
+        p.Timeline.Main.Add(groupClip);
+        Assert.Equal("Blank clip", p.ClipName(blank));
+        Assert.Equal("Group", p.ClipName(groupClip));
+        Assert.False(blank.IsGroup);
+        Assert.False(groupClip.IsBlank);
+        Assert.Contains(ScriptGenerator.GenerateGroup(p, group).Errors, e => e.Text.Contains("has no video clips"));
+        Assert.Contains("# seg 1: Blank clip", ScriptGenerator.Generate(p).Text);
+        blank.Label = "Title card";
+        Assert.Equal("Title card", p.ClipName(blank));
+    }
+
+    [Fact]
+    public void SavedEmptyColorFieldStillLoadsAsABlankClip()
+    {
+        var p = ProjectFile.Deserialize("{\"timeline\":{\"main\":[{\"emptyColor\":1193046,\"out\":29}]}}");
+        var blank = Assert.Single(p.Timeline.Main);
+        Assert.True(blank.IsBlank);
+        Assert.Equal(0x123456, blank.BlankColor);
+        Assert.Equal(30, blank.Length);
+        Assert.Equal("Blank clip", p.ClipName(blank));
     }
 
     [Fact]
     public void Length_IsEditableWithoutMediaLimit_AndRejectsInvalidValues()
     {
         var p = new Project();
-        var seg = Edits.AddEmptyClip(p, length: 10);
-        Assert.True(Edits.SetEmptyClipLength(seg, 900));
+        var seg = Edits.AddBlankClip(p, length: 10);
+        Assert.True(Edits.SetBlankClipLength(seg, 900));
         Assert.Equal(900, seg.Length);
         Assert.Equal(899, seg.Out);
-        Assert.False(Edits.SetEmptyClipLength(seg, 0));
-        Assert.False(Edits.SetEmptyClipLength(seg, -1));
-        Assert.False(Edits.SetEmptyClipLength(seg, 900));
-        Assert.False(Edits.SetEmptyClipLength(new Segment { Out = 9 }, 100));
-        Assert.True(Edits.SetEmptyClipLength(seg, 1));
+        Assert.False(Edits.SetBlankClipLength(seg, 0));
+        Assert.False(Edits.SetBlankClipLength(seg, -1));
+        Assert.False(Edits.SetBlankClipLength(seg, 900));
+        Assert.False(Edits.SetBlankClipLength(new Segment { Out = 9 }, 100));
+        Assert.True(Edits.SetBlankClipLength(seg, 1));
         Assert.Equal(1, seg.Length);
     }
 
@@ -47,10 +77,10 @@ public class EmptyClipTests
     public void SplitMoveAndFpsChange_PreserveColourAndDuration()
     {
         var p = new Project();
-        var first = Edits.AddEmptyClip(p, length: 90, color: 0x204060);
+        var first = Edits.AddBlankClip(p, length: 90, color: 0x204060);
         var second = Edits.SplitAt(p, 30)!;
         Assert.NotNull(second);
-        Assert.Equal(first.EmptyColor, second.EmptyColor);
+        Assert.Equal(first.BlankColor, second.BlankColor);
         Assert.Equal(30, first.Length);
         Assert.Equal(60, second.Length);
         Assert.Equal(90, p.Timeline.LayoutMain().Length);
@@ -60,37 +90,40 @@ public class EmptyClipTests
         settings.Fps = new(60, 1);
         Edits.ApplySettings(p, settings);
         Assert.Equal(180, p.Timeline.LayoutMain().Length);
-        Assert.All(p.Timeline.Main, s => Assert.Equal(0x204060, s.EmptyColor));
+        Assert.All(p.Timeline.Main, s => Assert.Equal(0x204060, s.BlankColor));
         var generated = ScriptGenerator.Generate(p);
         Assert.Empty(generated.Errors);
         Assert.Equal(180, generated.FrameCount);
     }
 
     [Fact]
-    public void JsonAndUndo_RetainEmptyClipProperties_AndOldMediaSegmentsRemainMedia()
+    public void JsonAndUndo_RetainBlankClipProperties_AndOldMediaSegmentsRemainMedia()
     {
         var p = new Project();
         var undo = new UndoHistory();
-        undo.Checkpoint(p, "Add empty clip");
-        var seg = Edits.AddEmptyClip(p, length: 80, color: 0x102030);
+        undo.Checkpoint(p, "Add blank clip");
+        var seg = Edits.AddBlankClip(p, length: 80, color: 0x102030);
         seg.Label = "Title screen";
-        var restored = ProjectFile.Deserialize(ProjectFile.Serialize(p));
-        Assert.Equal(0x102030, restored.Timeline.Main[0].EmptyColor);
+        string json = ProjectFile.Serialize(p);
+        Assert.Contains("\"emptyColor\":", json);
+        Assert.DoesNotContain("\"blankColor\":", json);
+        var restored = ProjectFile.Deserialize(json);
+        Assert.Equal(0x102030, restored.Timeline.Main[0].BlankColor);
         Assert.Equal(80, restored.Timeline.Main[0].Length);
         Assert.Equal("Title screen", restored.Timeline.Main[0].Label);
         var undone = undo.Undo(p)!;
         Assert.Empty(undone.Timeline.Main);
-        Assert.True(undo.Redo(undone)!.Timeline.Main[0].IsEmpty);
+        Assert.True(undo.Redo(undone)!.Timeline.Main[0].IsBlank);
         var old = ProjectFile.Deserialize("{\"timeline\":{\"main\":[{\"mediaId\":\"m1\",\"out\":9}]}}");
-        Assert.False(old.Timeline.Main[0].IsEmpty);
-        Assert.Null(old.Timeline.Main[0].EmptyColor);
+        Assert.False(old.Timeline.Main[0].IsBlank);
+        Assert.Null(old.Timeline.Main[0].BlankColor);
     }
 
     [Fact]
     public void Generator_UsesProjectFormatAndSilentAudio_WithSelectedSourcePlugin()
     {
         var p = new Project { Settings = new() { Width = 96, Height = 64, Fps = new(30000, 1001) } };
-        Edits.AddEmptyClip(p, length: 75, color: 0x204060);
+        Edits.AddBlankClip(p, length: 75, color: 0x204060);
         var g = ScriptGenerator.Generate(p, new() { Ffms2Path = "ffms2.dll" });
         Assert.Empty(g.Errors);
         Assert.Empty(g.Warnings);
@@ -103,14 +136,14 @@ public class EmptyClipTests
     }
 
     [Fact]
-    public void Generator_StillReportsMissingMedia_AndRejectsInvalidEmptyColour()
+    public void Generator_StillReportsMissingMedia_AndRejectsInvalidBlankColour()
     {
         var p = new Project();
         p.Timeline.Main.Add(new Segment { Id = "s1", MediaId = "missing", Out = 9 });
         Assert.Contains(ScriptGenerator.Generate(p).Errors, e => e.Text.Contains("missing media"));
         p.Timeline.Main.Clear();
-        Edits.AddEmptyClip(p).EmptyColor = 0x1000000;
-        Assert.Contains(ScriptGenerator.Generate(p).Errors, e => e.Text.Contains("invalid empty-clip colour"));
+        Edits.AddBlankClip(p).BlankColor = 0x1000000;
+        Assert.Contains(ScriptGenerator.Generate(p).Errors, e => e.Text.Contains("invalid blank-clip colour"));
     }
 
     [Theory]
@@ -121,10 +154,10 @@ public class EmptyClipTests
     public void Runtime_ConcatenatesAndDissolves_WithCorrectFormatColourAndSilence(PixelType pixelType)
     {
         var p = new Project { Settings = new() { Width = 96, Height = 64, PixelType = pixelType, Fps = new(30000, 1001) } };
-        var first = Edits.AddEmptyClip(p, length: 30);
-        Edits.AddEmptyClip(p, length: 30, color: 0xFFFFFF);
+        var first = Edits.AddBlankClip(p, length: 30);
+        Edits.AddBlankClip(p, length: 30, color: 0xFFFFFF);
         first.TransitionOut = new() { Kind = TransitionKind.Dissolve, Frames = 5 };
-        Edits.AddEmptyClip(p, length: 10);
+        Edits.AddBlankClip(p, length: 10);
         var g = ScriptGenerator.Generate(p);
         Assert.Empty(g.Errors);
         Assert.Equal(65, g.FrameCount);
@@ -155,9 +188,9 @@ public class EmptyClipTests
     }
 
     [Fact]
-    public void Runtime_EmptyClipJoinsImportedVideo_AndPreservesItsAudio()
+    public void Runtime_BlankClipJoinsImportedVideo_AndPreservesItsAudio()
     {
-        string path = Path.Combine(Path.GetTempPath(), $"AvsSpliceEmptyClip-{Guid.NewGuid():N}.avs");
+        string path = Path.Combine(Path.GetTempPath(), $"AvsSpliceBlankClip-{Guid.NewGuid():N}.avs");
         try
         {
             File.WriteAllText(path, "AudioDub(BlankClip(length=30, width=96, height=64, fps=30, pixel_type=\"RGB32\", color=$FF0000), Tone(length=1, channels=2, samplerate=48000))");
@@ -169,9 +202,9 @@ public class EmptyClipTests
                     Fps = Rational.Fps30, PixelFormat = "bgra", AudioRate = 48000, AudioChannels = 2 },
             };
             p.Media.Add(media);
-            Edits.AddEmptyClip(p, length: 10, color: 0x204060);
+            Edits.AddBlankClip(p, length: 10, color: 0x204060);
             Edits.AddSegment(p, media, 0, 29);
-            Edits.AddEmptyClip(p, length: 10);
+            Edits.AddBlankClip(p, length: 10);
             var g = ScriptGenerator.Generate(p);
             Assert.Empty(g.Errors);
             using var env = new ScriptEnvironment();
@@ -194,10 +227,10 @@ public class EmptyClipTests
     }
 
     [Fact]
-    public void Runtime_TextRendersAboveEmptyClip_OnlyDuringItsRange()
+    public void Runtime_TextRendersAboveBlankClip_OnlyDuringItsRange()
     {
         var p = new Project { Settings = new() { Width = 96, Height = 64, PixelType = PixelType.RGB32 } };
-        Edits.AddEmptyClip(p, length: 30);
+        Edits.AddBlankClip(p, length: 30);
         var text = Edits.AddText(p, 5, 10, "Title");
         text.Size = 20;
         text.Align = 5;

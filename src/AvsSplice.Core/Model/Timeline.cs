@@ -74,11 +74,12 @@ public sealed class Segment
     [JsonIgnore]
     public bool IsGroup => GroupId != null;
 
-    /// <summary>Solid RGB colour (0xRRGGBB) for an empty clip; null means external media.</summary>
-    public int? EmptyColor { get; set; }
+    /// <summary>Solid RGB colour (0xRRGGBB) for a blank clip; null means external media.</summary>
+    [JsonPropertyName("emptyColor")] // Keep the saved-project field stable across the terminology change.
+    public int? BlankColor { get; set; }
 
     [JsonIgnore]
-    public bool IsEmpty => EmptyColor.HasValue && !IsGroup;
+    public bool IsBlank => BlankColor.HasValue && !IsGroup;
 
     /// <summary>First frame used, counted in project frames of the normalized source.</summary>
     public int In { get; set; }

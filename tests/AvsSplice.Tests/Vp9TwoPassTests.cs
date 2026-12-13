@@ -228,7 +228,7 @@ public class Vp9TwoPassTests(ITestOutputHelper output)
     private static async Task<string> WriteProject(string dir)
     {
         var p = new Project { Settings = new() { Width = 128, Height = 96 } };
-        p.Timeline.Main.Add(new Segment { In = 0, Out = 11, EmptyColor = 0x456789 });
+        p.Timeline.Main.Add(new Segment { In = 0, Out = 11, BlankColor = 0x456789 });
         string path = Path.Combine(dir, "test.avs");
         await File.WriteAllTextAsync(path, ScriptGenerator.Generate(p).Text);
         return path;

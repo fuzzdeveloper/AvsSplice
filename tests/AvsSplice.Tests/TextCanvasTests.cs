@@ -14,7 +14,7 @@ public class TextCanvasTests
     {
         var p = new Project { Settings = new ProjectSettings { Width = 513, Height = 513,
             PixelType = PixelType.RGB32, Fps = new Rational(10, 1) } };
-        Edits.AddEmptyClip(p, 3, 0);
+        Edits.AddBlankClip(p, 3, 0);
         p.Timeline.Texts.Add(new TextItem { Id = "t1", Text = "Wide title\nItalic line", Size = 24,
             Italic = true, Align = align, X = x, Y = y, Length = 3, CustomCode = code });
         return p;

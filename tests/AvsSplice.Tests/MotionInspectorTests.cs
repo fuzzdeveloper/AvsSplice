@@ -29,7 +29,7 @@ public class MotionInspectorTests
             Invoke(window, "ApplySimpleMode");
             var project = new Project();
             project.Settings.Width = 320; project.Settings.Height = 240;
-            Edits.AddEmptyClip(project, 60);
+            Edits.AddBlankClip(project, 60);
             IPositionMotion item = text ? Edits.AddText(project, 10, 30, "Title")
                 : Edits.AddBox(project, 10, 30, 20, 20, 0xFFFFFF);
             if (!text) item.SetStaticPosition(10, 20);

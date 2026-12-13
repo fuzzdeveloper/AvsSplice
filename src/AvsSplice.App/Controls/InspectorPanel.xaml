@@ -125,8 +125,8 @@
                     <TextBlock Grid.Row="5" Grid.Column="2" Style="{StaticResource InspectorLabel}" Text=" Out" />
                     <TextBox Grid.Row="5" Grid.Column="3" x:Name="SegOut" Style="{StaticResource InspectorBox}" ToolTip="Where to end playback of source (decrease to trim end)" />
                     <TextBlock Grid.Row="6" Grid.ColumnSpan="4" Text="Properties" FontWeight="SemiBold" Margin="0,8,0,2" />
-                    <TextBlock Grid.Row="7" x:Name="SegEmptyColorLabel" Style="{StaticResource InspectorLabel}" Text="Colour" Visibility="Collapsed" />
-                    <ctl:ColorHexBox Grid.Row="7" Grid.Column="1" x:Name="SegEmptyColor" Style="{StaticResource ColorInspectorBox}" Visibility="Collapsed" ToolTip="Empty clip fill colour, hex (eg: 000000 = black, FFFFFF = white)" />
+                    <TextBlock Grid.Row="7" x:Name="SegBlankColorLabel" Style="{StaticResource InspectorLabel}" Text="Colour" Visibility="Collapsed" />
+                    <ctl:ColorHexBox Grid.Row="7" Grid.Column="1" x:Name="SegBlankColor" Style="{StaticResource ColorInspectorBox}" Visibility="Collapsed" ToolTip="Blank clip fill colour, hex (eg: 000000 = black, FFFFFF = white)" />
                     <TextBlock Grid.Row="7" Style="{StaticResource InspectorLabel}" Text="Speed" />
                     <TextBox Grid.Row="7" Grid.Column="1" x:Name="SegSpeed" Style="{StaticResource InspectorBox}"
                              ToolTip="1 = normal, 2 = twice as fast, 0.5 = half speed (frames are dropped or repeated; the audio pitch changes – set the volume to 0 to mute it)" />

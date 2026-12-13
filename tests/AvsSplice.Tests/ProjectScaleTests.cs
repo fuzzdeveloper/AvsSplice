@@ -19,7 +19,7 @@ public class ProjectScaleTests
         var p = new Project();
         p.Settings.Width = width;
         p.Settings.Height = height;
-        Edits.AddEmptyClip(p, 120);
+        Edits.AddBlankClip(p, 120);
         return p;
     }
 

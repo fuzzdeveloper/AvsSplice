@@ -103,7 +103,7 @@ public class SourceLoaderTests(ITestOutputHelper output)
     [Fact]
     public void EmptyAndScriptOnlyProjectsStillLoadSelectedPlugin()
     {
-        var p = Project(); Edits.AddEmptyClip(p);
+        var p = Project(); Edits.AddBlankClip(p);
         Assert.Contains($"LoadPlugin({AvsSyntax.Quote(Plugin)})", ScriptGenerator.Generate(p, Options).Text);
         var m = Video(p); m.Path = "child.avs";
         Assert.Contains($"LoadPlugin({AvsSyntax.Quote(Plugin)})", ScriptGenerator.GenerateMediaPreview(p, m, options: Options).Text);

@@ -262,7 +262,7 @@ public sealed class ScriptGenerator
                         foreach (var v in nested) Add(v);
                     continue;
                 }
-                if (seg.IsEmpty || _project.FindMedia(seg.MediaId) is not { } media) continue;
+                if (seg.IsBlank || _project.FindMedia(seg.MediaId) is not { } media) continue;
                 var src = _sources.FirstOrDefault(x => x.Media == media && x.Fit == (seg.Fit ?? _s.Fit) && x.Crop == NormCrop(seg.Crop));
                 if (!string.IsNullOrEmpty(src.Var)) Add(src.Var);
             }
@@ -450,21 +450,21 @@ public sealed class ScriptGenerator
             }
 
             var media = _project.FindMedia(seg.MediaId);
-            if (!seg.IsEmpty && media == null) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} refers to missing media '{seg.MediaId}'."); continue; }
-            if (!seg.IsEmpty && media!.Kind == MediaKind.Audio) { Error(ScriptProblemKind.Video, "", $"{media.FileName} is audio-only and can't be on the main track."); continue; }
-            string name = seg.IsEmpty ? "Empty clip" : media!.FileName;
+            if (!seg.IsBlank && media == null) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} refers to missing media '{seg.MediaId}'."); continue; }
+            if (!seg.IsBlank && media!.Kind == MediaKind.Audio) { Error(ScriptProblemKind.Video, "", $"{media.FileName} is audio-only and can't be on the main track."); continue; }
+            string name = seg.IsBlank ? "Blank clip" : media!.FileName;
             if (seg.In < 0 || seg.Out < seg.In) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} ({name}) has an invalid range {seg.In}..{seg.Out}."); continue; }
             if (!(seg.Speed > 0) || double.IsInfinity(seg.Speed)) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} ({name}) has an invalid speed {seg.Speed}."); continue; }
             if (seg.Loops < 1) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} ({name}) has an invalid loop count {seg.Loops}."); continue; }
             if (seg.Length <= 0) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} ({name}) is too short for speed {Float(seg.Speed)} (no frames left)."); continue; }
             if (seg.Crop is { } c && (c.Left < 0 || c.Top < 0 || c.Right < 0 || c.Bottom < 0)) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} ({name}) has a negative crop."); continue; }
-            if (seg.EmptyColor is < 0 or > 0xFFFFFF) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} has an invalid empty-clip colour."); continue; }
+            if (seg.BlankColor is < 0 or > 0xFFFFFF) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} has an invalid blank-clip colour."); continue; }
 
             d.Valid.Add(seg);
             d.Sizes[seg] = seg.SourceLength;
             d.Lengths[seg] = seg.Length;
             if (HasCode(seg.CustomCode)) NeedCustomFunction(seg, seg.CustomCode);
-            if (seg.IsEmpty || media == null) continue;
+            if (seg.IsBlank || media == null) continue;
             NeedMainSource(media, seg.Fit ?? _s.Fit, NormCrop(seg.Crop), seg.Out + 1);
         }
 
@@ -560,7 +560,7 @@ public sealed class ScriptGenerator
         for (int i = 0; i < d.Valid.Count; i++)
         {
             var seg = d.Valid[i];
-            var media = seg.IsGroup ? null : seg.IsEmpty ? null : _project.FindMedia(seg.MediaId);
+            var media = seg.IsGroup ? null : seg.IsBlank ? null : _project.FindMedia(seg.MediaId);
             int srcLen = d.Sizes[seg];
             string sv = $"{Prefix}seg_{i + 1}";
             d.Vars.Add(sv);
@@ -572,11 +572,11 @@ public sealed class ScriptGenerator
                 var g = _project.FindGroup(seg.GroupId)!;
                 source = $"{GroupCall(g)}.Trim({seg.In}, length={srcLen})";
             }
-            else if (seg.IsEmpty)
+            else if (seg.IsBlank)
             {
                 // Uniform colour: generate exactly the frames used instead of trimming a longer clip.
                 source = $"BlankClip(length={srcLen}, width={_s.Width}, height={_s.Height}, fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, " +
-                         $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\", color={Color(seg.EmptyColor!.Value)})";
+                         $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\", color={Color(seg.BlankColor!.Value)})";
             }
             else
             {
@@ -604,7 +604,7 @@ public sealed class ScriptGenerator
             if (Math.Abs(seg.Volume - 1) > 1e-9) fx.Add($".Amplify({Float(Math.Max(0, seg.Volume))})");
             int segLen = d.Lengths[seg];
             string extra = notes.Count > 0 ? $" ({string.Join(", ", notes)}: {segLen} frames)" : "";
-            string what = seg.IsGroup ? "group" : seg.IsEmpty ? "Empty clip" : media!.FileName;
+            string what = seg.IsGroup ? "group" : seg.IsBlank ? "Blank clip" : media!.FileName;
             string expr = source + string.Concat(fx);
             string comment = $"  # seg {i + 1}{label}: {what} [{seg.In}..{seg.In + srcLen - 1}]{extra}";
             if (HasCode(seg.CustomCode))
@@ -1553,7 +1553,7 @@ public sealed class ScriptGenerator
     {
         var all = media.Distinct().ToList();
         bool hasProjectCode = includeProjectCode && HasCode(_project.CustomCodeStart);
-        // Custom code can decode files even when this timeline only contains images/empty clips.
+        // Custom code can decode files even when this timeline only contains images/blank clips.
         string? plugin = UseLsmash ? _options.LsmashPath : _options.Ffms2Path;
         string name = UseLsmash ? "LSMASHSource.dll" : "ffms2.dll";
         Line(string.IsNullOrEmpty(plugin)

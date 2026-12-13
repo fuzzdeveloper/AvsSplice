@@ -44,8 +44,8 @@ public partial class MainWindow
         var advanced = SimpleMode ? Visibility.Collapsed : Visibility.Visible;
         foreach (var element in new UIElement[]
         {
-            ScriptTab, ViewScript, EditAddOverlay, EditAddBox, EditAddBlur,
-            AddMenuOverlay, AddMenuBox, AddMenuBlur,
+            ScriptTab, ViewScript, EditAddOverlay, EditAddBox, EditAddBlur, EditAddEmptyGroup,
+            AddMenuOverlay, AddMenuBox, AddMenuBlur, AddMenuEmptyGroup,
             GroupButton, EditGroup, EditUngroup, ProjectCustomCodeMenu,
         }) element.Visibility = advanced;
         if (SimpleMode) SetMultiSelect(false);

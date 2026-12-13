@@ -37,14 +37,14 @@ public sealed class Project
     public Group? FindGroup(string? id) => id == null ? null : Groups.Find(g => g.Id == id);
 
     /// <summary>
-    /// The user-facing name of a main-track clip: its label, else the media file name, "Empty
+    /// The user-facing name of a main-track clip: its label, else the media file name, "Blank
     /// clip" or "Group". Group clips carry their name in the label, so this is the one place
     /// that turns a clip into something to show the user.
     /// </summary>
     public string ClipName(Segment seg) =>
         seg.Label is { Length: > 0 } label ? label
         : seg.IsGroup ? "Group"
-        : seg.IsEmpty ? "Empty clip"
+        : seg.IsBlank ? "Blank clip"
         : FindMedia(seg.MediaId)?.FileName ?? "(missing media)";
 
     /// <summary>
@@ -66,7 +66,7 @@ public sealed class Project
 
     /// <summary>
     /// The first real media clip on a main track (the project timeline by default), recursing
-    /// into groups: empty clips and nested groups that hold only empty clips are skipped, and
+    /// into groups: blank clips and nested groups that hold only blank clips are skipped, and
     /// missing media or repeated/cyclic group ids do not count. Used for a group's timeline
     /// colour and for the suggested export name of an unsaved project.
     /// </summary>
@@ -76,7 +76,7 @@ public sealed class Project
     {
         foreach (var seg in tl.Main)
         {
-            if (seg.IsEmpty) continue;
+            if (seg.IsBlank) continue;
             if (seg.GroupId is { } id)
             {
                 if (!seen.Add(id) || FindGroup(id) is not { } group) continue;

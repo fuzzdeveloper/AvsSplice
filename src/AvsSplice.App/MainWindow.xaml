@@ -62,11 +62,12 @@
                 <MenuItem x:Name="EditPaste" Header="_Paste" InputGestureText="Ctrl+V" Click="OnPasteTimelineItem" />
                 <MenuItem x:Name="EditDuplicate" Header="_Duplicate" InputGestureText="Ctrl+D" Click="OnDuplicateTimelineItem" />
                 <Separator />
-                <MenuItem x:Name="EditAddEmptyClip" Header="Add _empty clip" Click="OnAddEmptyClip" />
+                <MenuItem x:Name="EditAddBlankClip" Header="Add _blank clip" Click="OnAddBlankClip" />
                 <MenuItem x:Name="EditAddText" Header="Add _text at playhead" InputGestureText="T" Click="OnAddText" />
                 <MenuItem x:Name="EditAddOverlay" Header="Add _overlay from selected media" Click="OnAddOverlay" />
                 <MenuItem x:Name="EditAddBox" Header="Add _box at playhead" Click="OnAddBox" />
                 <MenuItem x:Name="EditAddBlur" Header="Add bl_ur box at playhead" Click="OnAddBlur" />
+                <MenuItem x:Name="EditAddEmptyGroup" Header="Add _empty group" Click="OnAddEmptyGroup" />
                 <Separator />
                 <MenuItem Header="_Delete selected" InputGestureText="Del" Click="OnDeleteSegment" />
                 <MenuItem Header="_Split at playhead" InputGestureText="Ctrl+K" Click="OnSplit" />
@@ -188,16 +189,17 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Orientation="Horizontal">
-                        <Button Style="{StaticResource BarButton}" x:Name="AddButton" Content="Add ▾" Click="OnAddButtonClick" ToolTip="Add an empty clip, text, a box, a blur box, or the selected media as an overlay or audio">
+                        <Button Style="{StaticResource BarButton}" x:Name="AddButton" Content="Add ▾" Click="OnAddButtonClick" ToolTip="Add a blank clip, text, a box, a blur box, or the selected media as an overlay or audio">
                             <Button.ContextMenu>
                                 <ContextMenu x:Name="AddMenu" Opened="OnAddMenuOpened">
-                                    <MenuItem x:Name="AddMenuEmpty" Header="_Empty clip" Click="OnAddEmptyClip" />
+                                    <MenuItem x:Name="AddMenuBlank" Header="_Blank clip" Click="OnAddBlankClip" />
                                     <MenuItem x:Name="AddMenuText" Header="_Text" InputGestureText="T" Click="OnAddText" />
-                                    <MenuItem x:Name="AddMenuBox" Header="_Box" Click="OnAddBox" />
-                                    <MenuItem x:Name="AddMenuBlur" Header="B_lur box" Click="OnAddBlur" />
                                     <Separator />
                                     <MenuItem x:Name="AddMenuOverlay" Header="_Overlay from selected media" Click="OnAddOverlay" />
                                     <MenuItem x:Name="AddMenuAudio" Header="_Audio from selected media" Click="OnAddSelectedMediaAudio" />
+                                    <MenuItem x:Name="AddMenuBox" Header="_Box" Click="OnAddBox" />
+                                    <MenuItem x:Name="AddMenuBlur" Header="B_lur box" Click="OnAddBlur" />
+                                    <MenuItem x:Name="AddMenuEmptyGroup" Header="_Empty group" Click="OnAddEmptyGroup" />
                                 </ContextMenu>
                             </Button.ContextMenu>
                         </Button>

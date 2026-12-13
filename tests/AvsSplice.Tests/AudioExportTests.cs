@@ -207,7 +207,7 @@ public class AudioExportTests(ITestOutputHelper output)
             string tone = Path.Combine(dir, "tone.wav");
             WriteTone(tone);
             var p = new Project { Settings = new() { Width = 128, Height = 96 } };
-            p.Timeline.Main.Add(new Segment { In = 0, Out = 23, EmptyColor = 0x456789 });
+            p.Timeline.Main.Add(new Segment { In = 0, Out = 23, BlankColor = 0x456789 });
             p.Media.Add(new MediaItem { Id = "tone", Path = tone, Kind = MediaKind.Audio,
                 Info = new MediaInfo { HasAudio = true, AudioRate = 48000, AudioChannels = 2, DurationSeconds = 0.4 } });
             p.Timeline.Audio.Add(new AudioClip { MediaId = "tone", In = 0, Out = 11, Start = 6, Volume = 0.5, FadeIn = 3, FadeOut = 3 });
@@ -296,7 +296,7 @@ public class AudioExportTests(ITestOutputHelper output)
     private static async Task<string> WriteProject(string dir)
     {
         var p = new Project { Settings = new() { Width = 128, Height = 96 } };
-        p.Timeline.Main.Add(new Segment { In = 0, Out = 11, EmptyColor = 0x456789 });
+        p.Timeline.Main.Add(new Segment { In = 0, Out = 11, BlankColor = 0x456789 });
         string path = Path.Combine(dir, "test.avs");
         await File.WriteAllTextAsync(path, ScriptGenerator.Generate(p).Text);
         return path;

@@ -18,11 +18,11 @@ public class ScriptLayoutTests
 {
     private static readonly int[] Colours = [0x200000, 0x002000, 0x000020, 0x404000, 0x004040, 0x400040];
 
-    /// <summary>Six 20-frame empty clips: dissolve 5, cut, dissolve 5, dissolve 5, dissolve 3.</summary>
+    /// <summary>Six 20-frame blank clips: dissolve 5, cut, dissolve 5, dissolve 5, dissolve 3.</summary>
     private static Project MixedJoins()
     {
         var p = new Project { Settings = new() { Width = 96, Height = 64, PixelType = PixelType.RGB32 } };
-        foreach (int colour in Colours) Edits.AddEmptyClip(p, length: 20, color: colour);
+        foreach (int colour in Colours) Edits.AddBlankClip(p, length: 20, color: colour);
         var main = p.Timeline.Main;
         main[0].TransitionOut = new() { Kind = TransitionKind.Dissolve, Frames = 5 };
         main[2].TransitionOut = new() { Kind = TransitionKind.Dissolve, Frames = 5 };
@@ -44,11 +44,11 @@ public class ScriptLayoutTests
         Assert.EndsWith("return last\r\n", g.Text);
     }
 
-    /// <summary>Four 20-frame empty clips: FadeOut→Cut, Cut→FadeIn, FadeOut→FadeIn, then a cut.</summary>
+    /// <summary>Four 20-frame blank clips: FadeOut→Cut, Cut→FadeIn, FadeOut→FadeIn, then a cut.</summary>
     private static Project FadeJoins()
     {
         var p = new Project { Settings = new() { Width = 96, Height = 64, PixelType = PixelType.RGB32 } };
-        for (int i = 0; i < 4; i++) Edits.AddEmptyClip(p, length: 20, color: i * 0x101010);
+        for (int i = 0; i < 4; i++) Edits.AddBlankClip(p, length: 20, color: i * 0x101010);
         var main = p.Timeline.Main;
         main[0].TransitionOut = new() { Kind = TransitionKind.FadeOutCut, Frames = 5, Color = 0x123456 };
         main[1].TransitionOut = new() { Kind = TransitionKind.CutFadeIn, Frames = 4, Color = 0x654321 };
@@ -116,7 +116,7 @@ public class ScriptLayoutTests
     public void Runtime_LongSplices_WrapOntoContinuationLinesAndStillEvaluate()
     {
         var p = new Project { Settings = new() { Width = 96, Height = 64, PixelType = PixelType.RGB32 } };
-        for (int i = 0; i < 9; i++) Edits.AddEmptyClip(p, length: 3 + i, color: i * 0x101010);
+        for (int i = 0; i < 9; i++) Edits.AddBlankClip(p, length: 3 + i, color: i * 0x101010);
         var g = ScriptGenerator.Generate(p);
         Assert.Empty(g.Errors);
         Assert.Contains(" \\\r\n    ++ avssplice_seg_", g.Text);
@@ -136,12 +136,12 @@ public class ScriptLayoutTests
     public void SingleSegment_IsWrittenAsABareStatement()
     {
         var p = new Project { Settings = new() { Width = 96, Height = 64 } };
-        Edits.AddEmptyClip(p, length: 10, color: 0xFFFFFF);
+        Edits.AddBlankClip(p, length: 10, color: 0xFFFFFF);
         p.Timeline.Texts.Add(new TextItem { Id = "t1", Text = "Hi", Start = 0, Length = 10 });
         var g = ScriptGenerator.Generate(p);
         Assert.Empty(g.Errors);
         Assert.Contains("# ---- main track ----\r\nBlankClip(length=10, width=96, height=64", g.Text);
-        Assert.Contains("color=$FFFFFF)  # seg 1: Empty clip [0..9]\r\n", g.Text);
+        Assert.Contains("color=$FFFFFF)  # seg 1: Blank clip [0..9]\r\n", g.Text);
         Assert.Contains("\r\nSubtitle(\"Hi\", first_frame=0, last_frame=9", g.Text);
         Assert.DoesNotContain("avssplice_seg_1", g.Text);
         Assert.DoesNotContain(".Trim(0, length=10)", g.Text);
@@ -153,12 +153,12 @@ public class ScriptLayoutTests
     }
 
     [Fact]
-    public void EmptyClipSplitHalf_UsesItsOwnLengthWithoutATrim()
+    public void BlankClipSplitHalf_UsesItsOwnLengthWithoutATrim()
     {
         var p = new Project { Settings = new() { Width = 96, Height = 64 } };
-        var seg = Edits.AddEmptyClip(p, length: 30);
+        var seg = Edits.AddBlankClip(p, length: 30);
         seg.In = 10;                                   // the second half of a split: frames 10..29
-        Edits.AddEmptyClip(p, length: 5);
+        Edits.AddBlankClip(p, length: 5);
         var g = ScriptGenerator.Generate(p);
         Assert.Contains("avssplice_seg_1 = BlankClip(length=20, ", g.Text);
         Assert.Equal(25, g.FrameCount);

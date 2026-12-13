@@ -13,7 +13,7 @@ public class GroupCoreTests
     private static Project Clips(params int[] lengths)
     {
         var p = new Project();
-        foreach (var n in lengths) Edits.AddEmptyClip(p, n);
+        foreach (var n in lengths) Edits.AddBlankClip(p, n);
         return p;
     }
 
@@ -394,9 +394,9 @@ public class GroupGeneratorTests
     private static Project TwoClips()
     {
         var p = new Project();
-        Edits.AddEmptyClip(p, 100);
-        Edits.AddEmptyClip(p, 100);
-        Edits.AddEmptyClip(p, 100);
+        Edits.AddBlankClip(p, 100);
+        Edits.AddBlankClip(p, 100);
+        Edits.AddBlankClip(p, 100);
         p.Timeline.Main[0].TransitionOut = new Transition { Kind = TransitionKind.Dissolve, Frames = 10 };
         return p;
     }

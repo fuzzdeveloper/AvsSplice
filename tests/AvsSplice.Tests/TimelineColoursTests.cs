@@ -55,40 +55,40 @@ public class TimelineColoursTests
     }
 
     [Fact]
-    public void AGroupWithOnlyANestedEmptyGroupUsesTheDefaultColour()
+    public void AGroupWithOnlyNestedBlankClipsUsesTheDefaultColour()
     {
         // g1 has only a blank clip and g2 has only g1, so neither has a media colour.
-        var project = NestedEmptyGroupProject(realMediaAfterChild: false);
+        var project = NestedBlankGroupProject(realMediaAfterChild: false);
         Assert.Equal(DefaultGroupColour(), GroupColour(project, "g2"));
     }
 
     [Fact]
-    public void AGroupSkipsANestedGroupThatHasOnlyEmptyClips()
+    public void AGroupSkipsANestedGroupThatHasOnlyBlankClips()
     {
         // The parent's first item is a group that itself has only a blank clip; the parent must
         // take the colour of the next real video instead of falling back to the default.
-        var project = NestedEmptyGroupProject(realMediaAfterChild: true);
+        var project = NestedBlankGroupProject(realMediaAfterChild: true);
         Assert.Equal(Colour("m1", MediaKind.Video), GroupColour(project, "g2"));
     }
 
     [Fact]
     public void AGroupStillTakesTheColourOfMediaInsideANestedGroup()
     {
-        var project = NestedEmptyGroupProject(realMediaAfterChild: false);
+        var project = NestedBlankGroupProject(realMediaAfterChild: false);
         project.Groups.Single(g => g.Id == "g1").Content.Main.Add(
             new Segment { Id = "s9", MediaId = "m1" });
         Assert.Equal(Colour("m1", MediaKind.Video), GroupColour(project, "g2"));
     }
 
     /// <summary>g1 contains only a blank clip; g2 starts with a clip for g1, optionally followed by m1.</summary>
-    private static Project NestedEmptyGroupProject(bool realMediaAfterChild)
+    private static Project NestedBlankGroupProject(bool realMediaAfterChild)
     {
         var project = new Project();
         project.Media.Add(new MediaItem { Id = "m1", Path = @"D:/a.mp4", Kind = MediaKind.Video });
         project.Groups.Add(new Group
         {
             Id = "g1",
-            Content = new Timeline { Main = [new Segment { Id = "s1", EmptyColor = 0x000000 }] },
+            Content = new Timeline { Main = [new Segment { Id = "s1", BlankColor = 0x000000 }] },
         });
         var parent = new Group
         {

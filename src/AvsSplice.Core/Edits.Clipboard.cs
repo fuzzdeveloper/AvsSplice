@@ -297,7 +297,7 @@ public static partial class Edits
                     seg.In = Math.Clamp(seg.In, 0, content - 1);
                     seg.Out = seg.In + Math.Clamp(seg.SourceLength, 1, content - seg.In) - 1;
                 }
-                else if (!seg.IsEmpty && p.FindMedia(seg.MediaId) is { } media)
+                else if (!seg.IsBlank && p.FindMedia(seg.MediaId) is { } media)
                 {
                     int total = MediaLength(media);
                     seg.In = Math.Clamp(seg.In, 0, total - 1);

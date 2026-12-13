@@ -14,7 +14,7 @@ public class ClipboardTests
     private static Project Clips(params int[] lengths)
     {
         var p = new Project();
-        foreach (var n in lengths) Edits.AddEmptyClip(p, n);
+        foreach (var n in lengths) Edits.AddBlankClip(p, n);
         return p;
     }
 
@@ -89,13 +89,13 @@ public class ClipboardTests
     }
 
     [Fact]
-    public void CopyEmptyClip_KeepsColourAndLength()
+    public void CopyBlankClip_KeepsColourAndLength()
     {
         var p = Clips(10);
-        p.Timeline.Main[0].EmptyColor = 0x123456;
+        p.Timeline.Main[0].BlankColor = 0x123456;
         var copy = CopyPasteSegment(p, 0, 0);
-        Assert.True(copy.IsEmpty);
-        Assert.Equal(0x123456, copy.EmptyColor);
+        Assert.True(copy.IsBlank);
+        Assert.Equal(0x123456, copy.BlankColor);
         Assert.Equal(10, copy.Length);
     }
 

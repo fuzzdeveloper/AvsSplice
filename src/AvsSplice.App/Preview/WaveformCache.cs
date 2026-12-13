@@ -113,7 +113,7 @@ internal sealed class WaveformCache : IDisposable
                 if (project.FindMedia(a.MediaId) is { } m && MediaHasAudio(m)) return true;
             foreach (var seg in tl.Main)
             {
-                if (seg.IsEmpty) continue;
+                if (seg.IsBlank) continue;
                 if (seg.IsGroup)
                 {
                     if (seg.GroupId is { } gid && visited.Add(gid) && project.FindGroup(gid) is { } nested && Visit(nested.Content))
@@ -142,7 +142,7 @@ internal sealed class WaveformCache : IDisposable
         // Pre-warm media items referenced on this timeline (video + audio lanes).
         foreach (var seg in timeline.Main)
         {
-            if (seg.IsEmpty || seg.IsGroup) continue;
+            if (seg.IsBlank || seg.IsGroup) continue;
             if (project.FindMedia(seg.MediaId) is { } m)
                 _ = GetMediaWaveform(project, m);
         }

@@ -90,7 +90,7 @@ public class SimpleModeTests
     public void HiddenOverlayLanesCannotBeSelectedAndDoNotChangeTheProject() => OnSta(() =>
     {
         var project = new Project();
-        Edits.AddEmptyClip(project);
+        Edits.AddBlankClip(project);
         Edits.AddBox(project, 12, 80, 100, 40);
         Edits.AddText(project, 20, 30, "Visible text");
         var before = ProjectFile.Serialize(project);
@@ -246,7 +246,7 @@ public class SimpleModeTests
         {
             var project = new Project { Settings = new() { Width = 32, Height = 32, PixelType = PixelType.RGB32 },
                 CustomCodeStart = "function avssplice_mode_test(clip c) { return c.Invert() }" };
-            Edits.AddEmptyClip(project, 5, 0x101010).CustomCode = "avssplice_mode_test()";
+            Edits.AddBlankClip(project, 5, 0x101010).CustomCode = "avssplice_mode_test()";
             typeof(MainWindow).GetField("_project", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, project);
             ((TimelineView)window.FindName("Timeline")).Project = project;
             string original = AvsSplice.Core.ProjectFile.Serialize(project);

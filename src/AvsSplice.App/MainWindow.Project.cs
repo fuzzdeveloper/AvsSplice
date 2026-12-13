@@ -140,11 +140,12 @@ public partial class MainWindow
         AddButton.IsEnabled = !pending;
         AddButton.ToolTip = pending
             ? "Import a video clip first: the project format (size, frame rate, audio) follows it"
-            : SimpleMode ? "Add an empty clip, text, or the selected media as audio"
-                : "Add an empty clip, text, a box, a blur box, or the selected media as an overlay or audio";
-        EditAddEmptyClip.IsEnabled = EditAddText.IsEnabled = !pending;
+            : SimpleMode ? "Add a blank clip, text, or the selected media as audio"
+                : "Add a blank clip, text, a box, a blur box, or the selected media as an overlay or audio";
+        EditAddBlankClip.IsEnabled = EditAddText.IsEnabled = !pending;
         EditAddOverlay.IsEnabled = EditAddBox.IsEnabled = EditAddBlur.IsEnabled = !pending;
-        AddMenuEmpty.IsEnabled = AddMenuText.IsEnabled = !pending;
+        EditAddEmptyGroup.IsEnabled = AddMenuEmptyGroup.IsEnabled = !pending && !SimpleMode;
+        AddMenuBlank.IsEnabled = AddMenuText.IsEnabled = !pending;
         AddMenuOverlay.IsEnabled = AddMenuBox.IsEnabled = AddMenuBlur.IsEnabled = !pending;
         MediaBin.ApplyPresentation();
         UpdateClipboardMenu();
@@ -858,7 +859,7 @@ public partial class MainWindow
         MediaBin.ClearSelection(notify: false); // keep the open Source tab unchanged
     }
 
-    /// <summary>Media id behind the selected timeline item (null for groups, empty clips and text).</summary>
+    /// <summary>Media id behind the selected timeline item (null for groups, blank clips and text).</summary>
     private string? TimelineSelectionMediaId()
     {
         var (kind, idx) = Timeline.Selection;
@@ -1055,21 +1056,21 @@ public partial class MainWindow
         SetStatus($"Added the audio of {m.FileName} on audio lane {clip.Lane + 1} at {Timecode.Format(_project.Settings.Fps.SecondsFor(clip.Start))}.");
     }
 
-    private void AddEmptyClip()
+    private void AddBlankClip()
     {
-        if (!EnsureFormatDecided("Adding an empty clip")) return;
+        if (!EnsureFormatDecided("Adding a blank clip")) return;
         int index = Timeline.SelectedIndex >= 0 ? Timeline.SelectedIndex + 1 : -1;
-        Checkpoint("Add empty clip");
-        var seg = Edits.AddEmptyClip(_project, index: index, timeline: CurrentTimeline);
+        Checkpoint("Add blank clip");
+        var seg = Edits.AddBlankClip(_project, index: index, timeline: CurrentTimeline);
         Timeline.SelectedIndex = CurrentTimeline.Main.IndexOf(seg);
         int start = CurrentTimeline.LayoutMain().Starts[Timeline.SelectedIndex];
         _modeFrames[PreviewMode.Timeline] = start;
         ShowTimeline();
         ProjectChanged();
-        SetStatus($"Added an empty clip ({seg.Length} frames). Change its length and colour in the inspector.");
+        SetStatus($"Added a blank clip ({seg.Length} frames). Change its length and colour in the inspector.");
     }
 
-    private void OnAddEmptyClip(object sender, RoutedEventArgs e) => AddEmptyClip();
+    private void OnAddBlankClip(object sender, RoutedEventArgs e) => AddBlankClip();
 
     /// <summary>Adds a range of media after the selected segment (or at <paramref name="index"/>, or the end).</summary>
     private void AddToTimeline(MediaItem m, int @in, int? @out, int index = -1)

@@ -62,7 +62,7 @@ public partial class InspectorPanel : UserControl
     {
         TextBox[] boxes =
         [
-            SegIn, SegOut, SegLength, SegEmptyColor, SegSpeed, SegLoops, SegCropLeft, SegCropTop, SegCropRight, SegCropBottom,
+            SegIn, SegOut, SegLength, SegBlankColor, SegSpeed, SegLoops, SegCropLeft, SegCropTop, SegCropRight, SegCropBottom,
             SegLabel, SegVolume, TransFrames, TransColor, FadeInBox, FadeOutBox, FadeInColorBox, FadeOutColorBox,
             OverlayStart, OverlayLength, OverlayIn, OverlayOpacity, OverlayX, OverlayY, OverlayWidth, OverlayHeight,
             OverlayColor, OverlayStrength, OverlayLabel, OverlayKeyColor, OverlayKeyTolerance, OverlayFadeIn, OverlayFadeOut,
@@ -171,7 +171,7 @@ public partial class InspectorPanel : UserControl
         SegmentGroup.Header = $"Segment {idx + 1} of {CurrentTimeline.Main.Count}";
         GroupBlock.Visibility = seg.IsGroup ? Visibility.Visible : Visibility.Collapsed;
         if (seg.IsGroup) RefreshGroupBlock(seg, group);
-        SegMedia.Text = seg.IsGroup ? "group clip (double-click to open it)" : seg.IsEmpty ? "(empty)" : media?.FileName ?? "(missing)";
+        SegMedia.Text = seg.IsGroup ? "group clip (double-click to open it)" : seg.IsBlank ? "(blank clip)" : media?.FileName ?? "(missing)";
         // A group clip has no media, crop or scaling; only its output trim, speed/loops,
         // volume, label and transition apply.
         foreach (UIElement field in SegmentFields.Children)
@@ -183,10 +183,10 @@ public partial class InspectorPanel : UserControl
                 continue;
             }
             if (row is 4 or 5 or 7 or 8 or 9 || (row == 10 && Grid.GetColumn(field) >= 2))
-                field.Visibility = seg.IsEmpty || (SimpleMode && row is 7 or 8) ? Visibility.Collapsed : Visibility.Visible;
+                field.Visibility = seg.IsBlank || (SimpleMode && row is 7 or 8) ? Visibility.Collapsed : Visibility.Visible;
         }
-        SegEmptyColorLabel.Visibility = SegEmptyColor.Visibility = seg.IsEmpty && !seg.IsGroup ? Visibility.Visible : Visibility.Collapsed;
-        SetBox(SegEmptyColor, Hex(seg.EmptyColor ?? 0));
+        SegBlankColorLabel.Visibility = SegBlankColor.Visibility = seg.IsBlank && !seg.IsGroup ? Visibility.Visible : Visibility.Collapsed;
+        SetBox(SegBlankColor, Hex(seg.BlankColor ?? 0));
         SegMedia.ToolTip = seg.IsGroup ? "Double-click the clip to edit its contents" : media?.Path;
         SegIn.ToolTip = seg.IsGroup ? "First frame of the group's output (trim)" : "Where to begin playback of source (increase to trim start)";
         SegOut.ToolTip = seg.IsGroup ? "Last frame of the group's output (trim)" : "Where to end playback of source (decrease to trim end)";
@@ -195,7 +195,7 @@ public partial class InspectorPanel : UserControl
         int start = CurrentTimeline.LayoutMain().Starts[idx];
         SetTimingBox(SegStart, start);
         SetTimingBox(SegLength, seg.Length);
-        SegLength.ToolTip = seg.IsEmpty ? "Duration of the empty clip"
+        SegLength.ToolTip = seg.IsBlank ? "Duration of the blank clip"
             : "Duration after speed and loops; adjusts Out within the source remaining after In, rounded to an achievable duration";
         SegProjectRange.Text = ProjectRange(start, seg.Length);
         SetBox(SegSpeed, Num(seg.Speed));
@@ -446,8 +446,8 @@ public partial class InspectorPanel : UserControl
             // Segment
             case nameof(SegLength) when seg != null && Int(out int v) && v > 0 && v != seg.Length:
             {
-                if (seg.IsEmpty)
-                    Apply("Change empty clip length", () => Edits.SetEmptyClipLength(seg, v));
+                if (seg.IsBlank)
+                    Apply("Change blank clip length", () => Edits.SetBlankClipLength(seg, v));
                 else
                 {
                     int newOut = Edits.SegmentOutForLength(_project, seg, v);
@@ -456,8 +456,8 @@ public partial class InspectorPanel : UserControl
                 }
                 break;
             }
-            case nameof(SegEmptyColor) when seg is { IsEmpty: true } && Color(out int c) && c != seg.EmptyColor:
-                Apply("Change empty clip colour", () => seg.EmptyColor = c);
+            case nameof(SegBlankColor) when seg is { IsBlank: true } && Color(out int c) && c != seg.BlankColor:
+                Apply("Change blank clip colour", () => seg.BlankColor = c);
                 break;
             case nameof(SegIn) when seg != null && Int(out int v) && v != seg.In:
                 Apply(seg.IsGroup ? "Trim group output" : "Change in point",

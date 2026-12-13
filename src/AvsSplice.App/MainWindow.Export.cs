@@ -34,7 +34,7 @@ public partial class MainWindow
         // Snapshot: the dialog exports the timeline as it was when Export was invoked, so edits
         // made while it encodes (or while it is only open) do not change its script or frame range.
         var g = ScriptGenerator.Generate(_project, GeneratorOptions());
-        // An unsaved project has no name, so suggest the first clip's file name (empty clips and
+        // An unsaved project has no name, so suggest the first clip's file name (blank clips and
         // empty groups skipped) rather than a generic "video".
         string baseName = _projectPath != null ? Path.GetFileNameWithoutExtension(_projectPath)
             : _project.FirstMedia() is { } first ? Path.GetFileNameWithoutExtension(first.Path) + "-exported"

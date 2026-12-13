@@ -25,7 +25,7 @@ public class AnimationTests(ITestOutputHelper output)
         p.Settings.Width = w;
         p.Settings.Height = h;
         p.Settings.PixelType = pt;
-        Edits.AddEmptyClip(p, frames);
+        Edits.AddBlankClip(p, frames);
         var box = Edits.AddBox(p, start, length ?? frames - start, 20, 20, 0xFFFFFF);
         return (p, box);
     }
@@ -179,8 +179,8 @@ public class AnimationTests(ITestOutputHelper output)
     public void Grouping_KeepsTheMotionFixedOnTheTimeline()
     {
         var p = new Project();
-        Edits.AddEmptyClip(p, 50);
-        Edits.AddEmptyClip(p, 100);
+        Edits.AddBlankClip(p, 50);
+        Edits.AddBlankClip(p, 100);
         var o = Edits.AddBox(p, 20, 80, 20, 20, 0xFFFFFF);       // starts 30 frames before the second clip
         Edits.EnableAnimation(o);
         Edits.SetOverlayPosition(o, 79, 300, 0);
@@ -300,8 +300,8 @@ public class AnimationTests(ITestOutputHelper output)
     public void MotionHelpersInGroups_HaveUniqueNamesAndComeBeforeTheGroupFunctions()
     {
         var p = new Project();
-        Edits.AddEmptyClip(p, 50);
-        Edits.AddEmptyClip(p, 50);
+        Edits.AddBlankClip(p, 50);
+        Edits.AddBlankClip(p, 50);
         var inner = Edits.AddBox(p, 50, 50, 20, 20, 0xFFFFFF);
         Edits.EnableAnimation(inner);
         Edits.SetOverlayPosition(inner, 49, 100, 0);
@@ -379,7 +379,7 @@ public class AnimationTests(ITestOutputHelper output)
         var p = new Project();
         p.Settings.Width = 320;
         p.Settings.Height = 240;
-        Edits.AddEmptyClip(p, 40);
+        Edits.AddBlankClip(p, 40);
         for (int i = 0; i < 40; i++) Edits.AddBox(p, 0, 40, 4, 240, 0xFFFFFF, lane: 0).X = i * 8;
         var blur = Edits.AddBlur(p, 0, 40, 61, 51, 0, 0, lane: 1);
         blur.Keyframes = [K(0, -21, 31), K(20, 131, 95, KeyframeEasing.Smooth), K(39, 290, 200)];   // in, across and out of frame

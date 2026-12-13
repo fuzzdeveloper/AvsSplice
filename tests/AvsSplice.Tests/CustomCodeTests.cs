@@ -21,7 +21,7 @@ public class CustomCodeTests
     private static Project EmptyProject(int frames = 10, PixelType pixelType = PixelType.RGB32)
     {
         var p = new Project { Settings = new ProjectSettings { Width = 32, Height = 32, Fps = new Rational(10, 1), PixelType = pixelType } };
-        Edits.AddEmptyClip(p, frames, 0x000000);
+        Edits.AddBlankClip(p, frames, 0x000000);
         return p;
     }
 
@@ -103,7 +103,7 @@ public class CustomCodeTests
     {
         var p = EmptyProject(5);
         var group = new Group { Id = "g1", Content = new Timeline() };
-        Edits.AddEmptyClip(p, 5, 0x000000, timeline: group.Content);
+        Edits.AddBlankClip(p, 5, 0x000000, timeline: group.Content);
         p.Groups.Add(group);
         p.Timeline.Main.Clear();
         p.Timeline.Main.Add(new Segment { Id = "s2", GroupId = group.Id, In = 0, Out = 4 });
@@ -124,7 +124,7 @@ public class CustomCodeTests
         using var clip = env.Eval(Generate(p));
         var pixels = new byte[32 * 32 * 4];
         clip.CopyFrameBgra(0, pixels, 32 * 4);
-        Assert.True(pixels[0] > 250, "black empty clip inverted to white");
+        Assert.True(pixels[0] > 250, "black blank clip inverted to white");
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public class CustomCodeTests
         var p = EmptyProject(5);
         p.Timeline.Main[0].Speed = 2;
         p.Timeline.Main[0].CustomCode = "ShowFrameNumber()";
-        Edits.AddEmptyClip(p, 5, 0xFFFFFF);
+        Edits.AddBlankClip(p, 5, 0xFFFFFF);
 
         string text = Generate(p);
         int wrapper = Index(text, "function avssplice_custom_1(clip avssplice_custom_input)");
@@ -164,9 +164,9 @@ public class CustomCodeTests
     {
         var p = EmptyProject(5);
         var group = new Group { Id = "g1", Content = new Timeline() };
-        Edits.AddEmptyClip(p, 5, 0x000000, timeline: group.Content);
+        Edits.AddBlankClip(p, 5, 0x000000, timeline: group.Content);
         p.Groups.Add(group);
-        Edits.AddEmptyClip(p, 1);
+        Edits.AddBlankClip(p, 1);
         var clip = new Segment { Id = "s2", GroupId = group.Id, Label = "Scene", In = 0, Out = 4, CustomCode = "Last" };
         p.Timeline.Main.Add(clip);
 
@@ -396,7 +396,7 @@ public class CustomCodeTests
     {
         var p = EmptyProject(5);
         var group = new Group { Id = "g1", Content = new Timeline() };
-        Edits.AddEmptyClip(p, 5, 0x000000, timeline: group.Content);
+        Edits.AddBlankClip(p, 5, 0x000000, timeline: group.Content);
         p.Groups.Add(group);
         var clip = new Segment { Id = "s2", GroupId = group.Id, In = 0, Out = 4, CustomCode = "ShowFrameNumber()" };
         p.Timeline.Main.Add(clip);
@@ -412,7 +412,7 @@ public class CustomCodeTests
     {
         using var env = new ScriptEnvironment();
         var p = EmptyProject(10);
-        // Empty clips have no source trim, but the wrapper input still starts at frame 0.
+        // Blank clips have no source trim, but the wrapper input still starts at frame 0.
         p.Timeline.Main[0].CustomCode = "ShowFrameNumber()";
         p.Timeline.Main[0].Out = 9;
         string text = Generate(p);
@@ -427,7 +427,7 @@ public class CustomCodeTests
         var p = EmptyProject(5);
         p.CustomCodeStart = "function avssplice_test_invert(clip c) { return c.Invert() }";
         var group = new Group { Id = "g1", Content = new Timeline() };
-        Edits.AddEmptyClip(p, 5, 0x101010, timeline: group.Content);
+        Edits.AddBlankClip(p, 5, 0x101010, timeline: group.Content);
         group.Content.Main[0].CustomCode = "avssplice_test_invert()";
         p.Groups.Add(group);
         p.Timeline.Main.Clear();
@@ -472,7 +472,7 @@ public class CustomCodeTests
     {
         using var env = new ScriptEnvironment();
         var p = EmptyProject(5, PixelType.RGB32);
-        p.Timeline.Main[0].EmptyColor = 0xFF0000; // red base
+        p.Timeline.Main[0].BlankColor = 0xFF0000; // red base
         p.Timeline.Texts.Add(new TextItem
         {
             Id = "t1", Text = "X", Start = 0, Length = 5, Size = 20, Color = 0xFFFFFF, HaloColor = null,

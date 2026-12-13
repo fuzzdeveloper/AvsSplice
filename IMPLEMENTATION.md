@@ -224,7 +224,7 @@ the run. Closing the dialog waits for runner cleanup before another export can b
 
 `tests/AvsSplice.Tests` contains xUnit model, generated-script, runtime and STA-WPF tests.
 Use the feature-named files rather than a global test inventory:
-- Model/editing: CoreTests, AudioEditingTests, EmptyClipTests, M3cTests, GroupTests,
+- Model/editing: CoreTests, AudioEditingTests, BlankClipTests, M3cTests, GroupTests,
   ClipboardTests, ProjectScaleTests, AnimationTests and TextAnimationTests.
 - Generation/native: ScriptLayoutTests, ProjectSourceTests, ScriptMediaTests,
   CustomCodeTests, TextCanvasTests, GeneratorRuntimeTests, GroupEquivalenceTests,

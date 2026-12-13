@@ -36,7 +36,7 @@ public class TextAnimationTests
     public void GroupingAndFpsChangesPreserveMotion()
     {
         var p = new Project();
-        Edits.AddEmptyClip(p, 10); Edits.AddEmptyClip(p, 30);
+        Edits.AddBlankClip(p, 10); Edits.AddBlankClip(p, 30);
         var t = Edits.AddText(p, 5, 35, "Title");
         t.SetStaticPosition(10, 20); Edits.EnableAnimation(t);
         Edits.SetOverlayPosition(t, 34, 110, 120);
@@ -69,7 +69,7 @@ public class TextAnimationTests
     {
         var p = new Project();
         p.Settings.Width = 320; p.Settings.Height = 240; p.Settings.PixelType = type;
-        Edits.AddEmptyClip(p, 28);
+        Edits.AddBlankClip(p, 28);
         var t = Edits.AddText(p, 3, 20, "Moving\ntext");
         t.Align = 7; t.Size = 22; t.X = 10; t.Y = 10;
         t.FadeIn = 4; t.FadeOut = 4;

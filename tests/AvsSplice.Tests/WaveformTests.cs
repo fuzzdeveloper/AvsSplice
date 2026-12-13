@@ -179,7 +179,7 @@ public class WaveformTests
             // the project folder (which need not be the media folder either).
             project.CustomCodeStart = "Assert(Exist(\"relative-marker.txt\"), \"Wrong waveform working directory\")";
             var group = new Group { Id = "g1" };
-            group.Content.Main.Add(new Segment { Id = "s1", EmptyColor = 0, In = 0, Out = 29 });
+            group.Content.Main.Add(new Segment { Id = "s1", BlankColor = 0, In = 0, Out = 29 });
             group.Content.Audio.Add(new AudioClip { Id = "a1", MediaId = media.Id, In = 0, Out = 29 });
             project.Groups.Add(group);
             project.Timeline.Main.Add(new Segment { Id = "s2", GroupId = group.Id, In = 0, Out = 29 });

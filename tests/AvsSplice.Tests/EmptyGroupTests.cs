@@ -23,11 +23,70 @@ public class EmptyGroupTests
             clip = new Segment { Id = "s2", GroupId = "g2", Out = clip.Length - 1 };
         }
         p.Timeline.Main = [
-            new Segment { Id = "before", EmptyColor = 0xFF0000, Out = 29 },
+            new Segment { Id = "before", BlankColor = 0xFF0000, Out = 29 },
             clip,
-            new Segment { Id = "after", EmptyColor = 0x00FF00, Out = 39 },
+            new Segment { Id = "after", BlankColor = 0x00FF00, Out = 39 },
         ];
         return p;
+    }
+
+    [Theory]
+    [InlineData(30, 1, 150)]
+    [InlineData(60, 1, 300)]
+    [InlineData(30000, 1001, 150)]
+    public void NewEmptyGroupUsesDefaultContentLengthAndExistingErrorPlaceholder(int num, int den, int frames)
+    {
+        var p = new Project { Settings = new() { Fps = new(num, den) } };
+        p.Settings.DefaultImageFrames = p.Settings.Fps.FramesFor(5);
+        var clip = Edits.AddEmptyGroup(p);
+        var group = Assert.Single(p.Groups);
+        Assert.Empty(group.Content.Main);
+        Assert.Empty(p.Media);
+        Assert.Equal(group.Id, clip.GroupId);
+        Assert.Equal("Group 1", clip.Label);
+        Assert.Equal(0, clip.In);
+        Assert.Equal(frames - 1, clip.Out);
+        Assert.False(clip.IsBlank);
+        var generated = ScriptGenerator.Generate(p);
+        Assert.Equal(frames, generated.FrameCount);
+        Assert.Contains(generated.Errors, e => e.Text.Contains("has no video clips"));
+        Assert.Contains("ColorBars(", generated.Text);
+        Assert.Equal(frames, ScriptGenerator.GenerateGroup(p, group).FrameCount);
+        Assert.Equal(clip.Out, Edits.ClampSegmentOut(p, clip, 1));
+        Assert.Equal(clip.Out, Edits.SegmentOutForLength(p, clip, 1));
+        Edits.AddBlankClip(p, frames, timeline: group.Content);
+        Assert.Empty(ScriptGenerator.Generate(p).Errors);
+        Assert.Equal(frames, ScriptGenerator.Generate(p).FrameCount);
+        Assert.DoesNotContain("ColorBars(", ScriptGenerator.Generate(p).Text);
+    }
+
+    [Fact]
+    public void NewEmptyGroupsInsertIntoRequestedTimelineWithUniqueNamesAndPersistThroughUndo()
+    {
+        var p = new Project();
+        var first = Edits.AddBlankClip(p, 10);
+        var last = Edits.AddBlankClip(p, 10);
+        p.Settings.DefaultImageFrames = 75;
+        var undo = new UndoHistory();
+        undo.Checkpoint(p, "Add empty group");
+        var outer = Edits.AddEmptyGroup(p, index: 1);
+        var content = p.FindGroup(outer.GroupId)!.Content;
+        p.Settings.DefaultImageFrames = 300;
+        var inner = Edits.AddEmptyGroup(p, timeline: content);
+        Assert.Equal(new[] { first, outer, last }, p.Timeline.Main);
+        Assert.Same(inner, Assert.Single(content.Main));
+        Assert.Equal("Group 1", outer.Label);
+        Assert.Equal("Group 2", inner.Label);
+        Assert.NotEqual(outer.Id, inner.Id);
+        Assert.NotEqual(outer.GroupId, inner.GroupId);
+        Assert.Equal(75, outer.Length);
+        Assert.Equal(300, inner.Length);
+        var saved = ProjectFile.Deserialize(ProjectFile.Serialize(p));
+        Assert.Equal(2, saved.Groups.Count);
+        Assert.Empty(saved.FindGroup(inner.GroupId)!.Content.Main);
+        Assert.Contains(ScriptGenerator.Generate(saved).Errors, e => e.Text.Contains("has no video clips"));
+        Assert.Empty(undo.Undo(p)!.Groups);
+        Assert.Equal(2, undo.Redo(p)!.Groups.Count);
     }
 
     [Theory]

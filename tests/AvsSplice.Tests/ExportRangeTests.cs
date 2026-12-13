@@ -310,7 +310,7 @@ public class ExportRangeTests(ITestOutputHelper output)
         var p = new Project { Settings = new() { Width = 128, Height = 96, Fps = fps },
             CustomCodeStart = "Import(\"range-helper.avsi\", utf8=true)\r\nAssert(RangeTestValue() == 42, \"Relative import failed\")" };
         foreach (int colour in new[] { 0xBB2222, 0x22BB22, 0x2222BB })
-            p.Timeline.Main.Add(new Segment { In = 0, Out = 29, EmptyColor = colour });
+            p.Timeline.Main.Add(new Segment { In = 0, Out = 29, BlankColor = colour });
         if (audible)
         {
             string tone = Path.Combine(dir, "tone.wav");
