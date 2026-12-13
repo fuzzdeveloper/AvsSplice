@@ -18,14 +18,14 @@
 
                 <TextBlock x:Name="TypeLabel" Text="Export" Margin="0,0,10,0" />
                 <ComboBox Grid.Column="1" x:Name="TypeBox" Margin="0,3" SelectionChanged="OnTypeChanged">
-                    <ComboBoxItem Content="Video + audio" /><ComboBoxItem Content="Audio only" />
+                    <ComboBoxItem Content="Video + audio" /><ComboBoxItem Content="Video only" /><ComboBoxItem Content="Audio only" />
                 </ComboBox>
 
                 <TextBlock Grid.Row="1" x:Name="VideoLabel" Text="Video" Margin="0,0,10,0" />
                 <DockPanel Grid.Row="1" Grid.Column="1" x:Name="VideoPanel" Margin="0,3">
                     <CheckBox DockPanel.Dock="Right" x:Name="Vp9TwoPassBox" Content="Two-pass" Visibility="Collapsed"
                               VerticalAlignment="Center" Margin="10,0,0,0"
-                              ToolTip="VP9 two-pass constant quality: analyse video first, then encode with audio. Extra arguments apply only to the final pass." />
+                              ToolTip="VP9 two-pass constant quality: analyse video first, then encode the selected streams. Extra arguments apply only to the final pass." />
                     <ComboBox x:Name="VideoBox" SelectionChanged="OnVideoChanged" />
                 </DockPanel>
 

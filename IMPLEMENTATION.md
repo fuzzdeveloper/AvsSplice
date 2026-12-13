@@ -203,10 +203,11 @@ headroom. Keep the animation tied to playback so idle previews stay on-demand.
 
 Under `Core/Export/`:
 - `ExportPlan.cs`: ExportSettings/steps, encoder/container/range input planning,
-  video/audio-only/qaac pipelines, unique VP9 pass logs and temp-file list.
+  video+audio/video-only/audio-only/qaac pipelines, unique VP9 pass logs and temp-file list.
 - `VideoEncoding.cs` / `AudioEncoding.cs`: ffmpeg names, encoder-specific options and
   standalone audio extensions. Video: x264/x265/VP9/SVT-AV1/AOM-AV1; audio: native AAC,
-  FDK AAC, qaac, Opus, Vorbis, MP3, FLAC, PCM. VP9/Vorbis/FLAC/PCM forces MKV for video.
+  FDK AAC, qaac, Opus, Vorbis, MP3, FLAC, PCM. VP9 forces MKV; Vorbis/FLAC/PCM also
+  forces MKV when audio is included.
 - `ExportRange.cs`: inclusive bounds validation/count/duration and Import+Trim wrapper
   around the final generated composition. All Avisynth inputs use the same wrapper;
   qaac audio is not trimmed again. Simple always exports the whole composition.
@@ -233,7 +234,7 @@ Use the feature-named files rather than a global test inventory:
 - UI: InspectorPanelTests, MediaBinPanelTests, MotionInspectorTests, SimpleModeTests,
   FormatPendingTests, PreviewDragTests, GroupNavigationTests and feature-specific AppTests.
 - Export: ExportTests, ExportCompletenessTests, AudioExportTests, ExportRangeTests,
-  Vp9TwoPassTests. Recovery/media/timeline helpers have corresponding named tests.
+  Vp9TwoPassTests, VideoOnlyExportTests. Recovery/media/timeline helpers have corresponding named tests.
 
 Use `tests/testmedia` or synthetic fixtures. Some runtime cases return early when tools
 or optional fixtures are unavailable, so a passing suite does not prove those paths ran.

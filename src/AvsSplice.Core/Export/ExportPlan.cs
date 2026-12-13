@@ -22,7 +22,7 @@ public enum AudioEncoder
 
 public enum VideoEncoder { X264, X265, Vp9, SvtAv1, AomAv1 }
 public enum VideoContainer { Mp4, Mkv }
-public enum ExportType { Video, AudioOnly }
+public enum ExportType { Video, AudioOnly, VideoOnly }
 
 public sealed class ExportSettings
 {
@@ -81,8 +81,14 @@ public static class ExportPlan
         string[] common = ["-hide_banner", "-nostdin", "-y"];
 
         // Force the demuxer: some recent ffmpeg builds do not auto-detect .avs reliably.
-        var video = new List<string>(common) { "-f", "avisynth", "-i", scriptPath };
-        if (s.Audio == AudioEncoder.Qaac)
+        var video = new List<string>(common);
+        if (s.Type == ExportType.VideoOnly) video.Add("-an"); // Discard audio on input as well as output.
+        video.AddRange(["-f", "avisynth", "-i", scriptPath]);
+        if (s.Type == ExportType.VideoOnly)
+        {
+            video.AddRange(["-map", "0:v:0", "-an"]);
+        }
+        else if (s.Audio == AudioEncoder.Qaac)
         {
             if (qaac == null) throw new InvalidOperationException("qaac was not found – choose native or FDK AAC, or set the qaac path in Options.");
             steps.Add(new ExportStep("Extracting audio", ffmpeg,

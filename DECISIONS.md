@@ -81,8 +81,9 @@ Current choices worth preserving, not a feature history or roadmap. Behaviour is
   time. Cancellation/cleanup completes before releasing the window for another export.
 - Advanced range is inclusive, dialog-local and applied once to the final composition;
   every encoder/pass sees that range. No saved markers or playhead-range shortcut.
-- Video containers are MP4/MKV; VP9, Vorbis, FLAC or PCM forces MKV by policy. Simple
-  always exports full-project x264/native AAC/MP4, preserving Advanced choices.
+- Video containers are MP4/MKV; VP9 forces MKV, as do included Vorbis, FLAC or PCM audio.
+  Advanced video-only omits audio without validating its hidden settings. Simple always
+  exports full-project x264/native AAC/MP4, preserving Advanced choices.
 - Additional ffmpeg arguments can override output defaults, not app-managed pipeline
   plumbing. With qaac or VP9 two-pass they apply only to the final ffmpeg pass.
 - Saved names follow code renames: loading rewrites renamed fields and enum values from one
