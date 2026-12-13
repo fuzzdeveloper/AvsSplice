@@ -119,8 +119,8 @@ public sealed class ScriptGenerator
         groups.Add(group);
         AssignGroupFuncs(groups);
         var data = groups.Select(g => BuildTimeline(g.Content, g)).ToList();
-        int frames = group.Content.LayoutMain().Length;
-        if (group.Content.Main.Count == 0 || frames <= 0)
+        int frames = GroupOutputLength(group);
+        if (HasNoGroupVideo(group))
         {
             _problemGroup = "";
             Error(ScriptProblemKind.Video, "", $"Group \"{_project.GroupLabel(group)}\" has no video clips — add one to fix it.");
@@ -175,6 +175,16 @@ public sealed class ScriptGenerator
             _groupFuncs[g.Id] = unique;
         }
     }
+
+    private static bool HasNoGroupVideo(Group group) =>
+        group.Content.Main.Count == 0 || group.Content.LayoutMain().Length <= 0;
+
+    // An empty group's stored parent window still reserves time. Include hidden In frames
+    // so the parent's normal trim/speed/loop pipeline can keep that exact placement.
+    private int GroupOutputLength(Group group) => HasNoGroupVideo(group)
+        ? _project.AllTimelines().SelectMany(t => t.Main).Where(s => s.GroupId == group.Id)
+            .Select(s => s.Out + 1).DefaultIfEmpty(Math.Max(1, _s.Fps.FramesFor(1))).Max()
+        : group.Content.LayoutMain().Length;
 
     private string GroupFunc(Group g) =>
         _groupFuncs.TryGetValue(g.Id, out var name) ? name : Prefix + "group_" + (SanitizeIdentifierPart(_project.GroupLabel(g)) is { Length: > 0 } s ? s : "group");
@@ -410,10 +420,10 @@ public sealed class ScriptGenerator
             {
                 var g = _project.FindGroup(seg.GroupId);
                 if (g == null) { Error(ScriptProblemKind.Video, "", $"Segment {seg.Id} refers to missing group '{seg.GroupId}'."); continue; }
-                var content = g.Content.LayoutMain();
+                int contentLength = GroupOutputLength(g);
                 string clipName = _project.ClipName(seg);
-                if (g.Content.Main.Count == 0 || content.Length <= 0)
-                { Error(ScriptProblemKind.Video, "", $"Group clip \"{clipName}\" has no video clips inside it."); continue; }
+                if (HasNoGroupVideo(g))
+                    Error(ScriptProblemKind.Video, "", $"Group clip \"{clipName}\" has no video clips inside it.");
                 if (seg.In < 0 || seg.Out < seg.In)
                 { Error(ScriptProblemKind.Video, "", $"Group clip \"{clipName}\" has an invalid trim {seg.In}..{seg.Out}."); continue; }
                 if (!(seg.Speed > 0) || double.IsInfinity(seg.Speed))
@@ -421,10 +431,10 @@ public sealed class ScriptGenerator
                 if (seg.Loops < 1)
                 { Error(ScriptProblemKind.Video, "", $"Group clip \"{clipName}\" has an invalid loop count {seg.Loops}."); continue; }
                 int outFrame = seg.Out;
-                if (outFrame >= content.Length)
+                if (outFrame >= contentLength)
                 {
-                    Warn(ScriptProblemKind.Video, "", $"Group clip \"{clipName}\" is trimmed past the end of the group ({content.Length} frames); limited.");
-                    outFrame = content.Length - 1;
+                    Warn(ScriptProblemKind.Video, "", $"Group clip \"{clipName}\" is trimmed past the end of the group ({contentLength} frames); limited.");
+                    outFrame = contentLength - 1;
                 }
                 int inFrame = seg.In;
                 if (inFrame > outFrame)
@@ -508,6 +518,23 @@ public sealed class ScriptGenerator
     {
         _problemGroup = d.Group == null ? "" : _project.GroupLabel(d.Group);
         int length;
+
+        if (d.Group is { } group && HasNoGroupVideo(group))
+        {
+            length = GroupOutputLength(group);
+            Line("# ---- empty group: placeholder ----");
+            // ColorBars supplies a test tone by default: discard it, then attach project silence.
+            // Repeat one frame rather than relying on the source's default duration.
+            string picture = $"ColorBars(width={_s.Width}, height={_s.Height}, pixel_type=\"RGB32\").KillAudio()" +
+                $".Trim(0, length=1).Loop({length}).AssumeFPS({_s.Fps.Num}, {_s.Fps.Den})";
+            if (_s.PixelType != PixelType.RGB32)
+                picture += $".ConvertTo{_s.PixelType}(matrix=\"{(_s.Height >= 720 ? "Rec709" : "Rec601")}\")";
+            Line(picture);
+            Line($"AudioDub(last, BlankClip(last, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\"))");
+            EmitOverlays(length, d.Audio, d.Texts, d.Overlays, d.Tl);
+            EmitTimelineEnd(d);
+            return length;
+        }
 
         if (d.Valid.Count == 0)
         {

@@ -64,8 +64,9 @@ through editor interfaces; the shell owns project context, undo and coordination
   beneath its lane. Text uses AviSynth Subtitle, with numpad alignment and nullable anchors.
 - Groups are nested timelines used once as compound main-track clips, not shared assets.
   The referencing clip's label names the group; its In/Out trim the group's output.
-  Group-edge transitions affect the whole group composite. Empty groups remain editable
-  and report an error rather than disappearing.
+  Group-edge transitions affect the whole group composite. Groups without main video remain
+  editable and render silent colour bars covering the stored parent trim window, preserving
+  placement. They report an error and block export; their timeline edges cannot resize them.
 - Position keyframes are relative to an overlay/text item's Start. Start-edge trims
   preserve motion on the timeline, retaining hidden keys; moving an item moves its
   whole animation. Size/style stay whole-item properties.

@@ -254,11 +254,13 @@ public class GroupCoreTests
 
         // A parent timeline containing an empty group is an error, but the group stays editable.
         var full = ScriptGenerator.Generate(p);
-        Assert.Equal(0, full.FrameCount);
+        Assert.Equal(groupClip.Length, full.FrameCount);
+        Assert.Contains("ColorBars(", full.Text);
         Assert.Contains(full.Errors, e => e.Text.Contains("has no video clips"));
 
         var preview = ScriptGenerator.GenerateGroup(p, g);
-        Assert.Equal(0, preview.FrameCount);
+        Assert.Equal(outBefore + 1, preview.FrameCount);
+        Assert.Contains("ColorBars(", preview.Text);
         Assert.Contains(preview.Errors, e => e.Text.Contains("has no video clips"));
     }
 

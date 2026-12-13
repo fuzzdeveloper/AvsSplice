@@ -45,8 +45,9 @@ Current choices worth preserving, not a feature history or roadmap. Behaviour is
   group's name; sanitized names must be unique. Copying creates a fresh group subtree.
 - A group-edge transition fades the whole composite (including text/audio), unlike an
   ordinary main-track transition. Group/flat equivalence tests must respect this difference.
-- Empty groups remain openable for repair. Undo restores the timeline/view where the
-  edit occurred; closing a group follows the current content frame into the parent.
+- Empty groups remain openable for repair; silent colour bars preserve the parent's stored
+  window without hiding errors or allowing export/edge resizing. Undo restores the timeline/view
+  where the edit occurred; closing a group follows the current content frame into the parent.
 - Undo uses whole-project JSON snapshots. The single-item clipboard is in-process and
   survives New/Open; cross-project paste resolves media by path and rescales frame values.
 - Simple mode changes visibility and timing units only, never project content. Hidden

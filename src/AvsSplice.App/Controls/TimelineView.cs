@@ -1172,6 +1172,7 @@ public sealed class TimelineView : FrameworkElement
         double bestDist = EdgeGrab;
         foreach (var it in items)
         {
+            if (group == TimelineItemKind.Segment && !CanTrimSegment(tl.Main[it.Index])) continue;
             var r = ItemRect(it);
             if (r.Width < EdgeGrab * 3) continue; // too small to grab edges
             double d0 = Math.Abs(p.X - r.Left), d1 = Math.Abs(p.X - r.Right);
@@ -1428,6 +1429,9 @@ public sealed class TimelineView : FrameworkElement
     private int RateLimitedLength(int start, int length) =>
         (int)Math.Max(1, Math.Min((long)start + length - 1, TrimGrowthLimit()) - start + 1);
 
+    private bool CanTrimSegment(Segment seg) =>
+        !seg.IsGroup || Edits.GroupContentLength(_project!, seg) > 0;
+
     /// <summary>Live trim of the dragged item by <paramref name="d"/> frames from where the drag started.</summary>
     private void Trim(bool startEdge, int d)
     {
@@ -1438,6 +1442,7 @@ public sealed class TimelineView : FrameworkElement
             {
                 if (startEdge) return; // Main-track left-edge trimming is disabled.
                 var seg = tl.Main[_dragItem.Index];
+                if (!CanTrimSegment(seg)) return;
                 if (_origLoops > 1)
                 {
                     // A looped segment (e.g. a freeze frame): the right edge changes the number
