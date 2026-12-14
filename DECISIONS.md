@@ -96,3 +96,7 @@ Current choices worth preserving, not a feature history or roadmap. Behaviour is
 - A second, lite installer (`build-installer-lite.bat`) is framework-dependent and
   bundles no runtime or `installer-extras`. It reuses the full installer's AppId so
   either variant replaces the other in place instead of installing side by side.
+- The preview graph is built in 4:4:4 and only the saved/exported script keeps the project
+  format: AviSynth fetches frame 0 of every clip it converts (Overlay/Subtitle included) to
+  resolve chroma placement, which costs a GOP decode per overlay on long-GOP media. Pixel
+  difference is chroma rounding.

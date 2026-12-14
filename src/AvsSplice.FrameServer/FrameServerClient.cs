@@ -67,11 +67,13 @@ public sealed class FrameServerClient : IDisposable
         try
         {
             using var cts = new CancellationTokenSource(connectTimeout ?? TimeSpan.FromSeconds(15));
+            var profile = Profile.Start();
             pipe.WaitForConnectionAsync(cts.Token).GetAwaiter().GetResult();
             var r = client.Request(w => w.Write((byte)Command.Hello));
             int version = r.ReadInt32();
             if (version != Protocol.Version)
                 throw new InvalidOperationException($"Host protocol {version} != app protocol {Protocol.Version}");
+            Profile.Write("host started", ("total", Profile.Mark(profile)));
         }
         catch
         {

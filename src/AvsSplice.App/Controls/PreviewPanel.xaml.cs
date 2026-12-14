@@ -40,6 +40,8 @@ public partial class PreviewPanel : UserControl
     private bool _muted;
     private int _openSequence;
     private int? _markIn, _markOut;
+    /// <summary>Stopwatch from OpenAsync until the first frame is on screen (profiling only).</summary>
+    private System.Diagnostics.Stopwatch? _profileFirstFrame;
     private DoubleAnimation? _vsyncAnimation;
 
     private PreviewDragTarget? _dragTarget;
@@ -190,6 +192,8 @@ public partial class PreviewPanel : UserControl
     public async Task<string?> OpenAsync(string path, int keepFrame, string busyText, bool clearPrevious = false, string? pictureNote = null, string? workingDir = null)
     {
         int seq = ++_openSequence;
+        var profile = Profile.Start();
+        _profileFirstFrame = null;
         if (clearPrevious)
         {
             _info = null;
@@ -217,17 +221,20 @@ public partial class PreviewPanel : UserControl
                 Placeholder.Text = pictureNote;
                 Placeholder.Visibility = Visibility.Visible;
             }
+            var sinceOpen = profile;
             _suppressScrub = true;
             Scrubber.Maximum = Math.Max(0, info.FrameCount - 1);
             _suppressScrub = false;
             UpdateMarks();
             Seek(keepFrame >= 0 ? Math.Min(keepFrame, Math.Max(0, info.FrameCount - 1)) : 0);
+            if (info.HasVideo && pictureNote == null) _profileFirstFrame = sinceOpen;
             return null;
         }
         catch (Exception ex)
         {
             if (seq != _openSequence) return null;
             _info = null;
+            _profileFirstFrame = null;
             PreviewImage.Source = null;
             _bitmap = null;
             UpdateTransport();
@@ -247,6 +254,7 @@ public partial class PreviewPanel : UserControl
         ++_openSequence;
         _engine.Close();
         _info = null;
+        _profileFirstFrame = null;
         PreviewImage.Source = null;
         _bitmap = null;
         DrawSelection();
@@ -462,6 +470,13 @@ public partial class PreviewPanel : UserControl
         }
         if (PreviewImage.Source != _bitmap) PreviewImage.Source = _bitmap;
         _bitmap.WritePixels(new Int32Rect(0, 0, _info.Width, _info.Height), frame.Data, _info.FrameStride, 0);
+
+        // Time from "open" to the first uploaded frame: what the user actually waits for.
+        if (_profileFirstFrame is { } opened)
+        {
+            _profileFirstFrame = null;
+            Profile.Write($"first frame badge=\"{_badge}\" frame={frame.Frame}", ("since open", Profile.Mark(opened)));
+        }
 
         if (_engine.IsPlaying && frame.Frame != _currentFrame)
         {

@@ -18,7 +18,7 @@
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <Label Grid.Row="0" Content="Frame size" />
@@ -66,22 +66,28 @@
             </ComboBox>
 
             <Label Grid.Row="4" Content="Colour format" />
-            <ComboBox Grid.Row="4" Grid.Column="1" x:Name="PixelTypeBox">
+            <ComboBox Grid.Row="4" Grid.Column="1" x:Name="PixelTypeBox" SelectionChanged="OnPixelTypeChanged">
                 <ComboBoxItem Content="YV12 (4:2:0, standard for x264)" Tag="YV12" />
                 <ComboBoxItem Content="YV16 (4:2:2)" Tag="YV16" />
                 <ComboBoxItem Content="YV24 (4:4:4)" Tag="YV24" />
                 <ComboBoxItem Content="RGB32" Tag="RGB32" />
             </ComboBox>
 
-            <Label Grid.Row="5" Content="Scaling" />
-            <ComboBox Grid.Row="5" Grid.Column="1" x:Name="FitBox">
+            <Label Grid.Row="5" Content="Preview in YV24" />
+            <CheckBox Grid.Row="5" Grid.Column="1" x:Name="PreviewYv24Box" Margin="0,4,0,2" VerticalAlignment="Center"
+                      ToolTip="YV12/YV16 rendered in YV24 (in preview only).">
+                <TextBlock Text="(greatly improves preview update speed)" Opacity="0.75" />
+            </CheckBox>
+
+            <Label Grid.Row="6" Content="Scaling" />
+            <ComboBox Grid.Row="6" Grid.Column="1" x:Name="FitBox">
                 <ComboBoxItem Content="Fit (add black bars)" Tag="Fit" />
                 <ComboBoxItem Content="Fill (crop the overflow)" Tag="Fill" />
                 <ComboBoxItem Content="Stretch (distort)" Tag="Stretch" />
             </ComboBox>
 
-            <Label Grid.Row="6" Content="Resizer" />
-            <ComboBox Grid.Row="6" Grid.Column="1" x:Name="ResizerBox"
+            <Label Grid.Row="7" Content="Resizer" />
+            <ComboBox Grid.Row="7" Grid.Column="1" x:Name="ResizerBox"
                       ToolTip="AviSynth resizing filter for main-track scaling, overlay sizes and masks. Uses the filter's default parameters.">
                 <ComboBoxItem Content="PointResize" Tag="PointResize" />
                 <ComboBoxItem Content="BilinearResize" Tag="BilinearResize" />
@@ -96,8 +102,8 @@
                 <ComboBoxItem Content="SincResize" Tag="SincResize" />
             </ComboBox>
 
-            <Label Grid.Row="7" Content="Default content length" ToolTip="Duration in seconds for still images, blank clips, text, boxes and blur boxes" />
-            <TextBox Grid.Row="7" Grid.Column="1" x:Name="ImageSecondsBox" Width="60" HorizontalAlignment="Left" ToolTip="Duration in seconds for still images, blank clips, text, boxes and blur boxes" />
+            <Label Grid.Row="8" Content="Default content length" ToolTip="Duration in seconds for still images, blank clips, text, boxes and blur boxes" />
+            <TextBox Grid.Row="8" Grid.Column="1" x:Name="ImageSecondsBox" Width="60" HorizontalAlignment="Left" ToolTip="Duration in seconds for still images, blank clips, text, boxes and blur boxes" />
         </Grid>
         <TextBlock x:Name="ErrorText" Foreground="Firebrick" Margin="0,8,0,0" TextWrapping="Wrap" MaxWidth="420" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">

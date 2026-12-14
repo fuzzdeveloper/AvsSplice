@@ -18,6 +18,17 @@ public sealed class GeneratorOptions
     public string? ImageSeqPath { get; set; }
     /// <summary>Path of the project, for the header comment.</summary>
     public string? ProjectPath { get; set; }
+    /// <summary>
+    /// Preview only: build the graph in 4:4:4 instead of the project's subsampled format.
+    /// AviSynth resolves chroma placement (and the matrix for RGB/YUV conversions) by fetching
+    /// frame 0 of the clip passed to each conversion, and Overlay/Subtitle do the same, so every
+    /// trimmed overlay or text position decodes a frame while the script is merely evaluated.
+    /// On long-GOP sources that frame can be a whole GOP away from a keyframe, which dominates
+    /// preview open time. 4:4:4 has no chroma placement to resolve, so nothing is decoded. Saved
+    /// and exported scripts keep the project format; <see cref="ProjectSettings.PreviewInYv24"/>
+    /// is the user's switch for it.
+    /// </summary>
+    public bool Render444 { get; set; }
 }
 
 public sealed class GeneratedScript
@@ -530,8 +541,8 @@ public sealed class ScriptGenerator
             // Repeat one frame rather than relying on the source's default duration.
             string picture = $"ColorBars(width={_s.Width}, height={_s.Height}, pixel_type=\"RGB32\").KillAudio()" +
                 $".Trim(0, length=1).Loop({length}).AssumeFPS({_s.Fps.Num}, {_s.Fps.Den})";
-            if (_s.PixelType != PixelType.RGB32)
-                picture += $".ConvertTo{_s.PixelType}(matrix=\"{(_s.Height >= 720 ? "Rec709" : "Rec601")}\")";
+            if (RenderPixelType != PixelType.RGB32)
+                picture += $".ConvertTo{RenderPixelType}(matrix=\"{(_s.Height >= 720 ? "Rec709" : "Rec601")}\")";
             Line(picture);
             Line($"AudioDub(last, BlankClip(last, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\"))");
             EmitOverlays(length, d.Audio, d.Texts, d.Overlays, d.Tl);
@@ -551,7 +562,7 @@ public sealed class ScriptGenerator
             }
             Line("# ---- main track (empty) ----");
             Line($"BlankClip(length={end}, width={_s.Width}, height={_s.Height}, fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, " +
-                 $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\", color={Color(_s.BorderColor)})");
+                 $"pixel_type={Quote(RenderPixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\", color={Color(_s.BorderColor)})");
             length = end;
             EmitOverlays(length, d.Audio, d.Texts, d.Overlays, d.Tl);
             EmitTimelineEnd(d);
@@ -579,7 +590,7 @@ public sealed class ScriptGenerator
             {
                 // Uniform colour: generate exactly the frames used instead of trimming a longer clip.
                 source = $"BlankClip(length={srcLen}, width={_s.Width}, height={_s.Height}, fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, " +
-                         $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\", color={Color(seg.BlankColor!.Value)})";
+                         $"pixel_type={Quote(RenderPixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\", color={Color(seg.BlankColor!.Value)})";
             }
             else
             {
@@ -1612,7 +1623,7 @@ public sealed class ScriptGenerator
         int len = Math.Max(1, _s.Fps.FramesFor(1));
         Line("# (timeline is empty)");
         Line($"BlankClip(length={len}, width={_s.Width}, height={_s.Height}, fps={_s.Fps.Num}, fps_denominator={_s.Fps.Den}, " +
-             $"pixel_type={Quote(_s.PixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\")");
+             $"pixel_type={Quote(RenderPixelType.ToString())}, audio_rate={_s.AudioRate}, channels={_s.AudioChannels}, sample_type=\"float\")");
     }
 
     /// <summary>
@@ -1747,14 +1758,21 @@ public sealed class ScriptGenerator
         }
     }
 
+    /// <summary>
+    /// Format emitted for blank/template clips and for media normalization. In preview 4:4:4 mode
+    /// this is YV24, which keeps subsampled sources from needing a chroma-placement lookup.
+    /// </summary>
+    private PixelType RenderPixelType =>
+        _options.Render444 && _s.PixelType is PixelType.YV12 or PixelType.YV16 ? PixelType.YV24 : _s.PixelType;
+
     private void EmitPixelType(Chain c, MediaItem media, MediaInfo? info, bool isRgb)
     {
-        string target = _s.PixelType.ToString();
+        string target = RenderPixelType.ToString();
         string? current = media.IsScript ? null
             : isRgb ? (media.Kind == MediaKind.Image ? "RGB32" : null) : YuvFamily(info?.PixelFormat);
         if (current == target) return;
         string matrix = _s.Height >= 720 ? "Rec709" : "Rec601";
-        bool involvesRgb = isRgb || _s.PixelType == PixelType.RGB32 || current == null;
+        bool involvesRgb = isRgb || RenderPixelType == PixelType.RGB32 || current == null;
         c.Add(involvesRgb
             ? $".ConvertTo{target}(matrix=\"{matrix}\")"
             : $".ConvertTo{target}()");

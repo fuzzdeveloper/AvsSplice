@@ -26,6 +26,15 @@ abbreviated App/Core paths refer to `src/AvsSplice.App` / `src/AvsSplice.Core`.
   (`Tools.Refresh()` on settings changes) because generation reads them on every edit.
 - `App/AppSettings.cs`: settings/error log/recovery files under `%APPDATA%/AvsSplice`.
   `App/TempDirs.cs`: per-process `%TEMP%/AvsSplice` sessions and stale-session pruning.
+- Profiling the preview pipeline: set `AVSSPLICE_PROFILE=1` before starting the app; the host
+  inherits it. `FrameServer/Profile.cs` then appends phase timings (ms) to
+  `%APPDATA%/AvsSplice/profile.log` (app: script generate/write, host open, first frame on
+  screen) and `profile-host.log` (host: env teardown, `env+autoload`, per-plugin loads,
+  script body, `build`, mmf). Profiling also evaluates the body section by section (blank
+  lines outside function bodies) and logs the slowest sections, which tells a media open
+  (LSMASH/ffms2 index and file probe) apart from the filter graph; it falls back to one
+  Eval if a section fails. Off by default, so the calls are no-ops; the app truncates its
+  log per run, the host appends.
 - `build-installer-full.bat <version>` publishes self-contained x64 Release to
   `artifacts/publish` and compiles `installer/AvsSplice.iss` with Inno Setup 7 or 6.5+,
   producing `AvsSplice-full-<version>-setup.exe`. It supports a recursive publish overlay;
@@ -111,6 +120,18 @@ main-audio levels → audio mix → overlays → text → global fades → proje
 Source previews omit project code; group previews include start code but omit project end code.
 Group functions take all media dependencies as clip parameters; top-level variables are
 not visible inside AviSynth functions and globals would leak into imported output.
+
+Preview scripts are generated twice when the project's "Preview in YV24" preference is on
+(the default, and the only case where it matters — YV12/YV16): `RegenerateTimeline` keeps a
+project-format script for the Script tab and save/export, and writes a
+`GeneratorOptions.Render444` copy to `timeline.avs`. AviSynth resolves chroma placement (and
+the matrix for RGB/YUV conversions) by fetching frame 0 of every clip passed to a conversion,
+and `Overlay`/`Subtitle` do the same, so a project-format graph decodes one frame per
+overlay/text position while it is merely evaluated; on long-GOP sources that is a whole-GOP
+decode each and dominates preview open time. In 4:4:4 nothing needs resolving, and the host
+converts to RGB32 with an explicit matrix, so the result differs by chroma rounding only.
+Turning the preference off makes both generated scripts identical. `ProjectSettingsDialog`
+keeps the row visible but read-only for YV24/RGB32 projects and hides it in simple mode.
 
 `ProjectVideoSource` / `ProjectAudioSource` abstract FFMS2 and LWLibav decoding, exposing
 portable shared options without normalization. Read `EmitProjectSourceFunctions` and

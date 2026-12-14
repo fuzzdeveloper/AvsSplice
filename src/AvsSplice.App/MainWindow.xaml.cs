@@ -50,7 +50,7 @@ public partial class MainWindow : Window
         _waveforms = new WaveformCache(
             _tempDir,
             () => Tools.Ffmpeg,
-            GeneratorOptions,
+            () => GeneratorOptions(),
             () => Dispatcher.BeginInvoke(Timeline.InvalidateVisual),
             () => ProjectWorkingDirectory);
         Timeline.SetWaveformProviders(_waveforms.GetMediaWaveform, _waveforms.GetGroupWaveform);
@@ -154,9 +154,11 @@ public partial class MainWindow : Window
     private async void RegenerateTimeline()
     {
         _regenTimer.Stop();
+        var profile = Profile.Start();
         var g = CurrentGroup is { } group
             ? ScriptGenerator.GenerateGroup(_project, group, GeneratorOptions())
             : ScriptGenerator.Generate(_project, GeneratorOptions());
+        long afterGenerate = Profile.Mark(profile);
         _lastGenerated = g;
         ShowGeneratedScript(g);
         if (_mode != PreviewMode.Timeline) return;
@@ -175,19 +177,32 @@ public partial class MainWindow : Window
                         : "Drag media from the media bin on left, to the timeline below.");
             return;
         }
-        if (g.Text == _openTimelineScript && Preview.Info != null)
+        // The preview script is built in 4:4:4: AviSynth otherwise fetches frame 0 of every trimmed
+        // clip while evaluating (Overlay/Subtitle/conversions resolve chroma placement), which costs
+        // a GOP decode per overlay on long-GOP media. What is shown and saved is still the project
+        // format script, so only the file handed to the host differs.
+        bool render444 = _project.Settings.PreviewInYv24;
+        var previewScript = CurrentGroup is { } previewGroup
+            ? ScriptGenerator.GenerateGroup(_project, previewGroup, GeneratorOptions(render444))
+            : ScriptGenerator.Generate(_project, GeneratorOptions(render444));
+        if (previewScript.Text == _openTimelineScript && Preview.Info != null)
         {
+            Profile.Write($"regen unchanged frames={g.FrameCount}", ("generate", afterGenerate), ("total", Profile.Mark(profile)));
             Preview.Seek(_modeFrames[PreviewMode.Timeline]);
             return;
         }
 
         bool previewShowsTimeline = _openTimelineScript != null && Preview.Info != null;
-        _openTimelineScript = g.Text;
+        _openTimelineScript = previewScript.Text;
         string path = Path.Combine(_tempDir, "timeline.avs");
-        File.WriteAllText(path, g.Text);
+        File.WriteAllText(path, previewScript.Text);
+        long afterWrite = Profile.Mark(profile);
         int loadId = ++_previewLoadId;
         string? err = await Preview.OpenAsync(path, _modeFrames[PreviewMode.Timeline], "Updating preview…", clearPrevious: !previewShowsTimeline,
             workingDir: ProjectWorkingDirectory);
+        Profile.Write($"regen reload frames={g.FrameCount} media={_project.Media.Count} group={CurrentGroup != null} {(err == null ? "ok" : "failed")}",
+            ("generate", afterGenerate), ("write", afterWrite - afterGenerate),
+            ("open", Profile.Mark(profile) - afterWrite), ("total", Profile.Mark(profile)));
         if (loadId != _previewLoadId) return;
         if (err != null) _openTimelineScript = null; // retry next time
         else if (Preview.Info is { } info && info.FrameCount != g.FrameCount)
@@ -200,9 +215,12 @@ public partial class MainWindow : Window
         _regenTimer.Start();
     }
 
-    private GeneratorOptions GeneratorOptions() => new()
+    /// <param name="render444">Preview scripts only: see <see cref="GeneratorOptions.Render444"/>.
+    /// Saved and exported scripts must keep the project format.</param>
+    private GeneratorOptions GeneratorOptions(bool render444 = false) => new()
     {
         Ffms2Path = Tools.Ffms2, LsmashPath = Tools.Lsmash, ImageSeqPath = Tools.ImageSeq, ProjectPath = _projectPath,
+        Render444 = render444,
     };
 
     /// <summary>

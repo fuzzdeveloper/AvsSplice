@@ -136,7 +136,7 @@ public class SimpleModeTests
         {
             match.IsChecked = matching;
             foreach (UIElement element in grid.Children)
-                Assert.Equal(Grid.GetRow(element) is 2 or 3 or 4 or 6 or 7 ? Visibility.Collapsed : Visibility.Visible, element.Visibility);
+                Assert.Equal(Grid.GetRow(element) is 2 or 3 or 4 or 5 or 7 or 8 ? Visibility.Collapsed : Visibility.Visible, element.Visibility);
             var audioPanel = (FrameworkElement)((ComboBox)dialog.FindName("AudioRateBox")).Parent;
             Assert.Equal(Visibility.Collapsed, audioPanel.Visibility);
             Assert.Equal(!matching, audioPanel.IsEnabled);

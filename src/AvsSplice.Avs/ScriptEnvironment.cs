@@ -54,6 +54,18 @@ public sealed unsafe class ScriptEnvironment : IDisposable
     }
 
     /// <summary>
+    /// Evaluate statements without requiring the script to end with a clip, keeping the
+    /// environment (so functions and variables stay defined). Errors still throw.
+    /// </summary>
+    public void EvalStatements(string script, string? workingDir = null)
+    {
+        if (workingDir != null) SetWorkingDirectory(workingDir);
+        using var result = InvokeRaw("Eval", [Arg.Str(script)], null);
+        if (AvsNative.ValIsError(result.Value) != 0)
+            throw new AvisynthException(ErrorToString(AvsNative.GetAsError(result.Value)) ?? "Eval failed");
+    }
+
+    /// <summary>
     /// Invoke a filter on a clip with optional named args (string, int or bool values), returning a new clip.
     /// A null/empty name passes the value positionally.
     /// </summary>

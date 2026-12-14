@@ -143,6 +143,11 @@ public sealed class ProjectSettings
     public int Height { get; set; } = 1080;
     public Rational Fps { get; set; } = Rational.Fps30;
     public PixelType PixelType { get; set; } = PixelType.YV12;
+    /// <summary>
+    /// Preview only: build the graph in YV24 instead of a subsampled project format. Saved and
+    /// exported scripts keep <see cref="PixelType"/>. See <c>GeneratorOptions.Render444</c>.
+    /// </summary>
+    public bool PreviewInYv24 { get; set; } = true;
     public int AudioRate { get; set; } = 48000;
     public int AudioChannels { get; set; } = 2;
 

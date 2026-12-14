@@ -477,6 +477,48 @@ public class ScriptGeneratorTests
     }
 
     [Fact]
+    public void Render444_BuildsPreviewInYV24_AndLeavesProjectFormatAlone()
+    {
+        var p = new Project();
+        p.Media.Add(new MediaItem
+        {
+            Id = "m1", Path = @"D:\v\clip.mp4", Kind = MediaKind.Video,
+            Info = new MediaInfo { HasVideo = true, Width = 1920, Height = 1080, Fps = new Rational(30, 1), PixelFormat = "yuv420p", DurationSeconds = 10 },
+        });
+        p.Timeline.Main.Add(new Segment { Id = "s1", MediaId = "m1", In = 0, Out = 29 });
+        Edits.AddBlankClip(p, 10);
+        string plain = ScriptGenerator.Generate(p).Text;
+        string preview = ScriptGenerator.Generate(p, new GeneratorOptions { Render444 = true }).Text;
+
+        // Sources and blanks become 4:4:4 in the preview script only; nothing else changes.
+        Assert.Contains("avssplice_video_clip = ProjectVideoSource(\"D:\\v\\clip.mp4\", fpsnum=30, fpsden=1)", preview);
+        Assert.Contains("avssplice_video_clip = ProjectVideoSource(\"D:\\v\\clip.mp4\", fpsnum=30, fpsden=1).ConvertToYV24()", preview);
+        Assert.Contains("pixel_type=\"YV24\"", preview);
+        Assert.DoesNotContain("pixel_type=\"YV12\"", preview);
+        Assert.Contains("pixel_type=\"YV12\"", plain);
+        Assert.DoesNotContain("ConvertToYV24", plain);
+        Assert.Equal(ScriptGenerator.Generate(p).FrameCount, ScriptGenerator.Generate(p, new GeneratorOptions { Render444 = true }).FrameCount);
+    }
+
+    [Fact]
+    public void Render444_KeepsARgbProjectInRgb_AndDoesNotDownconvertYv24()
+    {
+        var p = new Project();
+        p.Settings.PixelType = PixelType.RGB32;
+        Edits.AddBlankClip(p, 10);
+        string s = ScriptGenerator.Generate(p, new GeneratorOptions { Render444 = true }).Text;
+        Assert.Contains("pixel_type=\"RGB32\"", s);
+        Assert.DoesNotContain("ConvertToYV24", s);
+
+        var q = new Project();
+        q.Settings.PixelType = PixelType.YV24;
+        Edits.AddBlankClip(q, 10);
+        string t = ScriptGenerator.Generate(q, new GeneratorOptions { Render444 = true }).Text;
+        Assert.Contains("pixel_type=\"YV24\"", t);
+        Assert.DoesNotContain("ConvertToYV12", t);
+    }
+
+    [Fact]
     public void BadSegments_AreReportedNotEmitted()
     {
         var p = new Project();

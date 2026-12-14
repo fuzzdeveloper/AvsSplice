@@ -130,7 +130,7 @@ public class SourceLoaderTests(ITestOutputHelper output)
                 box.SelectedIndex = 0;
                 if (!simple) box.SelectedIndex = 1;
                 foreach (UIElement field in ((Grid)dialog.FindName("FormatGrid")).Children)
-                    Assert.Equal(simple && Grid.GetRow(field) is 2 or 3 or 4 or 6 or 7
+                    Assert.Equal(simple && Grid.GetRow(field) is 2 or 3 or 4 or 5 or 7 or 8
                         ? Visibility.Collapsed : Visibility.Visible, field.Visibility);
                 // DialogResult requires a shown modal window.
                 dialog.Loaded += (_, _) => typeof(ProjectSettingsDialog).GetMethod("OnOk", BindingFlags.NonPublic | BindingFlags.Instance)!

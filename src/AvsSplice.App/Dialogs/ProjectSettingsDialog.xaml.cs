@@ -25,7 +25,7 @@ public partial class ProjectSettingsDialog : Window
         if (simpleMode)
         {
             foreach (UIElement field in FormatGrid.Children)
-                if (Grid.GetRow(field) is 2 or 3 or 4 or 6 or 7) field.Visibility = Visibility.Collapsed;
+                if (Grid.GetRow(field) is 2 or 3 or 4 or 5 or 7 or 8) field.Visibility = Visibility.Collapsed;
         }
         Title = isNew ? "New project" : "Project settings";
         Result = initial.Clone();
@@ -35,6 +35,8 @@ public partial class ProjectSettingsDialog : Window
         HeightBox.Text = initial.Height.ToString(CultureInfo.InvariantCulture);
         FpsBox.Text = FormatFps(initial.Fps);
         Select(PixelTypeBox, initial.PixelType.ToString());
+        PreviewYv24Box.IsChecked = initial.PreviewInYv24;
+        UpdatePreviewOption();
         Select(AudioRateBox, initial.AudioRate.ToString(CultureInfo.InvariantCulture));
         Select(ChannelsBox, initial.AudioChannels.ToString(CultureInfo.InvariantCulture));
         Select(FitBox, initial.Fit.ToString());
@@ -61,6 +63,19 @@ public partial class ProjectSettingsDialog : Window
     }
 
     private static string TagOf(ComboBox box) => (string)((ComboBoxItem)box.SelectedItem).Tag;
+
+    /// <summary>
+    /// The option only means something for subsampled projects: YV24 and RGB32 are already
+    /// previewed without a chroma-placement lookup. It stays visible but read-only there so the
+    /// dialog does not reflow when the colour format changes.
+    /// </summary>
+    private void UpdatePreviewOption()
+    {
+        PixelType pt = Enum.Parse<PixelType>(TagOf(PixelTypeBox));
+        PreviewYv24Box.IsEnabled = pt is PixelType.YV12 or PixelType.YV16;
+    }
+
+    private void OnPixelTypeChanged(object sender, SelectionChangedEventArgs e) => UpdatePreviewOption();
 
     /// <summary>
     /// A loader that cannot be found must not stay selectable. With one plugin present the
@@ -155,6 +170,8 @@ public partial class ProjectSettingsDialog : Window
             s.AudioChannels = int.Parse(TagOf(ChannelsBox), CultureInfo.InvariantCulture);
             s.Resizer = TagOf(ResizerBox);
             s.SourceLoader = Enum.Parse<SourceLoader>(TagOf(SourceLoaderBox));
+            // Read-only where it cannot apply, so the stored choice is never overwritten by it.
+            if (PreviewYv24Box.IsEnabled) s.PreviewInYv24 = PreviewYv24Box.IsChecked == true;
         }
         s.Fit = Enum.Parse<FitMode>(TagOf(FitBox));
         // Use the original duration, not the rounded hidden textbox; a no-op must preserve

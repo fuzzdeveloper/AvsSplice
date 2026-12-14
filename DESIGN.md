@@ -49,6 +49,8 @@ through editor interfaces; the shell owns project context, undo and coordination
   format; absent audio becomes silence. Defaults: 1920×1080, 30 fps, YV12, 48 kHz stereo,
   Fit scaling, BilinearResize. The default content duration applies to items without
   their own source length (stills, blank clips, text, boxes and blur boxes).
+  The project format is what saved and exported scripts use; previews may render in YV24
+  instead (project preference, on by default) to avoid a decode per overlay/text position.
   With Match first clip pending, imports remain available but timeline additions wait
   for a video to establish the format or for accepted Project settings. Matching locks
   only size, frame rate and audio settings; processing choices stay editable, and the

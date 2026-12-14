@@ -25,6 +25,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        AvsSplice.FrameServer.Profile.StartRun(truncate: true);
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += (_, a) => Log("Fatal: " + a.ExceptionObject);
         TaskScheduler.UnobservedTaskException += (_, a) => { Log("Unobserved: " + a.Exception); a.SetObserved(); };
