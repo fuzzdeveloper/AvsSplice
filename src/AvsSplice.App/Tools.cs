@@ -13,11 +13,38 @@ namespace AvsSplice.App;
 /// where people actually install them.</summary>
 internal static class Tools
 {
-    public static AppSettings Settings { get; set; } = new();
+    private static AppSettings _settings = new();
 
-    public static string? Ffprobe => Resolve(Settings.FfprobePath, "ffprobe.exe");
-    public static string? Ffmpeg => Resolve(Settings.FfmpegPath, "ffmpeg.exe");
-    public static string? Qaac => Resolve(Settings.QaacPath, "qaac64.exe") ?? Resolve("", "qaac.exe");
+    public static AppSettings Settings
+    {
+        get => _settings;
+        set { _settings = value; Refresh(); }
+    }
+
+    // A lookup touches the registry, every PATH entry and (last resort) a recursive folder walk,
+    // and script generation asks for the tools/plugins on every edit. Memoize per configured
+    // path, which also invalidates when a path is edited in place (the Options dialog does that).
+    private static readonly Dictionary<string, string?> Resolved = new(StringComparer.Ordinal);
+    private static readonly object ResolvedLock = new();
+
+    /// <summary>Forgets all lookups, e.g. after the user changes a path or installs a tool.</summary>
+    public static void Refresh()
+    {
+        lock (ResolvedLock) Resolved.Clear();
+    }
+
+    private static string? Cached(string key, Func<string?> find)
+    {
+        lock (ResolvedLock) if (Resolved.TryGetValue(key, out var hit)) return hit;
+        var found = find();
+        lock (ResolvedLock) Resolved[key] = found;
+        return found;
+    }
+
+    public static string? Ffprobe => Cached($"ffprobe|{Settings.FfprobePath}", () => Resolve(Settings.FfprobePath, "ffprobe.exe"));
+    public static string? Ffmpeg => Cached($"ffmpeg|{Settings.FfmpegPath}", () => Resolve(Settings.FfmpegPath, "ffmpeg.exe"));
+    public static string? Qaac => Cached($"qaac|{Settings.QaacPath}", () =>
+        Resolve(Settings.QaacPath, "qaac64.exe") ?? Resolve("", "qaac.exe"));
 
     /// <summary>Only new projects use defaults; saved projects keep their decoder.</summary>
     public static ProjectSettings DefaultProjectSettings() => new()
@@ -43,13 +70,13 @@ internal static class Tools
     /// <summary>ffms2.dll: setting, then app dir, then AviSynth+'s plugin folders, then PATH
     /// (plus their ffms\x64 subfolder), then the bundled <c>tools</c> folder.
     /// Null = rely on plugin autoload.</summary>
-    public static string? Ffms2 =>
-        File.Exists(Settings.Ffms2Path) ? Settings.Ffms2Path : FindPlugin(PluginNames);
+    public static string? Ffms2 => Cached($"ffms2|{Settings.Ffms2Path}", () =>
+        File.Exists(Settings.Ffms2Path) ? Settings.Ffms2Path : FindPlugin(PluginNames));
 
     /// <summary>L-SMASH Works: same search order as FFMS2, including PATH-DIR\lsmash\x64.</summary>
-    public static string? Lsmash =>
+    public static string? Lsmash => Cached($"lsmash|{Settings.LsmashPath}", () =>
         File.Exists(Settings.LsmashPath) ? Settings.LsmashPath :
-        FindPlugin(["LSMASHSource.dll", @"lsmash\x64\LSMASHSource.dll"]);
+        FindPlugin(["LSMASHSource.dll", @"lsmash\x64\LSMASHSource.dll"]));
 
     /// <summary>Plugin DLL lookup used by FFMS2 and L-SMASH Works.</summary>
     private static string? FindPlugin(string[] candidates)

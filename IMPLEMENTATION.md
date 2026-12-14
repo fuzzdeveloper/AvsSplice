@@ -18,7 +18,9 @@ abbreviated App/Core paths refer to `src/AvsSplice.App` / `src/AvsSplice.Core`.
   ffprobe; qaac is optional. `App/StartupRequirements.cs` produces a nonfatal startup warning.
 - `App/Tools.cs`: explicit options → app directory → PATH → recursive bundled tools
   lookup. Plugin lookup also searches AviSynth autoload directories before PATH.
-  AviSynth.dll uses normal native DLL loading, not bundled-tool discovery.
+  AviSynth.dll uses normal native DLL loading, not bundled-tool discovery. Results are
+  memoized per configured path (`Tools.Refresh()` on settings changes) because generation
+  reads them on every edit.
 - `App/AppSettings.cs`: settings/error log/recovery files under `%APPDATA%/AvsSplice`.
   `App/TempDirs.cs`: per-process `%TEMP%/AvsSplice` sessions and stale-session pruning.
 - `build-installer-full.bat <version>` publishes self-contained x64 Release to

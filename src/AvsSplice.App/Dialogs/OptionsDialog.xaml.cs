@@ -92,6 +92,7 @@ public partial class OptionsDialog : Window
             }
         }
         foreach (var (box, set) in _rows) set(box.Text.Trim().Trim('"'));
+        Tools.Refresh(); // re-resolve with the new paths (and pick up tools installed since startup)
         _settings.AutosaveSeconds = autosave;
         _settings.Save();
         DialogResult = true;
