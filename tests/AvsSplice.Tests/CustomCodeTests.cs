@@ -54,6 +54,29 @@ public class CustomCodeTests
     }
 
     [Fact]
+    public void ImageSeq_IsLoadedBeforeTheSourcePlugin_EvenWithoutImageMedia()
+    {
+        // BlankClip-only project: ImageSeq is still loaded so custom code may call ImageSource.
+        var p = EmptyProject(5);
+        string text = ScriptGenerator.Generate(p, new GeneratorOptions
+        {
+            Ffms2Path = @"C:\plugins\ffms2.dll", ImageSeqPath = @"C:\plugins\ImageSeq.dll",
+        }).Text;
+        int imageSeq = Index(text, "LoadPlugin(\"C:\\plugins\\ImageSeq.dll\")");
+        int ffms2 = Index(text, "LoadPlugin(\"C:\\plugins\\ffms2.dll\")");
+        int wrappers = Index(text, "function ProjectVideoSource");
+        Assert.True(imageSeq < ffms2 && ffms2 < wrappers, text);
+    }
+
+    [Fact]
+    public void ImageSeq_FallsBackToAutoloadComment_WhenNoPathIsConfigured()
+    {
+        var p = EmptyProject(5);
+        string text = ScriptGenerator.Generate(p, new GeneratorOptions { Ffms2Path = "ffms2.dll" }).Text;
+        Assert.Contains("# ImageSeq.dll path not configured", text);
+    }
+
+    [Fact]
     public void ProjectEndCode_IsEmittedRightBeforeTheFinalReturnLast()
     {
         var p = EmptyProject(5);

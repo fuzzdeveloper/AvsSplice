@@ -227,6 +227,7 @@ public class SourceLoaderTests(ITestOutputHelper output)
             Assert.Equal(dll, Tools.Lsmash);
             Assert.Equal(Tools.DefaultSourceLoader(Tools.Ffms2 != null, true), Tools.DefaultProjectSettings().SourceLoader);
             File.WriteAllText(Path.Combine(root, "ffms2.dll"), "test");
+            Tools.Refresh(); // lookups are memoized; a newly installed plugin needs a refresh
             Assert.Equal(SourceLoader.FFMS2, Tools.DefaultProjectSettings().SourceLoader);
             Tools.Settings.SourceLoader = SourceLoader.LSMASHWorks;
             Assert.Equal(SourceLoader.LSMASHWorks, Tools.DefaultProjectSettings().SourceLoader);

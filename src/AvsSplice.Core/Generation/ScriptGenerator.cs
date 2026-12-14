@@ -13,6 +13,9 @@ public sealed class GeneratorOptions
     public string? Ffms2Path { get; set; }
     /// <summary>Full path to LSMASHSource.dll (its dependent FFmpeg DLLs stay beside it).</summary>
     public string? LsmashPath { get; set; }
+    /// <summary>Full path to ImageSeq.dll, which provides ImageSource for still images. Always
+    /// loaded (before the source plugin) so custom code can use it too, even without image media.</summary>
+    public string? ImageSeqPath { get; set; }
     /// <summary>Path of the project, for the header comment.</summary>
     public string? ProjectPath { get; set; }
 }
@@ -1567,6 +1570,12 @@ public sealed class ScriptGenerator
         var all = media.Distinct().ToList();
         bool hasProjectCode = includeProjectCode && HasCode(_project.CustomCodeStart);
         // Custom code can decode files even when this timeline only contains images/blank clips.
+        // ImageSeq first: it provides ImageSource for still images (may be used in custom code too)
+        string? imageSeq = _options.ImageSeqPath;
+        Line(string.IsNullOrEmpty(imageSeq)
+            ? "# ImageSeq.dll path not configured – relying on plugin autoload"
+            : $"LoadPlugin({Quote(imageSeq)})");
+        // Now FFMS2/LSMASH and the ProjectSource functions
         string? plugin = UseLsmash ? _options.LsmashPath : _options.Ffms2Path;
         string name = UseLsmash ? "LSMASHSource.dll" : "ffms2.dll";
         Line(string.IsNullOrEmpty(plugin)

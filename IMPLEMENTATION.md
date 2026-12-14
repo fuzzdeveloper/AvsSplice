@@ -15,12 +15,15 @@ abbreviated App/Core paths refer to `src/AvsSplice.App` / `src/AvsSplice.Core`.
   with an optional project/media argument. Close App/Host before rebuilding locked DLLs;
   in Git Bash: `taskkill //F //IM AvsSplice.App.exe //IM AvsSplice.Host.exe`.
 - Runtime: AviSynth+ x64, a source plugin (`ffms2.dll` or `LSMASHSource.dll`), ffmpeg and
-  ffprobe; qaac is optional. `App/StartupRequirements.cs` produces a nonfatal startup warning.
+  ffprobe; qaac is optional. `ImageSeq.dll` provides `ImageSource` for still images; it is
+  always loaded so custom code can use it even without image media.
+  `App/StartupRequirements.cs` produces a nonfatal startup warning.
 - `App/Tools.cs`: explicit options → app directory → PATH → recursive bundled tools
-  lookup. Plugin lookup also searches AviSynth autoload directories before PATH.
-  AviSynth.dll uses normal native DLL loading, not bundled-tool discovery. Results are
-  memoized per configured path (`Tools.Refresh()` on settings changes) because generation
-  reads them on every edit.
+  lookup. Plugin lookup (`ffms2.dll`, `LSMASHSource.dll`, `ImageSeq.dll`) also searches
+  AviSynth autoload directories before PATH, so a bundled plugin next to `AviSynth.dll`
+  wins over a system install and keeps the versions matched. AviSynth.dll uses normal
+  native DLL loading, not bundled-tool discovery. Results are memoized per configured path
+  (`Tools.Refresh()` on settings changes) because generation reads them on every edit.
 - `App/AppSettings.cs`: settings/error log/recovery files under `%APPDATA%/AvsSplice`.
   `App/TempDirs.cs`: per-process `%TEMP%/AvsSplice` sessions and stale-session pruning.
 - `build-installer-full.bat <version>` publishes self-contained x64 Release to

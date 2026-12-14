@@ -200,7 +200,10 @@ public partial class MainWindow : Window
         _regenTimer.Start();
     }
 
-    private GeneratorOptions GeneratorOptions() => new() { Ffms2Path = Tools.Ffms2, LsmashPath = Tools.Lsmash, ProjectPath = _projectPath };
+    private GeneratorOptions GeneratorOptions() => new()
+    {
+        Ffms2Path = Tools.Ffms2, LsmashPath = Tools.Lsmash, ImageSeqPath = Tools.ImageSeq, ProjectPath = _projectPath,
+    };
 
     /// <summary>
     /// Base folder for relative paths in generated preview/export scripts. It is the project

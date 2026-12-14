@@ -9,8 +9,8 @@ namespace AvsSplice.App;
 
 /// <summary>Locates external tools: explicit setting first, then next to the app, then PATH, and
 /// last of all in a bundled <c>tools</c> folder (searched recursively).
-/// Plugins (ffms2.dll, LSMASHSource.dll) are additionally looked up in AviSynth+'s autoload folders, which is
-/// where people actually install them.</summary>
+/// Plugins (ffms2.dll, LSMASHSource.dll, ImageSeq.dll) are additionally looked up in AviSynth+'s
+/// autoload folders, which is where people actually install them.</summary>
 internal static class Tools
 {
     private static AppSettings _settings = new();
@@ -78,7 +78,13 @@ internal static class Tools
         File.Exists(Settings.LsmashPath) ? Settings.LsmashPath :
         FindPlugin(["LSMASHSource.dll", @"lsmash\x64\LSMASHSource.dll"]));
 
-    /// <summary>Plugin DLL lookup used by FFMS2 and L-SMASH Works.</summary>
+    /// <summary>ImageSeq.dll (ImageSource for still images): same search order as FFMS2, so the
+    /// copy next to avisynth.dll wins over an AviSynth+ install, keeping both versions matched.
+    /// Null = rely on plugin autoload.</summary>
+    public static string? ImageSeq => Cached($"imageseq|{Settings.ImageSeqPath}", () =>
+        File.Exists(Settings.ImageSeqPath) ? Settings.ImageSeqPath : FindPlugin(["ImageSeq.dll"]));
+
+    /// <summary>Plugin DLL lookup used by FFMS2, L-SMASH Works and ImageSeq.</summary>
     private static string? FindPlugin(string[] candidates)
     {
         foreach (var dir in PluginSearchDirs())

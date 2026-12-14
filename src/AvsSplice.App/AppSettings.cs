@@ -25,6 +25,7 @@ internal sealed class AppSettings
     public string QaacPath { get; set; } = "";
     public string Ffms2Path { get; set; } = "";
     public string LsmashPath { get; set; } = "";
+    public string ImageSeqPath { get; set; } = "";
 
     /// <summary>Last-used export options (output path is chosen per export).</summary>
     public AvsSplice.Core.Export.ExportSettings Export { get; set; } = new();

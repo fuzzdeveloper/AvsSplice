@@ -20,9 +20,10 @@ public partial class OptionsDialog : Window
         _settings = settings;
         AddRow("ffprobe.exe", settings.FfprobePath, v => settings.FfprobePath = v, "ffprobe.exe|ffprobe.exe", () => Detect(s => s.FfprobePath = "", () => Tools.Ffprobe));
         AddRow("ffmpeg.exe", settings.FfmpegPath, v => settings.FfmpegPath = v, "ffmpeg (*.exe)|*.exe", () => Detect(s => s.FfmpegPath = "", () => Tools.Ffmpeg));
-        AddRow("qaac (AAC)", settings.QaacPath, v => settings.QaacPath = v, "qaac (*.exe)|*.exe", () => Detect(s => s.QaacPath = "", () => Tools.Qaac));
+        AddRow("qaac.exe", settings.QaacPath, v => settings.QaacPath = v, "qaac (*.exe)|*.exe", () => Detect(s => s.QaacPath = "", () => Tools.Qaac));
         AddRow("ffms2.dll", settings.Ffms2Path, v => settings.Ffms2Path = v, "ffms2.dll|ffms2.dll", () => Detect(s => s.Ffms2Path = "", () => Tools.Ffms2) ?? "(plugin autoload)");
         AddRow("LSMASHSource.dll", settings.LsmashPath, v => settings.LsmashPath = v, "LSMASHSource.dll|LSMASHSource.dll", () => Detect(s => s.LsmashPath = "", () => Tools.Lsmash) ?? "(plugin autoload)");
+        AddRow("ImageSeq.dll", settings.ImageSeqPath, v => settings.ImageSeqPath = v, "ImageSeq.dll|ImageSeq.dll", () => Detect(s => s.ImageSeqPath = "", () => Tools.ImageSeq) ?? "(plugin autoload)");
         AutosaveSecondsBox.Text = settings.AutosaveSeconds.ToString(CultureInfo.InvariantCulture);
     }
 
