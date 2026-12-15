@@ -12,6 +12,9 @@
 ; The lite flavour (build-installer-lite.bat) is framework-dependent and ships no
 ; bundled runtime, FFmpeg, LSMASH or VC++ redistributables. It publishes to its own
 ; directory and uses its own output name so full builds are left untouched.
+;
+; The full flavour lays installer-extras out flat in {app}: ffmpeg only finds
+; avisynth.dll in its own folder (or on PATH), so tools must not sit in a subfolder.
 #ifdef MyAppLite
   #define MyAppOutputBase "AvsSplice-lite-" + MyAppVersion + "-setup"
   #define MyPublishDir "..\\artifacts\\publish-lite"
@@ -68,6 +71,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
+
+; Earlier full builds put the third-party tools in a {app}\tools subfolder. They now live
+; flat beside the app, so remove the whole stale folder on upgrade.
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\tools"
 
 [Files]
 Source: "{#MyPublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

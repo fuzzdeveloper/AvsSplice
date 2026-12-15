@@ -26,7 +26,7 @@ Switch to **Advanced Mode** for frame-based timing, overlays, animation,
 You can **switch modes at any time**, switching modes doesnt change your project
 and simple mode doesnt disable or remove any existing edits/effects.
 
-A brief intro to using AviSplice can be found [here](userguide/README.md).
+A brief intro to using AvsSplice can be found [here](userguide/README.md).
 
 ## What it can do
 

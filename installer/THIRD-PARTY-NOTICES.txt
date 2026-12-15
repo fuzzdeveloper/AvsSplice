@@ -54,7 +54,10 @@ Releases: https://github.com/fuzzdeveloper/AvsSplice/releases
      Copyright (C) 2000-2026 Ben Rudiak-Gould and others
      License: GNU General Public License, version 2 or later
 
-     Files: AviSynth.dll
+     Files: AviSynth.dll, ImageSeq.dll
+
+     ImageSeq.dll (ImageSource/ImageWriter) is built from the plugins/ImageSeq
+     sources in the same AviSynth+ tree and carries the same licence.
 
      AviSynth+ is licensed under the GNU General Public License, version 2 or
      (at your option) any later version; see LICENSE.txt.  Its copyright
@@ -248,7 +251,7 @@ Releases: https://github.com/fuzzdeveloper/AvsSplice/releases
 2.4  L-SMASH Works (commit 7e63c8400a252f4dbbeea80cc3bfec895abf12cf)
      License: ISC, with included code under the licenses described below
 
-     Files: tools\LSMASHSource.dll
+     Files: LSMASHSource.dll
 
      This custom build links dynamically against the FFmpeg shared libraries
      listed in 2.3 and statically includes l-smash, obuparse, xxHash and zlib.

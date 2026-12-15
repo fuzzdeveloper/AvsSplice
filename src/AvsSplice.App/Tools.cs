@@ -7,8 +7,7 @@ using AvsSplice.Core.Model;
 
 namespace AvsSplice.App;
 
-/// <summary>Locates external tools: explicit setting first, then next to the app, then PATH, and
-/// last of all in a bundled <c>tools</c> folder (searched recursively).
+/// <summary>Locates external tools: explicit setting first, then next to the app, then PATH.
 /// Plugins (ffms2.dll, LSMASHSource.dll, ImageSeq.dll) are additionally looked up in AviSynth+'s
 /// autoload folders, which is where people actually install them.</summary>
 internal static class Tools
@@ -21,8 +20,8 @@ internal static class Tools
         set { _settings = value; Refresh(); }
     }
 
-    // A lookup touches the registry, every PATH entry and (last resort) a recursive folder walk,
-    // and script generation asks for the tools/plugins on every edit. Memoize per configured
+    // A lookup touches the registry, every PATH entry and a folder probe per search dir, and
+    // script generation asks for the tools/plugins on every edit. Memoize per configured
     // path, which also invalidates when a path is edited in place (the Options dialog does that).
     private static readonly Dictionary<string, string?> Resolved = new(StringComparer.Ordinal);
     private static readonly object ResolvedLock = new();
@@ -68,7 +67,7 @@ internal static class Tools
     private static readonly string[] PluginNames = ["ffms2.dll", @"ffms\x64\ffms2.dll", @"ffms2\x64\ffms2.dll"];
 
     /// <summary>ffms2.dll: setting, then app dir, then AviSynth+'s plugin folders, then PATH
-    /// (plus their ffms\x64 subfolder), then the bundled <c>tools</c> folder.
+    /// (plus their ffms\x64 subfolder).
     /// Null = rely on plugin autoload.</summary>
     public static string? Ffms2 => Cached($"ffms2|{Settings.Ffms2Path}", () =>
         File.Exists(Settings.Ffms2Path) ? Settings.Ffms2Path : FindPlugin(PluginNames));
@@ -95,10 +94,6 @@ internal static class Tools
                 if (File.Exists(p)) return p;
             }
         }
-
-        // Bundled distribution: match on file name only, so nested folders are fine.
-        foreach (var name in candidates.Select(Path.GetFileName).Distinct(StringComparer.OrdinalIgnoreCase))
-            if (name != null && FindInBundledTools(name) is { } found) return found;
         return null;
     }
 
@@ -162,24 +157,6 @@ internal static class Tools
             string p = Path.Combine(dir, exe);
             if (File.Exists(p)) return p;
         }
-        return FindInBundledTools(exe);
-    }
-
-    private static string BundledToolsDir => Path.Combine(AppContext.BaseDirectory, "tools");
-
-    /// <summary>
-    /// Last resort for a distribution that bundles everything: a <c>tools</c> folder next to the
-    /// app, searched recursively (the user may tuck things into a subfolder). Deliberately not
-    /// used for AviSynth.dll: the host resolves that through the normal P/Invoke DLL search.
-    /// </summary>
-    private static string? FindInBundledTools(string fileName)
-    {
-        try
-        {
-            if (!Directory.Exists(BundledToolsDir)) return null;
-            return Directory.EnumerateFiles(BundledToolsDir, fileName, SearchOption.AllDirectories).FirstOrDefault();
-        }
-        catch { /* unreadable folder: treat as absent */ }
         return null;
     }
 

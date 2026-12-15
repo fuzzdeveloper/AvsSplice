@@ -142,7 +142,7 @@ public class ProjectSourceTests(ITestOutputHelper output) : IDisposable
 
 /// <summary>
 /// Resolve the app's external tools through its own settings and discovery (saved settings, then
-/// the app folder, PATH and a bundled tools folder) rather than hard-coding one machine's paths.
+/// the app folder and PATH) rather than hard-coding one machine's paths.
 /// Global test state is restored after each lookup.
 /// </summary>
 internal static class TestSourceTools
@@ -162,12 +162,12 @@ internal static class TestSourceTools
         finally { Tools.Settings = saved; }
     }
 
-    /// <summary>Tools shipped in the repo (installer-extras\tools) for tests and the installer.</summary>
+    /// <summary>Tools shipped in the repo (installer-extras) for tests and the installer.</summary>
     private static string? RepoBundled(string fileName)
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
         {
-            string bundled = Path.Combine(d.FullName, "installer-extras", "tools", fileName);
+            string bundled = Path.Combine(d.FullName, "installer-extras", fileName);
             if (File.Exists(bundled)) return bundled;
         }
         return null;

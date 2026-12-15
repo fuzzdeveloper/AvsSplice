@@ -90,7 +90,7 @@ public class WaveformTests
     public async Task Extractor_ExtractsRealMediaAudioAndGroupScriptWithBundledFfmpeg()
     {
         string? repo = FindRepoRoot();
-        string ffmpeg = repo != null ? Path.Combine(repo, "installer-extras", "tools", "ffmpeg.exe") : "";
+        string ffmpeg = repo != null ? Path.Combine(repo, "installer-extras", "ffmpeg.exe") : "";
         string vids = repo != null ? Path.Combine(repo, "vids") : "";
         string video = Path.Combine(vids, "essendon-simulated-kiosk.mp4");
         string audioOnly = Path.Combine(vids, "audio-only.m4a");

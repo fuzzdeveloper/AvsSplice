@@ -18,12 +18,14 @@ abbreviated App/Core paths refer to `src/AvsSplice.App` / `src/AvsSplice.Core`.
   ffprobe; qaac is optional. `ImageSeq.dll` provides `ImageSource` for still images; it is
   always loaded so custom code can use it even without image media.
   `App/StartupRequirements.cs` produces a nonfatal startup warning.
-- `App/Tools.cs`: explicit options → app directory → PATH → recursive bundled tools
-  lookup. Plugin lookup (`ffms2.dll`, `LSMASHSource.dll`, `ImageSeq.dll`) also searches
-  AviSynth autoload directories before PATH, so a bundled plugin next to `AviSynth.dll`
-  wins over a system install and keeps the versions matched. AviSynth.dll uses normal
-  native DLL loading, not bundled-tool discovery. Results are memoized per configured path
-  (`Tools.Refresh()` on settings changes) because generation reads them on every edit.
+- `App/Tools.cs`: explicit options → app directory → PATH. There is no `tools` subfolder
+  lookup: bundled tools ship beside the executables (see packaging below). Plugin lookup
+  (`ffms2.dll`, `LSMASHSource.dll`, `ImageSeq.dll`) also searches AviSynth autoload
+  directories before PATH, so a bundled plugin next to `AviSynth.dll` wins over a system
+  install and keeps the versions matched. AviSynth.dll itself uses normal native DLL
+  loading, so it must sit beside `AvsSplice.App.exe`/`AvsSplice.Host.exe`. Results are
+  memoized per configured path (`Tools.Refresh()` on settings changes) because generation
+  reads them on every edit.
 - `App/AppSettings.cs`: settings/error log/recovery files under `%APPDATA%/AvsSplice`.
   `App/TempDirs.cs`: per-process `%TEMP%/AvsSplice` sessions and stale-session pruning.
 - Profiling the preview pipeline: set `AVSSPLICE_PROFILE=1` before starting the app; the host
@@ -39,7 +41,11 @@ abbreviated App/Core paths refer to `src/AvsSplice.App` / `src/AvsSplice.Core`.
   `artifacts/publish` and compiles `installer/AvsSplice.iss` with Inno Setup 7 or 6.5+,
   producing `AvsSplice-full-<version>-setup.exe`. It supports a recursive publish overlay;
   read the batch file for packaging inputs. Installer is per-user and registers `.avsproj`
-  as an available handler without forcing the Windows default.
+  as an available handler without forcing the Windows default. `installer-extras` is
+  overlaid flat into `{app}`: ffmpeg resolves `avisynth.dll` through the loader's
+  exe-directory rule, so a `tools` subfolder would silently break export and group
+  waveforms wherever AviSynth+ is not installed system-wide. `[InstallDelete]` removes a
+  stale `{app}\tools` left by older full builds.
 - `build-installer-lite.bat <version>` builds the framework-dependent lite installer
   (`AvsSplice-lite-<version>-setup.exe`): no bundled .NET runtime and no
   `installer-extras` (FFmpeg, LSMASH, AviSynth+, VC++ runtimes), published to
