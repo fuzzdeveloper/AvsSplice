@@ -14,10 +14,12 @@
     <Using Include="System.IO" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\src\AvsSplice.Automation.Contracts\AvsSplice.Automation.Contracts.csproj" />
     <ProjectReference Include="..\..\src\AvsSplice.Avs\AvsSplice.Avs.csproj" />
     <ProjectReference Include="..\..\src\AvsSplice.FrameServer\AvsSplice.FrameServer.csproj" />
     <ProjectReference Include="..\..\src\AvsSplice.Host\AvsSplice.Host.csproj" />
     <ProjectReference Include="..\..\src\AvsSplice.Core\AvsSplice.Core.csproj" />
     <ProjectReference Include="..\..\src\AvsSplice.App\AvsSplice.App.csproj" />
+    <ProjectReference Include="..\..\src\AvsSplice.Mcp\AvsSplice.Mcp.csproj" />
   </ItemGroup>
 </Project>

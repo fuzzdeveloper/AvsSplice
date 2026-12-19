@@ -14,7 +14,7 @@ public partial class OptionsDialog : Window
     private readonly AppSettings _settings;
     private readonly List<(TextBox Box, Action<string> Set)> _rows = [];
 
-    internal OptionsDialog(AppSettings settings)
+    internal OptionsDialog(AppSettings settings, bool effectiveAutomation)
     {
         InitializeComponent();
         _settings = settings;
@@ -25,6 +25,7 @@ public partial class OptionsDialog : Window
         AddRow("LSMASHSource.dll", settings.LsmashPath, v => settings.LsmashPath = v, "LSMASHSource.dll|LSMASHSource.dll", () => Detect(s => s.LsmashPath = "", () => Tools.Lsmash) ?? "(plugin autoload)");
         AddRow("ImageSeq.dll", settings.ImageSeqPath, v => settings.ImageSeqPath = v, "ImageSeq.dll|ImageSeq.dll", () => Detect(s => s.ImageSeqPath = "", () => Tools.ImageSeq) ?? "(plugin autoload)");
         AutosaveSecondsBox.Text = settings.AutosaveSeconds.ToString(CultureInfo.InvariantCulture);
+        AutomationEnabledBox.IsChecked = effectiveAutomation || settings.AutomationEnabled;
     }
 
     /// <summary>What auto-detection would find if the setting were cleared.</summary>
@@ -95,6 +96,7 @@ public partial class OptionsDialog : Window
         foreach (var (box, set) in _rows) set(box.Text.Trim().Trim('"'));
         Tools.Refresh(); // re-resolve with the new paths (and pick up tools installed since startup)
         _settings.AutosaveSeconds = autosave;
+        _settings.AutomationEnabled = AutomationEnabledBox.IsChecked == true;
         _settings.Save();
         DialogResult = true;
     }

@@ -104,3 +104,13 @@ Current choices worth preserving, not a feature history or roadmap. Behaviour is
   format: AviSynth fetches frame 0 of every clip it converts (Overlay/Subtitle included) to
   resolve chroma placement, which costs a GOP decode per overlay on long-GOP media. Pixel
   difference is chroma rounding.
+- External automation is an opt-in, current-user named-pipe endpoint in App plus a separate
+  stdio MCP bridge. Keeping the app endpoint MCP-agnostic lets tests and future transports
+  reuse the same JSON commands; discovery files carry only the current-user session token.
+- Automation's first phase is read-only inspection and view control. State queries and frame
+  capture flush pending regeneration; capture writes PNGs to the session temp folder and
+  renders explicit/non-current frames via a separate host so the user's preview is undisturbed.
+  Interactive dialogs are reported, never dismissed, and edits/exports arrive in later phases.
+- Script problems carry structured `TimelineId`/`ItemId` during generator emission rather
+  than reverse-mapping labels/variables in the automation layer; `Group` remains the
+  user-facing label for the UI.

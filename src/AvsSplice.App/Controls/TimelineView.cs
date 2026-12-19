@@ -96,6 +96,8 @@ public sealed class TimelineView : FrameworkElement
 
     public event Action<int>? SeekRequested;
     public event Action? SelectionChanged;
+    /// <summary>Raised when the playhead frame changes (user navigation, edits or undo).</summary>
+    public event Action? PlayheadChanged;
     /// <summary>About to modify the project (take an undo checkpoint). Arg = label.</summary>
     public event Action<string>? EditStarting;
     /// <summary>The project was modified live (during a drag).</summary>
@@ -224,6 +226,7 @@ public sealed class TimelineView : FrameworkElement
             EnsureVisible(value);
             InvalidateVisual();
             UpdateAutomation();
+            PlayheadChanged?.Invoke();
         }
     }
 

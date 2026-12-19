@@ -3,6 +3,7 @@
     <Project Path="src/AvsSplice.App/AvsSplice.App.csproj">
       <Platform Project="x64" />
     </Project>
+    <Project Path="src/AvsSplice.Automation.Contracts/AvsSplice.Automation.Contracts.csproj" />
     <Project Path="src/AvsSplice.Avs/AvsSplice.Avs.csproj" />
     <Project Path="src/AvsSplice.Core/AvsSplice.Core.csproj">
       <Platform Project="x64" />
@@ -13,6 +14,7 @@
     <Project Path="src/AvsSplice.Host/AvsSplice.Host.csproj">
       <Platform Project="x64" />
     </Project>
+    <Project Path="src/AvsSplice.Mcp/AvsSplice.Mcp.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/AvsSplice.Tests/AvsSplice.Tests.csproj">

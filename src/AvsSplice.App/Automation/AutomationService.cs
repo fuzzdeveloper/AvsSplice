@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 fuzzdeveloper
+
+using System.Text.Json;
+using System.Windows.Threading;
+using AvsSplice.Automation.Contracts;
+
+namespace AvsSplice.App.Automation;
+
+internal sealed class AutomationCommandException : Exception
+{
+    public string Code { get; }
+    public object? Details { get; }
+
+    public AutomationCommandException(string code, string message, object? details = null) : base(message)
+    {
+        Code = code;
+        Details = details;
+    }
+}
+
+/// <summary>Serialises automation commands onto the WPF UI thread and adapts them to MainWindow.</summary>
+internal sealed class AutomationService
+{
+    private readonly MainWindow _window;
+
+    public AutomationService(MainWindow window) => _window = window;
+
+    public Task<AutomationResponse> ExecuteAsync(string requestId, string method, JsonElement? parameters,
+        CancellationToken cancellationToken = default)
+    {
+        if (_window.Dispatcher.HasShutdownStarted || _window.Dispatcher.HasShutdownFinished)
+            return Task.FromResult(AutomationResponse.Failure(requestId, AutomationProtocol.ErrorCodes.Unavailable,
+                "The editor is closing."));
+
+        return RunOnUiThreadAsync(async () =>
+        {
+            try
+            {
+                var data = await DispatchAsync(method, parameters, cancellationToken).ConfigureAwait(true);
+                return AutomationResponse.SuccessElement(requestId, data);
+            }
+            catch (AutomationCommandException ex)
+            {
+                return AutomationResponse.Failure(requestId, ex.Code, ex.Message, ex.Details);
+            }
+            catch (JsonException ex)
+            {
+                return AutomationResponse.Failure(requestId, AutomationProtocol.ErrorCodes.InvalidParams, ex.Message);
+            }
+            catch (Exception ex)
+            {
+                App.Log($"Automation command {method}: {ex}");
+                return AutomationResponse.Failure(requestId, AutomationProtocol.ErrorCodes.InternalError, ex.Message);
+            }
+        });
+    }
+
+    private Task<AutomationResponse> RunOnUiThreadAsync(Func<Task<AutomationResponse>> action)
+    {
+        if (_window.Dispatcher.CheckAccess()) return action();
+        var tcs = new TaskCompletionSource<AutomationResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var operation = _window.Dispatcher.InvokeAsync(async () =>
+            {
+                try { tcs.TrySetResult(await action().ConfigureAwait(true)); }
+                catch (Exception ex) { tcs.TrySetException(ex); }
+            }, DispatcherPriority.Normal);
+            operation.Task.ContinueWith(t =>
+            {
+                if (t.IsFaulted) tcs.TrySetException(t.Exception!);
+                else if (t.IsCanceled) tcs.TrySetCanceled();
+            }, TaskScheduler.Default);
+        }
+        catch (Exception ex)
+        {
+            tcs.TrySetException(ex);
+        }
+        return tcs.Task;
+    }
+
+    private async Task<JsonElement> DispatchAsync(string method, JsonElement? parameters, CancellationToken cancellationToken)
+    {
+        switch (method)
+        {
+            case AutomationProtocol.Methods.GetState:
+            {
+                var p = ParamsObject(parameters);
+                RejectUnknownParams(p, "include");
+                List<string>? include = null;
+                if (TryProperty(p, "include", out var inc))
+                {
+                    if (inc.ValueKind == JsonValueKind.Null) include = null;
+                    else if (inc.ValueKind == JsonValueKind.Array)
+                    {
+                        include = new List<string>();
+                        foreach (var item in inc.EnumerateArray())
+                        {
+                            if (item.ValueKind != JsonValueKind.String)
+                                throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, "include entries must be strings.");
+                            include.Add(item.GetString()!);
+                        }
+                    }
+                    else throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, "include must be an array of section names.");
+                }
+                return ToElement(await _window.AutomationGetStateAsync(include?.ToArray()).ConfigureAwait(true));
+            }
+            case AutomationProtocol.Methods.GetProject:
+                RejectUnknownParams(parameters);
+                return _window.AutomationGetProjectJson();
+            case AutomationProtocol.Methods.DescribeOperations:
+            {
+                RejectUnknownParams(parameters, "category", "operation");
+                string? category = OptionalString(parameters, "category");
+                if (category != null)
+                {
+                    string norm = category.Trim().ToLowerInvariant();
+                    if (norm is not ("project" or "main" or "overlay" or "text" or "audio" or "motion"))
+                        throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                            $"Unknown operation category '{category}'. Use project, main, overlay, text, audio or motion.");
+                    category = norm;
+                }
+                string? operation = OptionalString(parameters, "operation");
+                if (operation != null)
+                {
+                    operation = operation.Trim();
+                    if (operation.Length == 0)
+                        throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                            "operation must not be empty.");
+                }
+                var catalog = OperationCatalog.Describe(category, operation);
+                if (operation != null && catalog.Operations.Count == 0)
+                    throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                        category == null
+                            ? $"Unknown operation '{operation}'."
+                            : $"Operation '{operation}' was not found in category '{category}'.");
+                return ToElement(catalog);
+            }
+            case AutomationProtocol.Methods.Validate:
+            {
+                RejectUnknownParams(parameters, "timelineId");
+                return ToElement(_window.AutomationValidate(OptionalString(parameters, "timelineId")));
+            }
+            case AutomationProtocol.Methods.GetScript:
+            {
+                RejectUnknownParams(parameters, "timelineId", "offset", "limit");
+                string? timelineId = OptionalString(parameters, "timelineId");
+                int offset = OptionalInt(parameters, "offset", 0, minimum: 0);
+                int limit = OptionalInt(parameters, "limit", 0, minimum: 0);
+                return ToElement(_window.AutomationGetScript(timelineId, offset, limit));
+            }
+            case AutomationProtocol.Methods.CaptureFrame:
+            {
+                var p = ParamsObject(parameters);
+                RejectUnknownParams(p, "frame", "timelineId", "maxWidth", "includeImage");
+                int? frame = null;
+                if (TryProperty(p, "frame", out var fr) && fr.ValueKind != JsonValueKind.Null)
+                {
+                    if (fr.ValueKind != JsonValueKind.Number || !fr.TryGetInt32(out int f))
+                        throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, "frame must be an integer.");
+                    if (f < 0)
+                        throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, "frame must be >= 0.");
+                    frame = f;
+                }
+                string? timelineId = OptionalString(parameters, "timelineId");
+                int maxWidth = OptionalInt(parameters, "maxWidth", 0, minimum: 0);
+                // includeImage is a bridge-side presentation choice; accepted and ignored here.
+                var result = await _window.AutomationCaptureFrameAsync(frame, timelineId, maxWidth, cancellationToken).ConfigureAwait(true);
+                return ToElement(result);
+            }
+            case AutomationProtocol.Methods.SetView:
+            {
+                RejectUnknownParams(parameters, "tab", "simpleMode");
+                string? tab = OptionalString(parameters, "tab");
+                bool? simpleMode = OptionalBool(parameters, "simpleMode");
+                if (tab == null && simpleMode == null)
+                    throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, "Provide tab and/or simpleMode.");
+                if (tab != null && tab is not ("preview" or "script" or "source"))
+                    throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                        "tab must be preview, script or source.");
+                return ToElement(_window.AutomationSetView(tab, simpleMode));
+            }
+            default:
+                throw new AutomationCommandException(AutomationProtocol.ErrorCodes.UnknownMethod,
+                    $"Unknown automation method '{method}'.", new { method });
+        }
+    }
+
+    private static void RejectUnknownParams(JsonElement? parameters, params string[] allowed)
+    {
+        var p = ParamsObject(parameters);
+        if (p is not { ValueKind: JsonValueKind.Object } obj) return;
+        foreach (var property in obj.EnumerateObject())
+        {
+            if (allowed.Contains(property.Name, StringComparer.Ordinal)) continue;
+            string message = allowed.Length == 0
+                ? $"Unknown parameter '{property.Name}'. This method accepts no parameters."
+                : $"Unknown parameter '{property.Name}'. Allowed parameters: {string.Join(", ", allowed)}.";
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, message);
+        }
+    }
+
+    private static JsonElement ToElement(object value) =>
+        JsonSerializer.SerializeToElement(value, AutomationProtocol.Json);
+
+    private static JsonElement? ParamsObject(JsonElement? parameters)
+    {
+        if (parameters is not { } p || p.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return null;
+        if (p.ValueKind != JsonValueKind.Object)
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, "params must be a JSON object.");
+        return p;
+    }
+
+    private static bool TryProperty(JsonElement? parameters, string name, out JsonElement value)
+    {
+        if (parameters is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty(name, out value))
+            return true;
+        value = default;
+        return false;
+    }
+
+    private static string? OptionalString(JsonElement? parameters, string name)
+    {
+        if (!TryProperty(parameters, name, out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        if (v.ValueKind != JsonValueKind.String)
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, $"{name} must be a string.");
+        return v.GetString();
+    }
+
+    private static int OptionalInt(JsonElement? parameters, string name, int fallback, int minimum)
+    {
+        if (!TryProperty(parameters, name, out var v) || v.ValueKind == JsonValueKind.Null) return fallback;
+        if (v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out int n))
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, $"{name} must be an integer.");
+        if (n < minimum)
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, $"{name} must be >= {minimum}.");
+        return n;
+    }
+
+    private static bool? OptionalBool(JsonElement? parameters, string name)
+    {
+        if (!TryProperty(parameters, name, out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        if (v.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, $"{name} must be a boolean.");
+        return v.GetBoolean();
+    }
+}

@@ -139,6 +139,7 @@ public partial class MainWindow
     {
         SetProject(pending.Project, pending.OriginalPath);
         _dirty = true;
+        TouchProject();
         AdoptAutosave(pending.FilePath);
         int missing = FlagMissingMedia();
         UpdateTitle();

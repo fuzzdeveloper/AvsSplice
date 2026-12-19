@@ -1,0 +1,483 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 fuzzdeveloper
+
+using System.IO;
+using System.Text.Json;
+using AvsSplice.Automation.Contracts;
+using ModelContextProtocol.Protocol;
+
+namespace AvsSplice.Mcp;
+
+/// <summary>
+/// Stateful MCP tool implementation: discovers live editor instances, resolves the target
+/// instance (per-call override, sticky selection, or the only live instance), forwards
+/// commands to the app's named-pipe endpoint and adapts results (including PNG image content).
+/// </summary>
+public sealed class BridgeSession
+{
+    private readonly string _instancesFolder;
+    private readonly object _gate = new();
+    private string? _selectedInstanceId;
+
+    public BridgeSession(string? instancesFolder = null) =>
+        _instancesFolder = instancesFolder ?? AutomationDiscoveryStore.DefaultInstancesFolder;
+
+    public string InstancesFolder => _instancesFolder;
+
+    public string? SelectedInstanceId
+    {
+        get { lock (_gate) return _selectedInstanceId; }
+    }
+
+    public async Task<CallToolResult> CallToolAsync(string name, IDictionary<string, JsonElement>? arguments,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var args = new ToolArguments(arguments);
+            return name switch
+            {
+                "list_instances" => await ListInstancesAsync(args, cancellationToken).ConfigureAwait(false),
+                "select_instance" => await SelectInstanceAsync(args, cancellationToken).ConfigureAwait(false),
+                "get_state" => await GetStateAsync(args, cancellationToken).ConfigureAwait(false),
+                "get_project" => await ForwardSimpleAsync(args, AutomationProtocol.Methods.GetProject, null, cancellationToken).ConfigureAwait(false),
+                "describe_operations" => await DescribeOperationsAsync(args, cancellationToken).ConfigureAwait(false),
+                "validate" => await ValidateAsync(args, cancellationToken).ConfigureAwait(false),
+                "get_script" => await GetScriptAsync(args, cancellationToken).ConfigureAwait(false),
+                "capture_frame" => await CaptureFrameAsync(args, cancellationToken).ConfigureAwait(false),
+                "set_view" => await SetViewAsync(args, cancellationToken).ConfigureAwait(false),
+                _ => ErrorResult("unknownTool", $"Unknown tool '{name}'. Available tools: list_instances, select_instance, get_state, get_project, describe_operations, validate, get_script, capture_frame, set_view."),
+            };
+        }
+        catch (ToolArgumentException ex)
+        {
+            return ErrorResult(AutomationProtocol.ErrorCodes.InvalidParams, ex.Message);
+        }
+        catch (BridgeTargetException ex)
+        {
+            string? defaultId = EffectiveDefaultId(ex.Live);
+            return ErrorResult(ex.Code, ex.Message, new
+            {
+                instances = ex.Live.Select(i => InstanceSummary(i.Info, i.Info.InstanceId == defaultId)).ToList(),
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return ErrorResult(AutomationProtocol.ErrorCodes.InternalError, ex.Message);
+        }
+    }
+
+    // ---- Bridge-only tools --------------------------------------------------------------
+
+    private async Task<CallToolResult> ListInstancesAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown();
+        var live = await GetLiveInstancesAsync(ct).ConfigureAwait(false);
+        string? selected = SelectedInstanceId;
+        if (selected != null && live.All(i => i.Info.InstanceId != selected))
+        {
+            lock (_gate) _selectedInstanceId = null;
+            selected = null;
+        }
+        string? defaultId = EffectiveDefaultId(live);
+        var items = live.Select(i => InstanceSummary(i.Info, DefaultFlag: i.Info.InstanceId == defaultId)).ToList();
+        return SuccessResult(new
+        {
+            instances = items,
+            selectedInstanceId = selected,
+            defaultInstanceId = defaultId,
+        });
+    }
+
+    private async Task<CallToolResult> SelectInstanceAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("instanceId");
+        string instanceId = args.RequireString("instanceId");
+        var live = await GetLiveInstancesAsync(ct).ConfigureAwait(false);
+        var match = live.FirstOrDefault(i => i.Info.InstanceId == instanceId);
+        if (match == null)
+        {
+            return ErrorResult("instanceNotFound",
+                $"No live AvsSplice instance has instanceId '{instanceId}'. Call list_instances to see live instances.",
+                InstanceListDetails(live));
+        }
+        lock (_gate) _selectedInstanceId = instanceId;
+        return SuccessResult(new
+        {
+            selectedInstanceId = instanceId,
+            defaultInstanceId = instanceId,
+            instance = InstanceSummary(match.Info, DefaultFlag: true),
+        });
+    }
+
+    // ---- Forwarded inspection tools -----------------------------------------------------
+
+    private async Task<CallToolResult> GetStateAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("include", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        var payload = new Dictionary<string, object?>();
+        if (args.TryGetArray("include", out var include)) payload["include"] = include;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.GetState, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> DescribeOperationsAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("category", "operation", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        string? category = args.OptionalString("category");
+        string? operation = args.OptionalString("operation");
+        var payload = new Dictionary<string, object?>();
+        if (category != null) payload["category"] = category;
+        if (operation != null) payload["operation"] = operation;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.DescribeOperations, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> ValidateAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("timelineId", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        string? timelineId = args.OptionalString("timelineId");
+        var payload = new Dictionary<string, object?>();
+        if (timelineId != null) payload["timelineId"] = timelineId;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.Validate, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> GetScriptAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("timelineId", "offset", "limit", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        string? timelineId = args.OptionalString("timelineId");
+        int? offset = args.OptionalInt("offset", minimum: 0);
+        int? limit = args.OptionalInt("limit", minimum: 0);
+        var payload = new Dictionary<string, object?>();
+        if (timelineId != null) payload["timelineId"] = timelineId;
+        if (offset != null) payload["offset"] = offset;
+        if (limit != null) payload["limit"] = limit;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.GetScript, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> SetViewAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("tab", "simpleMode", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        string? tab = args.OptionalString("tab");
+        bool? simpleMode = args.OptionalBool("simpleMode");
+        if (tab == null && simpleMode == null)
+            throw new ToolArgumentException("Provide tab and/or simpleMode.");
+        var payload = new Dictionary<string, object?>();
+        if (tab != null) payload["tab"] = tab;
+        if (simpleMode != null) payload["simpleMode"] = simpleMode;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.SetView, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> CaptureFrameAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("frame", "timelineId", "maxWidth", "includeImage", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        string? timelineId = args.OptionalString("timelineId");
+        int? frame = args.OptionalInt("frame", minimum: 0);
+        int? maxWidthArg = args.OptionalInt("maxWidth", minimum: 0);
+        bool includeImage = args.OptionalBool("includeImage") ?? true;
+        int maxWidth = maxWidthArg ?? (includeImage ? 1280 : 0);
+        var payload = new Dictionary<string, object?>
+        {
+            ["maxWidth"] = maxWidth,
+        };
+        if (frame != null) payload["frame"] = frame;
+        if (timelineId != null) payload["timelineId"] = timelineId;
+
+        var response = await SendToAppAsync(instanceId, AutomationProtocol.Methods.CaptureFrame, payload, ct).ConfigureAwait(false);
+        if (!response.Ok)
+            return ErrorResultFromResponse(response);
+
+        var result = new List<ContentBlock>
+        {
+            new TextContentBlock { Text = SerializeEnvelope(response) },
+        };
+        if (includeImage)
+        {
+            string? path = null;
+            try
+            {
+                if (response.Data is { } data && data.ValueKind == JsonValueKind.Object &&
+                    data.TryGetProperty("path", out var p) && p.ValueKind == JsonValueKind.String)
+                    path = p.GetString();
+            }
+            catch { /* handled below */ }
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
+                return ErrorResult(AutomationProtocol.ErrorCodes.CaptureFailed,
+                    $"The app returned a capture but the PNG file was not readable: {path ?? "(no path)"}.",
+                    response.Data);
+            byte[] bytes;
+            try { bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false); }
+            catch (Exception ex)
+            {
+                return ErrorResult(AutomationProtocol.ErrorCodes.CaptureFailed,
+                    $"Could not read capture image '{path}': {ex.Message}.", response.Data);
+            }
+            result.Add(ImageContentBlock.FromBytes(bytes, "image/png"));
+        }
+        return new CallToolResult
+        {
+            Content = result,
+            StructuredContent = JsonSerializer.SerializeToElement(Envelope(response), AutomationProtocol.Json),
+        };
+    }
+
+    private async Task<CallToolResult> ForwardSimpleAsync(ToolArguments args, string method,
+        Dictionary<string, object?>? payload, CancellationToken ct)
+    {
+        args.RejectUnknown("instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        return await ForwardAsync(instanceId, method, payload ?? new Dictionary<string, object?>(), ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> ForwardAsync(string? instanceIdOverride, string method,
+        Dictionary<string, object?> payload, CancellationToken ct)
+    {
+        var response = await SendToAppAsync(instanceIdOverride, method, payload, ct).ConfigureAwait(false);
+        return response.Ok ? SuccessResultFromResponse(response) : ErrorResultFromResponse(response);
+    }
+
+    private async Task<AutomationResponse> SendToAppAsync(string? instanceIdOverride, string method,
+        Dictionary<string, object?> payload, CancellationToken ct)
+    {
+        var live = await GetLiveInstancesAsync(ct).ConfigureAwait(false);
+        var target = ResolveTarget(live, instanceIdOverride)
+            ?? throw new BridgeTargetException(live);
+
+        try
+        {
+            using var client = await AutomationClient.ConnectAsync(target.Info, cancellationToken: ct).ConfigureAwait(false);
+            return await client.SendRequestAsync(method, payload, ct).ConfigureAwait(false);
+        }
+        catch (AutomationClientException ex)
+        {
+            if (!AutomationDiscoveryStore.IsProcessRunning(target.Info.Pid))
+                AutomationDiscoveryStore.TryDeleteStaleIfProcessGone(target.Path, target.Info);
+            return AutomationResponse.Failure("", ex.Code, ex.Message, ex.Details);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return AutomationResponse.Failure("", AutomationProtocol.ErrorCodes.Unavailable,
+                $"Could not reach AvsSplice instance {target.Info.InstanceId}: {ex.Message}");
+        }
+    }
+
+    // ---- Discovery and selection --------------------------------------------------------
+
+    private sealed record LiveInstance(string Path, AutomationDiscoveryInfo Info);
+
+    private async Task<List<LiveInstance>> GetLiveInstancesAsync(CancellationToken ct)
+    {
+        var result = new List<LiveInstance>();
+        foreach (var (file, info) in AutomationDiscoveryStore.ReadAll(_instancesFolder))
+        {
+            if (AutomationDiscoveryStore.TryDeleteStaleIfProcessGone(file, info)) continue;
+            try
+            {
+                using var probe = await AutomationClient.ConnectAsync(info, TimeSpan.FromMilliseconds(1200),
+                    "AvsSplice.Mcp-discover", ct).ConfigureAwait(false);
+                result.Add(new LiveInstance(file, info));
+            }
+            catch (OperationCanceledException) { throw; }
+            catch
+            {
+                // Process is still alive (or PID was reused): do not delete another live app's
+                // record just because its pipe did not answer this probe.
+            }
+        }
+        return result
+            .OrderByDescending(i => i.Info.StartedUtc)
+            .ThenBy(i => i.Info.InstanceId, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private LiveInstance? ResolveTarget(List<LiveInstance> live, string? instanceIdOverride)
+    {
+        if (instanceIdOverride != null)
+        {
+            var explicitTarget = live.FirstOrDefault(i => i.Info.InstanceId == instanceIdOverride);
+            if (explicitTarget == null)
+                throw new BridgeTargetException(live, "instanceNotFound",
+                    $"No live AvsSplice instance has instanceId '{instanceIdOverride}'.");
+            return explicitTarget;
+        }
+        string? selected = SelectedInstanceId;
+        if (selected != null)
+        {
+            var sticky = live.FirstOrDefault(i => i.Info.InstanceId == selected);
+            if (sticky != null) return sticky;
+            lock (_gate) _selectedInstanceId = null;
+        }
+        if (live.Count == 1) return live[0];
+        if (live.Count == 0)
+            throw new BridgeTargetException(live, "noInstances",
+                "No live AvsSplice instance with the automation endpoint is available. Start AvsSplice with --automation or enable Options → Enable local AI automation endpoint.");
+        throw new BridgeTargetException(live, "ambiguousInstance",
+            "Several live AvsSplice instances are available. Pass instanceId or call select_instance first.");
+    }
+
+    private string? EffectiveDefaultId(List<LiveInstance> live)
+    {
+        string? selected = SelectedInstanceId;
+        if (selected != null && live.Any(i => i.Info.InstanceId == selected)) return selected;
+        return live.Count == 1 ? live[0].Info.InstanceId : null;
+    }
+
+    private object InstanceListDetails(List<LiveInstance> live)
+    {
+        string? defaultId = EffectiveDefaultId(live);
+        return new
+        {
+            instances = live.Select(i => InstanceSummary(i.Info, i.Info.InstanceId == defaultId)).ToList(),
+        };
+    }
+
+    private static object InstanceSummary(AutomationDiscoveryInfo info, bool DefaultFlag) => new
+    {
+        instanceId = info.InstanceId,
+        pid = info.Pid,
+        appVersion = info.AppVersion,
+        protocolVersion = info.ProtocolVersion,
+        projectPath = info.ProjectPath,
+        projectTitle = info.ProjectTitle,
+        startedUtc = info.StartedUtc,
+        @default = DefaultFlag,
+    };
+
+    // ---- Result formatting --------------------------------------------------------------
+
+    private static object Envelope(AutomationResponse response) => response.Ok
+        ? new { ok = true, data = response.Data }
+        : new
+        {
+            ok = false,
+            error = new
+            {
+                code = response.Error?.Code ?? AutomationProtocol.ErrorCodes.InternalError,
+                message = response.Error?.Message ?? "Automation command failed.",
+                details = response.Error?.Details,
+            },
+        };
+
+    private static string SerializeEnvelope(AutomationResponse response) =>
+        JsonSerializer.Serialize(Envelope(response), AutomationProtocol.JsonIndented);
+
+    private static CallToolResult SuccessResult(object data) =>
+        SuccessResultFromResponse(AutomationResponse.Success("", data));
+
+    private static CallToolResult SuccessResultFromResponse(AutomationResponse response)
+    {
+        var json = JsonSerializer.SerializeToElement(Envelope(response), AutomationProtocol.Json);
+        return new CallToolResult
+        {
+            Content = [new TextContentBlock { Text = JsonSerializer.Serialize(Envelope(response), AutomationProtocol.JsonIndented) }],
+            StructuredContent = json,
+        };
+    }
+
+    private static CallToolResult ErrorResult(string code, string message, object? details = null) =>
+        ErrorResultFromResponse(AutomationResponse.Failure("", code, message, details));
+
+    private static CallToolResult ErrorResultFromResponse(AutomationResponse response)
+    {
+        var envelope = Envelope(response);
+        return new CallToolResult
+        {
+            IsError = true,
+            Content = [new TextContentBlock { Text = JsonSerializer.Serialize(envelope, AutomationProtocol.JsonIndented) }],
+            StructuredContent = JsonSerializer.SerializeToElement(envelope, AutomationProtocol.Json),
+        };
+    }
+
+    private sealed class ToolArgumentException(string message) : Exception(message);
+
+    private sealed class BridgeTargetException : Exception
+    {
+        public BridgeTargetException(List<LiveInstance> live, string code = "noInstances", string message = "No live AvsSplice instance is available.")
+            : base(message)
+        {
+            Live = live;
+            Code = code;
+        }
+
+        public List<LiveInstance> Live { get; }
+        public string Code { get; }
+    }
+
+    private sealed class ToolArguments(IDictionary<string, JsonElement>? values)
+    {
+        private readonly IDictionary<string, JsonElement> _values = values ?? new Dictionary<string, JsonElement>();
+
+        public void RejectUnknown(params string[] allowed)
+        {
+            foreach (string key in _values.Keys)
+            {
+                if (!allowed.Contains(key, StringComparer.Ordinal))
+                    throw new ToolArgumentException($"Unknown argument '{key}'. Expected: {string.Join(", ", allowed)}.");
+            }
+        }
+
+        private bool TryPresent(string name, out JsonElement value)
+        {
+            if (_values.TryGetValue(name, out value) && value.ValueKind != JsonValueKind.Null) return true;
+            value = default;
+            return false;
+        }
+
+        public string RequireString(string name)
+        {
+            if (!TryPresent(name, out var value))
+                throw new ToolArgumentException($"{name} is required and must be a string.");
+            if (value.ValueKind != JsonValueKind.String)
+                throw new ToolArgumentException($"{name} must be a string.");
+            return value.GetString()!;
+        }
+
+        public string? OptionalString(string name)
+        {
+            if (!TryPresent(name, out var value)) return null;
+            if (value.ValueKind != JsonValueKind.String)
+                throw new ToolArgumentException($"{name} must be a string.");
+            return value.GetString();
+        }
+
+        public int? OptionalInt(string name, int minimum)
+        {
+            if (!TryPresent(name, out var value)) return null;
+            if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int n))
+                throw new ToolArgumentException($"{name} must be an integer.");
+            if (n < minimum) throw new ToolArgumentException($"{name} must be >= {minimum}.");
+            return n;
+        }
+
+        public bool? OptionalBool(string name)
+        {
+            if (!TryPresent(name, out var value)) return null;
+            if (value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new ToolArgumentException($"{name} must be a boolean.");
+            return value.GetBoolean();
+        }
+
+        public bool TryGetArray(string name, out List<string> list)
+        {
+            list = [];
+            if (!TryPresent(name, out var value)) return false;
+            if (value.ValueKind != JsonValueKind.Array)
+                throw new ToolArgumentException($"{name} must be an array of strings.");
+            foreach (var item in value.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String)
+                    throw new ToolArgumentException($"{name} entries must be strings.");
+                list.Add(item.GetString()!);
+            }
+            return true;
+        }
+    }
+}

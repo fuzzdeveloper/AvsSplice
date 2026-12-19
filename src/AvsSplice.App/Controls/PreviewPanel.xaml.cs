@@ -29,6 +29,9 @@ public sealed record PreviewDragTarget(
 /// current position so a left-click there starts a move; right-click deletion remains available.</summary>
 public sealed record PreviewKeyframeNode(int Frame, Point Position, bool Current, bool CanSeek = true);
 
+/// <summary>A copy of the frame currently presented in the preview (top-down BGRA).</summary>
+internal sealed record PresentedFrameData(int Frame, int Width, int Height, byte[] Bgra);
+
 /// <summary>Video preview + transport bound to a <see cref="PreviewEngine"/> (one host process).</summary>
 public partial class PreviewPanel : UserControl
 {
@@ -94,6 +97,21 @@ public partial class PreviewPanel : UserControl
     public ScriptInfo? Info => _info;
     public int CurrentFrame => _currentFrame;
     public bool IsPlaying => _engine.IsPlaying;
+
+    /// <summary>Copies the last frame presented in the picture area, without decoding or moving anything.</summary>
+    internal bool TryCapturePresentedFrame(out PresentedFrameData frame)
+    {
+        frame = null!;
+        if (_info is not { HasVideo: true } info || _bitmap == null ||
+            ErrorPanel.Visibility == Visibility.Visible || Placeholder.Visibility == Visibility.Visible)
+            return false;
+        int w = _bitmap.PixelWidth, h = _bitmap.PixelHeight;
+        if (w <= 0 || h <= 0 || w != info.Width || h != info.Height) return false;
+        var data = new byte[w * 4 * h];
+        _bitmap.CopyPixels(data, w * 4, 0);
+        frame = new PresentedFrameData(_currentFrame, w, h, data);
+        return true;
+    }
 
     /// <summary>Raised when the preview speed actually changes (keyboard or menu).</summary>
     public event Action<float>? PlaybackRateChanged;

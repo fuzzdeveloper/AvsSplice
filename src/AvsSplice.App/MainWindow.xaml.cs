@@ -44,7 +44,7 @@ public partial class MainWindow : Window
         _ = Task.Run(() => TempDirs.PruneStaleSessions(TempDirs.Root, Environment.ProcessId, TempDirs.IsProcessRunning));
 
         _regenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-        _regenTimer.Tick += (_, _) => { _regenTimer.Stop(); RegenerateTimeline(); };
+        _regenTimer.Tick += (_, _) => { _regenTimer.Stop(); _ = RegenerateTimeline(); };
         InitAutosave();
 
         _waveforms = new WaveformCache(
@@ -70,8 +70,9 @@ public partial class MainWindow : Window
         RebuildRecentMenu();
 
         Timeline.SeekRequested += OnTimelineSeek;
-        Timeline.SelectionChanged += () => { DropMediaHighlightForTimelinePick(); RefreshInspector(); UpdateGroupButtons(); UpdateClipboardMenu(); };
-        Timeline.MultiSelectionChanged += () => { RefreshInspector(); UpdateGroupButtons(); UpdateClipboardMenu(); };
+        Timeline.PlayheadChanged += TouchView;
+        Timeline.SelectionChanged += () => { TouchView(); DropMediaHighlightForTimelinePick(); RefreshInspector(); UpdateGroupButtons(); UpdateClipboardMenu(); };
+        Timeline.MultiSelectionChanged += () => { TouchView(); RefreshInspector(); UpdateGroupButtons(); UpdateClipboardMenu(); };
         Timeline.EditStarting += label => Checkpoint(label);
         Timeline.Edited += () => ProjectChanged(regenerate: false);
         Timeline.EditCompleted += ScheduleRegenerate;
@@ -84,7 +85,7 @@ public partial class MainWindow : Window
 
         Inspector.Attach(this);
         MediaBin.Attach(this);
-        MediaBin.SelectionChanged += () => { RefreshMediaInfo(); UpdateSourceTab(); };
+        MediaBin.SelectionChanged += () => { TouchView(); RefreshMediaInfo(); UpdateSourceTab(); };
         PreviewKeyDown += OnPreviewKeyDown;
         Activated += (_, _) => QueueMediaFileCheck();
         Closing += OnClosing;
@@ -93,16 +94,26 @@ public partial class MainWindow : Window
         ContentRendered += OnFirstContentRendered;
         Loaded += (_, _) =>
         {
+            var args = Environment.GetCommandLineArgs();
+            bool automationFlag = args.Skip(1).Any(a => a.Equals("--automation", StringComparison.OrdinalIgnoreCase));
+            if (automationFlag) _automationCliFlag = true;
             if (StartupRequirements.Check() is { } warning)
                 MessageBox.Show(this, warning, "Missing requirements", MessageBoxButton.OK, MessageBoxImage.Warning);
-            ChooseInitialMode();
-            SetProject(new Project { Settings = Tools.DefaultProjectSettings() }, null);
-            var args = Environment.GetCommandLineArgs();
-            if (args.Length > 1 && File.Exists(args[1]))
+            if (automationFlag && _settings.SimpleMode == null)
             {
-                if (IsProjectPath(args[1])) OpenProject(args[1]);
-                else ImportMedia([args[1]]);
+                _settings.SimpleMode = false;
+                ApplySimpleMode();
             }
+            else ChooseInitialMode();
+            SetProject(new Project { Settings = Tools.DefaultProjectSettings() }, null);
+            var initialFile = args.Skip(1).FirstOrDefault(a =>
+                !a.Equals("--automation", StringComparison.OrdinalIgnoreCase) && File.Exists(a));
+            if (initialFile != null)
+            {
+                if (IsProjectPath(initialFile)) OpenProject(initialFile);
+                else ImportMedia([initialFile]);
+            }
+            InitAutomation();
         }; // Recovery waits for ContentRendered, so a command-line open has happened by then.
     }
 
@@ -114,6 +125,7 @@ public partial class MainWindow : Window
         if (_mode != mode)
         {
             _mode = mode;
+            TouchView();
             Preview.SetDragTarget(null);
             if (mode == PreviewMode.Source)
             {
@@ -135,6 +147,7 @@ public partial class MainWindow : Window
     private void OnCenterTabChanged(object sender, SelectionChangedEventArgs e)
     {
         if (e.Source != CenterTabs || _selectingPreviewTab) return;
+        TouchView();
         if (PreviewTab.IsSelected) ShowTimeline();
         else if (SourceTab.IsSelected) ShowSelectedSource();
         else Preview.Stop(); // no playback behind the Script tab
@@ -147,11 +160,19 @@ public partial class MainWindow : Window
         SetMode(PreviewMode.Timeline);
         if (switching) _openTimelineScript = null; // force reopen
         if (frame >= 0) _modeFrames[PreviewMode.Timeline] = frame;
-        RegenerateTimeline();
+        TouchView();
+        _ = RegenerateTimeline();
     }
 
     /// <summary>Regenerates the script and reloads the preview if it changed (keeping the current frame).</summary>
-    private async void RegenerateTimeline()
+    private Task RegenerateTimeline()
+    {
+        var task = RegenerateTimelineAsync();
+        _previewReloadTask = task;
+        return task;
+    }
+
+    private async Task RegenerateTimelineAsync()
     {
         _regenTimer.Stop();
         var profile = Profile.Start();
@@ -290,7 +311,7 @@ public partial class MainWindow : Window
         _openTimelineScript = null;
         if (SourceTab.IsSelected && _sourceMedia != null)
             ShowSource(_sourceMedia, _sourceSegment, keepFrame: Preview.CurrentFrame);
-        else RegenerateTimeline();
+        else _ = RegenerateTimeline();
     }
 
     // ---- Keyboard ------------------------------------------------------------------------------
@@ -457,13 +478,15 @@ public partial class MainWindow : Window
 
     private void OnOptions(object sender, RoutedEventArgs e)
     {
-        if (new Dialogs.OptionsDialog(_settings) { Owner = this }.ShowDialog() == true)
+        if (new Dialogs.OptionsDialog(_settings, AutomationRequested) { Owner = this }.ShowDialog() == true)
         {
+            _automationCliFlag = false;
             ApplyAutosaveInterval();
+            SyncAutomationServer();
             _openTimelineScript = null;
             _waveforms.Clear();
             _waveforms.SyncTimeline(_project, CurrentTimeline);
-            RegenerateTimeline();
+            _ = RegenerateTimeline();
         }
     }
 
@@ -547,6 +570,7 @@ public partial class MainWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        StopAutomationServer();
         _autosaveTimer.Stop();
         _settings.Save();
         Preview.Shutdown();

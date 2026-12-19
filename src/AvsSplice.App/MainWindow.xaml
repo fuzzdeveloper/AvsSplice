@@ -109,6 +109,9 @@
         <Border DockPanel.Dock="Bottom" Background="#FF2D2D30" Padding="8,3">
             <DockPanel>
                 <TextBlock x:Name="StatusRight" DockPanel.Dock="Right" Foreground="#FFDDDDDD" />
+                <TextBlock x:Name="AutomationStatus" DockPanel.Dock="Right" Margin="0,0,14,0"
+                           Foreground="#FFF7B64B" FontWeight="SemiBold" Visibility="Collapsed"
+                           AutomationProperties.AutomationId="AutomationStatus" />
                 <TextBlock x:Name="StatusText" Foreground="#FFDDDDDD" TextTrimming="CharacterEllipsis" />
             </DockPanel>
         </Border>

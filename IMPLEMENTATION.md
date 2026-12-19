@@ -14,6 +14,10 @@ abbreviated App/Core paths refer to `src/AvsSplice.App` / `src/AvsSplice.Core`.
 - Run `src/AvsSplice.App/bin/x64/Debug/net10.0-windows/AvsSplice.App.exe`
   with an optional project/media argument. Close App/Host before rebuilding locked DLLs;
   in Git Bash: `taskkill //F //IM AvsSplice.App.exe //IM AvsSplice.Host.exe`.
+- Live automation: launch App with `--automation` (or enable the endpoint in Options) and
+  run `src/AvsSplice.Mcp/bin/Debug/net10.0/AvsSplice.Mcp.exe` as a stdio MCP server.
+  Discovery records live under `%APPDATA%/AvsSplice/automation/instances`; tests can
+  override the folder with `AVSSPLICE_AUTOMATION_INSTANCES` or a constructor argument.
 - Runtime: AviSynth+ x64, a source plugin (`ffms2.dll` or `LSMASHSource.dll`), ffmpeg and
   ffprobe; qaac is optional. `ImageSeq.dll` provides `ImageSource` for still images; it is
   always loaded so custom code can use it even without image media.
@@ -62,6 +66,8 @@ abbreviated App/Core paths refer to `src/AvsSplice.App` / `src/AvsSplice.Core`.
 | `AvsSplice.Avs` | `Native/AvsNative.cs` dynamically binds the C API; `ScriptEnvironment.cs` evaluates/invokes; `Clip.cs` copies BGRA frames/audio. One thread per environment. |
 | `AvsSplice.FrameServer` | `Protocol.cs` pipe/shared-memory messages; `FrameServerClient.cs` serialized requests, abort/restart and script-error vs host-crash exceptions. |
 | `AvsSplice.Host` | `Program.cs` serves Open/GetFrame/GetAudio etc.; `PreviewPipeline` does preview-only RGB32/float-audio conversion. |
+| `AvsSplice.Automation.Contracts` | Automation protocol v1 framing/messages, discovery/pipe client, state/result DTOs and `describe_operations` catalog; no WPF dependency. |
+| `AvsSplice.Mcp` | Stdio MCP bridge executable: discovery validation, sticky/per-call instance selection, tool schemas, forwarding and PNG `ImageContent`. |
 
 Host Open carries a working directory and preview matrix. Evaluation uses that
 folder; nested Imports retain their own file context. Frames/audio use shared memory,
@@ -178,6 +184,7 @@ extracted inspector/bin controls.
 | `MainWindow.Relink.cs` | Locate/replace, kind/path validation, batch missing-file matching and remeasurement. |
 | `MainWindow.CustomCode.cs` | Project/item code targets and undoable Apply/OK commits. |
 | `MainWindow.Export.cs` | Whole-project ExportSource snapshot, modeless dialog and single-window command gate. |
+| `Automation/AutomationServer.cs`, `Automation/AutomationService.cs`, `MainWindow.Automation.cs` | Named-pipe listener/discovery/status, UI-thread command adapter, state/capture/view implementation and modal-dialog detection. |
 | `MainWindow.Autosave.cs` | Dirty-only timer, unchanged-write suppression, startup recovery/adoption and discard lifecycle. |
 | `MainWindow.SimpleMode.cs`, `TimingInput.cs` | Mode visibility/guards, UI-only seconds/frame parsing, exact-frame preservation for unchanged rounded displays. |
 | `MainWindow.Theme.cs`, `Themes/EditorControls.xaml`, `Themes/MainWindowDark.xaml` | Dark caption and shared shell/control styles; not application-wide dialog styling. |
@@ -197,6 +204,14 @@ Autosave is project data only (not view state). Default 60 s, 0 disables; save, 
 replacement and clean close discard it. Recovery prefers the opened project's copy, else
 the newest, and adopts that file for subsequent writes. Core owns file format/pruning;
 App owns timer, dirty state and prompts.
+
+Automation commands are serialized onto the WPF UI thread by `AutomationService`.
+`AutomationServer` only handles pipe framing/handshake/discovery and status; project access
+stays in `MainWindow.Automation.cs`. `get_state` and capture flush the 250 ms regeneration
+timer; project/view revisions increment from project replacement, `ProjectChanged`, undo
+and view interaction events. Capture returns a PNG in the session temp folder and renders
+other timelines or explicit frames through a separate host so the open preview/playhead are
+untouched. Modal dialogs are detected and reported as `blockedByDialog`, never answered.
 
 ## Controls, preview and dialogs
 
@@ -271,6 +286,9 @@ Use the feature-named files rather than a global test inventory:
   FormatPendingTests, PreviewDragTests, GroupNavigationTests and feature-specific AppTests.
 - Export: ExportTests, ExportCompletenessTests, AudioExportTests, ExportRangeTests,
   Vp9TwoPassTests, VideoOnlyExportTests. Recovery/media/timeline helpers have corresponding named tests.
+- Automation: AutomationTests (framing/discovery/catalog/problem ids/bridge discovery) and
+  AutomationAppTests (STA named-pipe, MCP forwarding/image content, state, validate/script,
+  capture and view control).
 
 Use `tests/testmedia` or synthetic fixtures. Some runtime cases return early when tools
 or optional fixtures are unavailable, so a passing suite does not prove those paths ran.

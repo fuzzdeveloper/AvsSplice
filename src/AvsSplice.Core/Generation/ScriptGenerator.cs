@@ -87,6 +87,10 @@ public sealed class ScriptGenerator
     private readonly Dictionary<string, List<string>> _groupArgs = new(StringComparer.Ordinal);
     private string _indent = "";
     private string _problemGroup = "";
+    private string _problemTimelineId = "";
+    private string _problemItemId = "";
+    /// <summary>First timeline/item that needed each generated media variable, for media-load problem context.</summary>
+    private readonly Dictionary<string, (string TimelineId, string ItemId)> _varContext = new(StringComparer.Ordinal);
 
     /// <summary>Wrapper function for each item with custom code, and the code itself.</summary>
     private readonly Dictionary<object, string> _customNames = new();
@@ -137,6 +141,8 @@ public sealed class ScriptGenerator
         if (HasNoGroupVideo(group))
         {
             _problemGroup = "";
+            _problemTimelineId = group.Id;
+            _problemItemId = "";
             Error(ScriptProblemKind.Video, "", $"Group \"{_project.GroupLabel(group)}\" has no video clips — add one to fix it.");
         }
         return EmitScript(groups, data, null, group, frames);
@@ -226,6 +232,8 @@ public sealed class ScriptGenerator
         Group? previewGroup = null, int previewFrames = 0)
     {
         _problemGroup = "";
+        _problemTimelineId = "";
+        _problemItemId = "";
         ComputeGroupArgs(groups, data);
         Header();
         EmitSourcePreamble(_sources.Select(x => x.Media).Concat(_audioMedia)
@@ -394,6 +402,7 @@ public sealed class ScriptGenerator
             string unique = v;
             for (int k = 2; _sources.Any(x => x.Var == unique); k++) unique = $"{v}_{k}";
             _sources.Add((unique, media, fit, crop, frames));
+            RecordVarContext(unique);
             NeedMainSourceAudio(media);
         }
         else if (_sources[idx].Frames < frames)
@@ -408,28 +417,41 @@ public sealed class ScriptGenerator
         if (media.AudioReplacementId != null && AudioReplacement(media) is { } rep)
         {
             if (!_audioMedia.Contains(rep)) _audioMedia.Add(rep);
+            RecordVarContext(AudioVar(rep));
             return;
         }
         if (media.Info == null || media.Info.HasAudio)
         {
             if (!_audioMedia.Contains(media)) _audioMedia.Add(media);
+            RecordVarContext(AudioVar(media));
         }
     }
 
     private void NeedOverlaySource(MediaItem m, bool asMask, int frames)
     {
         int idx = _overlaySources.FindIndex(x => x.Media == m && x.AsMask == asMask);
-        if (idx < 0) _overlaySources.Add((OverlayVar(m, asMask), m, asMask, frames));
+        string v = OverlayVar(m, asMask);
+        if (idx < 0) _overlaySources.Add((v, m, asMask, frames));
         else if (_overlaySources[idx].Frames < frames) _overlaySources[idx] = _overlaySources[idx] with { Frames = frames };
+        RecordVarContext(v);
+    }
+
+    private void RecordVarContext(string variable)
+    {
+        if (variable.Length == 0 || _problemItemId.Length == 0 || _varContext.ContainsKey(variable)) return;
+        _varContext[variable] = (_problemTimelineId, _problemItemId);
     }
 
     private TimelineData BuildTimeline(Timeline tl, Group? group)
     {
         _problemGroup = group == null ? "" : _project.GroupLabel(group);
+        _problemTimelineId = group?.Id ?? "root";
+        _problemItemId = "";
         var d = new TimelineData { Tl = tl, Group = group };
 
         foreach (var seg in tl.Main)
         {
+            _problemItemId = seg.Id;
             if (seg.IsGroup)
             {
                 var g = _project.FindGroup(seg.GroupId);
@@ -484,12 +506,14 @@ public sealed class ScriptGenerator
 
         foreach (var a in tl.Audio)
         {
+            _problemItemId = a.Id;
             var media = _project.FindMedia(a.MediaId);
             if (media == null) { Error(ScriptProblemKind.Audio, "", $"Audio clip {a.Id} refers to missing media '{a.MediaId}'."); continue; }
             if (!media.CanProvideAudio) { Error(ScriptProblemKind.Audio, "", $"{media.FileName} has no audio."); continue; }
             if (a.In < 0 || a.Out < a.In || a.Start < 0) { Error(ScriptProblemKind.Audio, "", $"Audio clip {a.Id} ({media.FileName}) has an invalid range."); continue; }
             d.Audio.Add((a, media));
             if (HasCode(a.CustomCode)) NeedCustomFunction(a, a.CustomCode);
+            RecordVarContext(AudioVar(media));
             if (!_audioMedia.Contains(media)) _audioMedia.Add(media);
         }
 
@@ -499,6 +523,7 @@ public sealed class ScriptGenerator
 
         foreach (var o in tl.Overlays)
         {
+            _problemItemId = o.Id;
             if (o.Length <= 0) { Error(ScriptProblemKind.Overlay, "", $"Overlay {OverlayLabel(o)} has no length."); continue; }
             if (o.Start < 0) { Error(ScriptProblemKind.Overlay, "", $"Overlay {OverlayLabel(o)} starts before the start of the timeline."); continue; }
             MediaItem? media = null, maskMedia = null;
@@ -524,6 +549,7 @@ public sealed class ScriptGenerator
             if (media != null) NeedOverlaySource(media, false, OverlayIn(o, media) + o.Length);
             if (maskMedia != null) NeedOverlaySource(maskMedia, true, OverlayIn(o, maskMedia) + o.Length);
         }
+        _problemItemId = "";
         return d;
     }
 
@@ -531,6 +557,8 @@ public sealed class ScriptGenerator
     private int EmitTimelineBody(TimelineData d)
     {
         _problemGroup = d.Group == null ? "" : _project.GroupLabel(d.Group);
+        _problemTimelineId = d.Group?.Id ?? "root";
+        _problemItemId = "";
         int length;
 
         if (d.Group is { } group && HasNoGroupVideo(group))
@@ -574,6 +602,7 @@ public sealed class ScriptGenerator
         for (int i = 0; i < d.Valid.Count; i++)
         {
             var seg = d.Valid[i];
+            _problemItemId = seg.Id;
             var media = seg.IsGroup ? null : seg.IsBlank ? null : _project.FindMedia(seg.MediaId);
             int srcLen = d.Sizes[seg];
             string sv = $"{Prefix}seg_{i + 1}";
@@ -662,6 +691,7 @@ public sealed class ScriptGenerator
         {
             var prev = d.Valid[i - 1];
             var cur = d.Valid[i];
+            _problemItemId = prev.Id;
             var t = prev.TransitionOut;
             string sv = d.Vars[i];
             int prevLen = d.Lengths[prev], curLen = d.Lengths[cur];
@@ -727,6 +757,7 @@ public sealed class ScriptGenerator
             }
         }
         if (!single) Flush();
+        _problemItemId = "";
 
         EmitOverlays(length, d.Audio, d.Texts, d.Overlays, d.Tl);
         EmitTimelineEnd(d);
@@ -757,6 +788,7 @@ public sealed class ScriptGenerator
     private void EmitOverlays(int length, List<(AudioClip Clip, MediaItem Media)> audioClips, List<TextItem> texts,
         List<(OverlayItem Item, MediaItem? Media, MediaItem? MaskMedia)> overlays, Timeline tl)
     {
+        _problemItemId = "";
         EmitMainAudioLevels(length, audioClips.Select(x => x.Clip));
         EmitAudioClips(length, audioClips);
         EmitOverlayItems(length, overlays);
@@ -787,15 +819,19 @@ public sealed class ScriptGenerator
             .Where(x => x.Entry.Item.Start < length)
             .OrderBy(x => x.Entry.Item.Lane).ThenBy(x => x.Entry.Item.Start).ThenBy(x => x.Entry.Item.Id).ToList();
         for (int i = 0; i < overlays.Count; i++)
+        {
+            _problemItemId = overlays[i].Item.Id;
             if (overlays[i].Item.Start >= length)
                 Warn(ScriptProblemKind.Overlay, Var(i), "Overlay starts after the end of the video and is not shown.");
-        if (shown.Count == 0) return;
+        }
+        if (shown.Count == 0) { _problemItemId = ""; return; }
 
         Line();
         Line("# ---- overlays (pictures over the main track; lane 0 first, so higher lanes are on top) ----");
         foreach (var (entry, index) in shown)
         {
             var (o, media, maskMedia) = entry;
+            _problemItemId = o.Id;
             int k = index + 1;
             string ov = Var(index);
             int s = o.Start, e = Math.Min(o.End, length - 1), n = e - s + 1;
@@ -870,6 +906,7 @@ public sealed class ScriptGenerator
             }
             EmitSpliceAt(ov, s, e, length);
         }
+        _problemItemId = "";
     }
 
     /// <summary>Puts a processed piece (frames <paramref name="s"/>..<paramref name="e"/>) back into <c>last</c>.</summary>
@@ -1288,6 +1325,7 @@ public sealed class ScriptGenerator
         int k = 0;
         foreach (var (a, media) in clips)
         {
+            _problemItemId = a.Id;
             k++;
             string v = $"{Prefix}aud_{k}";
             if (a.Start >= length)
@@ -1320,6 +1358,7 @@ public sealed class ScriptGenerator
             Line($"{v} = {before}{clip}{after}{note}");
             Line($"MixAudio(last, {v}, 1.0, 1.0)");
         }
+        _problemItemId = "";
     }
 
     private void EmitTexts(int length, List<TextItem> texts)
@@ -1330,6 +1369,7 @@ public sealed class ScriptGenerator
         int k = 0;
         foreach (var t in texts)
         {
+            _problemItemId = t.Id;
             k++;
             string textVar = $"{Prefix}txt_{k}";
             if (t.Start >= length)
@@ -1381,6 +1421,7 @@ public sealed class ScriptGenerator
                 ? $"Animate({tv}, {e - fo}, {e + 1}, \"Merge\", last, 0.0, last, 1.0)  # fade out"
                 : $"Animate(last, {s - 1}, {s + fi - 1}, \"Merge\", {tv}, 0.0, {tv}, 1.0)  # fade in");
         }
+        _problemItemId = "";
     }
 
     /// <summary>
@@ -1954,14 +1995,31 @@ public sealed class ScriptGenerator
         }
     }
 
-    // Problems carry the thing they are about, the group that contains it (if any), the script
-    // variable (if any) and a plain sentence, so the timeline bar can show the sentence and the
-    // Script tab the variable too.
+    // Problems carry the thing they are about, the group that contains it (if any), structured
+    // timeline/item ids when they are known, the script variable (if any) and a plain sentence, so
+    // the timeline bar can show the sentence and the Script tab the variable too.
+    private ScriptProblem MakeProblem(bool isError, ScriptProblemKind kind, string variable, string text)
+    {
+        string timelineId = _problemTimelineId;
+        string itemId = _problemItemId;
+        if (itemId.Length == 0 && variable.Length > 0 && _varContext.TryGetValue(variable, out var context))
+        {
+            timelineId = context.TimelineId;
+            itemId = context.ItemId;
+        }
+        return new ScriptProblem
+        {
+            IsError = isError, Kind = kind, Group = _problemGroup, Variable = variable, Text = text,
+            TimelineId = timelineId.Length > 0 ? timelineId : null,
+            ItemId = itemId.Length > 0 ? itemId : null,
+        };
+    }
+
     private void Error(ScriptProblemKind kind, string variable, string text) =>
-        _errors.Add(new ScriptProblem { IsError = true, Kind = kind, Group = _problemGroup, Variable = variable, Text = text });
+        _errors.Add(MakeProblem(true, kind, variable, text));
 
     private void Warn(ScriptProblemKind kind, string variable, string text) =>
-        _warnings.Add(new ScriptProblem { Kind = kind, Group = _problemGroup, Variable = variable, Text = text });
+        _warnings.Add(MakeProblem(false, kind, variable, text));
 
     private GeneratedScript Result(int frames)
     {

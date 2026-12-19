@@ -33,6 +33,13 @@ internal sealed class AppSettings
     /// <summary>Crash-recovery autosave interval in seconds; 0 turns autosave off.</summary>
     public int AutosaveSeconds { get; set; } = 60;
 
+    /// <summary>
+    /// Opt-in local automation endpoint for AI harnesses. Off by default; enabling it lets a
+    /// connected local client inspect the live editor and render frames (running the project's
+    /// trusted custom code; later phases add editing, files and export).
+    /// </summary>
+    public bool AutomationEnabled { get; set; }
+
     /// <summary>%APPDATA%\AvsSplice — settings, the error log and the autosave folder.</summary>
     internal static string DataFolder => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AvsSplice");

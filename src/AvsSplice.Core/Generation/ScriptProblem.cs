@@ -31,6 +31,12 @@ public sealed class ScriptProblem
     /// <summary>Name of the group whose contents the problem is in, or "" for the project timeline.</summary>
     public string Group { get; init; } = "";
 
+    /// <summary>Timeline the problem is in: "root" for the project timeline, otherwise the group id.</summary>
+    public string? TimelineId { get; init; }
+
+    /// <summary>Id of the timeline item the problem is about, when it concerns one.</summary>
+    public string? ItemId { get; init; }
+
     /// <summary>Variable in the generated script ("s2", "o3", "a1", "m1"), or "" when there is none.</summary>
     public string Variable { get; init; } = "";
 

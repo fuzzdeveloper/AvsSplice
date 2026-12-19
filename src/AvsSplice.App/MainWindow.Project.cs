@@ -72,6 +72,7 @@ public partial class MainWindow
         MeasureUnmeasured(preserveRanges: true);
         _lastMediaFileCheckUtc = DateTime.MinValue;
         QueueMediaFileCheck();
+        TouchProject();
     }
 
     private void RefreshAll()
@@ -100,12 +101,14 @@ public partial class MainWindow
     private void ProjectChanged(bool regenerate = true)
     {
         _dirty = true;
+        TouchProject();
         RefreshAll();
         if (regenerate) ScheduleRegenerate();
     }
 
     private void UpdateTitle()
     {
+        UpdateAutomationDiscovery();
         string name = _projectPath != null ? Path.GetFileNameWithoutExtension(_projectPath) : "Untitled";
         Title = $"{(_dirty ? "*" : "")}{name} – AvsSplice";
         UndoItem.Header = _history.UndoLabel is { } u ? $"_Undo {u}" : "_Undo";
@@ -314,6 +317,7 @@ public partial class MainWindow
 
             SetProject(result.Project, null);
             _dirty = true;
+            TouchProject();
             UpdateTitle();
             int missing = FlagMissingMedia();
 
@@ -416,6 +420,7 @@ public partial class MainWindow
             var g = ScriptGenerator.Generate(_project, GeneratorOptions());
             File.WriteAllText(avs, g.Text);
             _dirty = false;
+            TouchProject();
             DiscardAutosave();
             _settings.AddRecent(_projectPath);
             _settings.Save();
@@ -747,6 +752,7 @@ public partial class MainWindow
 
             if (changed.Count == 0) return;
             _dirty = true;
+            TouchProject();
             _openTimelineScript = null; // the file itself changed, so re-evaluate the same script text
             RefreshAll();
             ScheduleRegenerate();
@@ -870,6 +876,7 @@ public partial class MainWindow
         if (changed)
         {
             _dirty = true;
+            TouchProject();
             _openTimelineScript = null; // the file itself changed, so re-evaluate the same script text
             RefreshAll();
             ScheduleRegenerate();
@@ -1203,6 +1210,7 @@ public partial class MainWindow
 
     private async void ShowSource(MediaItem m, Segment? segment, int keepFrame = -1, bool editSegment = false)
     {
+        TouchView();
         if (!CanShowSource(m))
         {
             SetStatus($"{m.FileName}: file not found.");

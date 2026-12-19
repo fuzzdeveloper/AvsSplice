@@ -36,6 +36,32 @@ The project model is the source of truth. Edits record whole-project snapshots f
 undo, then refresh UI and debounce script regeneration. UI controls present/edit
 through editor interfaces; the shell owns project context, undo and coordination.
 
+## External automation
+
+- Opt-in per-instance named-pipe endpoint (Options toggle or `--automation`), current-user
+  only, with a per-session token handshake and discovery record under app data. The app is
+  MCP-agnostic; a separate stdio bridge discovers/selects instances and owns MCP tool
+  schemas and image content. A status-bar indicator shows listening/attached state and
+  disabling the option closes connections.
+- Current automation surface is inspection and presentation: instance list/select,
+  `get_state`, `get_project`, `describe_operations`, `validate`, `get_script`,
+  `capture_frame` and `set_view`. Editing, jobs and export remain later phases; automation
+  never uses UI Automation, pixels or dialog automation. Timeline-targeted tools use
+  `timelineId` (`root` or group id); `validate`/`get_script` default to `root`,
+  `capture_frame` defaults to the active timeline.
+- State exposes monotonic project/view revisions, project/settings/media/timeline layout,
+  selection/playhead/view/undo/problems/jobs and any blocking dialog. Script problems carry
+  structured `timelineId`/`itemId` from generation. Reads flush pending regeneration.
+- `capture_frame` returns the presented preview frame when the active timeline is captured
+  without an explicit frame; otherwise it renders through a separate host without moving
+  the playhead or changing the open preview (omitted frame falls back to the active
+  playhead, or frame 0 for a non-active timeline; explicit out-of-range frames fail). It
+  writes a PNG into the session temp folder; the MCP bridge adds an `ImageContent` block by
+  default (`maxWidth` 1280), and defaults to native width when `includeImage` is false.
+- While an interactive modal is open, `set_view` and future mutations return
+  `blockedByDialog` with dialog kind/title; the user must resolve it. Non-modal export
+  windows do not count as blocking.
+
 ## Timeline and media semantics
 
 - Time values are frames at rational project fps; source In/Out are inclusive and

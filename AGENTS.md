@@ -36,6 +36,9 @@ examples are not proof of Windows runtime behaviour.
 
 ## Working rules
 
+- Treat git repo as read only, no `git commit` or `git add` and definately no `git push`
+  the user controls when changes go into git.
+- No touching .gitignore or .gitattributes (unless user instructs you to).
 - OK to force-close all running AvsSplice App/Host instances before build/test.
 - When finalising changes, build the whole solution (`dotnet build AvsSplice.slnx`,
   as `make.bat` does), not a single project. Only the solution build selects the x64

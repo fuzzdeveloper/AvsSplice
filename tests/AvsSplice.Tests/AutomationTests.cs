@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 fuzzdeveloper
+
+using System.Text.Json;
+using AvsSplice.Automation.Contracts;
+using AvsSplice.Core.Generation;
+using AvsSplice.Core.Model;
+using AvsSplice.Mcp;
+
+namespace AvsSplice.Tests;
+
+public sealed class AutomationContractTests : IDisposable
+{
+    private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("avssplice-auto-");
+
+    public void Dispose()
+    {
+        try { _dir.Delete(true); } catch { /* ignore */ }
+    }
+
+    [Fact]
+    public async Task FramingRoundTripsSyncAndAsync()
+    {
+        var response = AutomationResponse.Success("abc", new { value = 42, nested = new[] { "a", "b" } });
+        using var stream = new MemoryStream();
+        AutomationFraming.WriteMessage(stream, response);
+        stream.Position = 0;
+        using (var doc = AutomationFraming.ReadMessage(stream))
+        {
+            Assert.NotNull(doc);
+            var copy = doc!.RootElement.Deserialize<AutomationResponse>(AutomationProtocol.Json);
+            Assert.NotNull(copy);
+            Assert.Equal("abc", copy!.Id);
+            Assert.True(copy.Ok);
+            Assert.Equal(42, copy.Data!.Value.GetProperty("value").GetInt32());
+        }
+        stream.Position = 0;
+        await AutomationFraming.WriteMessageAsync(stream, response);
+        stream.Position = 0;
+        using (var doc = await AutomationFraming.ReadMessageAsync(stream))
+        {
+            Assert.NotNull(doc);
+            Assert.True(doc!.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal("abc", doc.RootElement.GetProperty("id").GetString());
+        }
+    }
+
+    [Fact]
+    public void FramingRejectsOversizedLength()
+    {
+        using var stream = new MemoryStream();
+        stream.Write(BitConverter.GetBytes(AutomationFraming.MaxMessageBytes + 1));
+        stream.Position = 0;
+        Assert.Throws<InvalidDataException>(() => AutomationFraming.ReadMessage(stream));
+    }
+
+    [Fact]
+    public void DiscoveryStoreRoundTripsUpdatesAndDeletes()
+    {
+        string folder = Path.Combine(_dir.FullName, "instances");
+        var info = new AutomationDiscoveryInfo
+        {
+            InstanceId = "inst1",
+            Pid = Environment.ProcessId,
+            PipeName = "AvsSplice.Test.pipe",
+            AppVersion = "1.0.0",
+            ProtocolVersion = AutomationProtocol.Version,
+            Token = "secret",
+            ProjectPath = @"C:\p\demo.avsproj",
+            ProjectTitle = "demo",
+            StartedUtc = DateTimeOffset.UtcNow,
+        };
+        AutomationDiscoveryStore.Write(folder, info);
+        var read = Assert.Single(AutomationDiscoveryStore.ReadAll(folder));
+        Assert.Equal("inst1", read.Info.InstanceId);
+        Assert.Equal("secret", read.Info.Token);
+        Assert.Equal(@"C:\p\demo.avsproj", read.Info.ProjectPath);
+
+        info.ProjectTitle = "renamed";
+        AutomationDiscoveryStore.Write(folder, info);
+        Assert.Equal("renamed", Assert.Single(AutomationDiscoveryStore.ReadAll(folder)).Info.ProjectTitle);
+        Assert.Single(Directory.GetFiles(folder));
+        Assert.False(AutomationDiscoveryStore.TryDeleteStaleIfProcessGone(
+            AutomationDiscoveryStore.FilePath(folder, info.InstanceId), info));
+
+        AutomationDiscoveryStore.Delete(folder, info.InstanceId);
+        Assert.Empty(AutomationDiscoveryStore.ReadAll(folder));
+    }
+
+    [Fact]
+    public void DiscoveryStoreRemovesRecordsOfDeadProcesses()
+    {
+        string folder = Path.Combine(_dir.FullName, "instances");
+        var info = new AutomationDiscoveryInfo
+        {
+            InstanceId = "dead",
+            Pid = 0,
+            PipeName = "AvsSplice.Test.dead",
+            AppVersion = "1",
+            ProtocolVersion = 1,
+            Token = "t",
+            StartedUtc = DateTimeOffset.UtcNow,
+        };
+        AutomationDiscoveryStore.Write(folder, info);
+        string file = AutomationDiscoveryStore.FilePath(folder, info.InstanceId);
+        Assert.True(AutomationDiscoveryStore.TryDeleteStaleIfProcessGone(file, info));
+        Assert.False(File.Exists(file));
+        Assert.Empty(AutomationDiscoveryStore.ReadAll(folder));
+    }
+
+    [Fact]
+    public void OperationCatalogFiltersCategoriesAndUsesProjectEnumNames()
+    {
+        var all = OperationCatalog.Describe();
+        Assert.Equal(AutomationProtocol.Version, all.ProtocolVersion);
+        Assert.Contains(all.Operations, o => o.Name == "main.add_media");
+        Assert.Contains(all.Operations, o => o.Name == "motion.set_keyframes");
+        Assert.Contains(all.Operations, o => o.Name == "overlay.add_media" && o.Fields.Any(f => f.Name == "in"));
+        Assert.Contains(all.Operations, o => o.Name == "main.update_segment" && o.Fields.Any(f => f.Name == "blankColor"));
+        var audio = all.Operations.Single(o => o.Name == "audio.add");
+        Assert.Contains(audio.Fields, f => f.Name == "in");
+        Assert.DoesNotContain(audio.Fields, f => f.Name == "out");
+
+        var motion = OperationCatalog.Describe("motion");
+        Assert.NotEmpty(motion.Operations);
+        Assert.All(motion.Operations, o => Assert.Equal("motion", o.Category));
+        var single = OperationCatalog.Describe(operation: "main.add_media");
+        Assert.Equal("main.add_media", Assert.Single(single.Operations).Name);
+        Assert.True(single.Common.ContainsKey("envelope"));
+        Assert.Empty(OperationCatalog.Describe("motion", "main.add_media").Operations);
+        var pixel = all.Operations.Single(o => o.Name == "project.update_settings")
+            .Fields.Single(f => f.Name == "pixelType").Enum!;
+        Assert.Contains("yV12", pixel);
+        Assert.Equal("yV12", JsonNamingPolicy.CamelCase.ConvertName(nameof(PixelType.YV12)));
+        var loader = all.Operations.Single(o => o.Name == "project.update_settings")
+            .Fields.Single(f => f.Name == "sourceLoader").Enum!;
+        Assert.Contains(JsonNamingPolicy.CamelCase.ConvertName(nameof(SourceLoader.FFMS2)), loader);
+        Assert.Contains(JsonNamingPolicy.CamelCase.ConvertName(nameof(SourceLoader.LSMASHWorks)), loader);
+    }
+
+    [Fact]
+    public void ScriptProblemsCarryTimelineAndItemIds()
+    {
+        var p = new Project();
+        p.Timeline.Main.Add(new Segment { Id = "s1", MediaId = "missing", In = 0, Out = 9 });
+        p.Timeline.Audio.Add(new AudioClip { Id = "a1", MediaId = "missing-audio", Start = 0, In = 0, Out = 4 });
+        p.Timeline.Overlays.Add(new OverlayItem { Id = "o1", Kind = OverlayKind.Box, Start = 2, Length = 4 });
+        var g = ScriptGenerator.Generate(p);
+        Assert.Contains(g.Errors, e => e.Kind == ScriptProblemKind.Video && e.TimelineId == "root" && e.ItemId == "s1");
+        Assert.Contains(g.Errors, e => e.Kind == ScriptProblemKind.Audio && e.TimelineId == "root" && e.ItemId == "a1");
+        Assert.Contains(g.Errors, e => e.Kind == ScriptProblemKind.Overlay && e.TimelineId == "root" && e.ItemId == "o1");
+
+        var grouped = new Project();
+        var group = new Group { Id = "g1", Content = new Timeline() };
+        group.Content.Main.Add(new Segment { Id = "gs1", MediaId = "missing-in-group", In = 0, Out = 9 });
+        grouped.Groups.Add(group);
+        grouped.Timeline.Main.Add(new Segment { Id = "rootGroupClip", GroupId = "g1", Label = "Scene", In = 0, Out = 9 });
+        var gg = ScriptGenerator.Generate(grouped);
+        Assert.Contains(gg.Errors, e => e.TimelineId == "g1" && e.ItemId == "gs1");
+        Assert.Contains(ScriptGenerator.GenerateGroup(grouped, group).Errors, e => e.TimelineId == "g1" && e.ItemId == "gs1");
+
+        var warningProject = new Project();
+        warningProject.Timeline.Main.Add(new Segment { Id = "main1", BlankColor = 0x000000, In = 0, Out = 9 });
+        warningProject.Timeline.Overlays.Add(new OverlayItem
+        {
+            Id = "lateOverlay", Kind = OverlayKind.Box, Start = 20, Length = 5, Width = 10, Height = 10,
+        });
+        var wg = ScriptGenerator.Generate(warningProject);
+        Assert.Contains(wg.Warnings, w => w.ItemId == "lateOverlay" && w.TimelineId == "root");
+    }
+
+    [Fact]
+    public async Task BridgeReportsDiscoveryErrorsWithoutAnApp()
+    {
+        string folder = Path.Combine(_dir.FullName, "empty-instances");
+        var bridge = new BridgeSession(folder);
+        var listed = await bridge.CallToolAsync("list_instances", null);
+        Assert.NotEqual(true, listed.IsError);
+        var listJson = JsonSerializer.Deserialize<JsonElement>(
+            ((ModelContextProtocol.Protocol.TextContentBlock)listed.Content[0]).Text);
+        Assert.True(listJson.GetProperty("ok").GetBoolean());
+        Assert.Empty(listJson.GetProperty("data").GetProperty("instances").EnumerateArray());
+
+        var missing = await bridge.CallToolAsync("get_state", null);
+        Assert.True(missing.IsError);
+        var missingJson = JsonSerializer.Deserialize<JsonElement>(
+            ((ModelContextProtocol.Protocol.TextContentBlock)missing.Content[0]).Text);
+        Assert.Equal("noInstances", missingJson.GetProperty("error").GetProperty("code").GetString());
+
+        var unknown = await bridge.CallToolAsync("not_a_tool", null);
+        Assert.True(unknown.IsError);
+        var unknownJson = JsonSerializer.Deserialize<JsonElement>(
+            ((ModelContextProtocol.Protocol.TextContentBlock)unknown.Content[0]).Text);
+        Assert.Equal("unknownTool", unknownJson.GetProperty("error").GetProperty("code").GetString());
+
+        var selectArgs = new Dictionary<string, JsonElement>
+        {
+            ["instanceId"] = JsonSerializer.SerializeToElement("nope"),
+        };
+        var sel = await bridge.CallToolAsync("select_instance", selectArgs);
+        Assert.True(sel.IsError);
+        var selJson = JsonSerializer.Deserialize<JsonElement>(
+            ((ModelContextProtocol.Protocol.TextContentBlock)sel.Content[0]).Text);
+        Assert.Equal("instanceNotFound", selJson.GetProperty("error").GetProperty("code").GetString());
+        Assert.Empty(selJson.GetProperty("error").GetProperty("details").GetProperty("instances").EnumerateArray());
+    }
+
+    [Fact]
+    public void McpToolListExposesPhaseOneSurface()
+    {
+        var names = AutomationTools.All().Select(t => t.Name).ToList();
+        Assert.Equal(
+        [
+            "list_instances", "select_instance", "get_state", "get_project", "describe_operations",
+            "validate", "get_script", "capture_frame", "set_view",
+        ], names);
+        Assert.All(AutomationTools.All(), t => Assert.Equal(JsonValueKind.Object, t.InputSchema.ValueKind));
+        Assert.All(AutomationTools.All(), t =>
+            Assert.DoesNotContain("phase", t.Description ?? "", StringComparison.OrdinalIgnoreCase));
+
+        var validateProperties = AutomationTools.All().Single(t => t.Name == "validate")
+            .InputSchema.GetProperty("properties");
+        Assert.True(validateProperties.TryGetProperty("timelineId", out _));
+        Assert.False(validateProperties.TryGetProperty("scope", out _));
+        var scriptProperties = AutomationTools.All().Single(t => t.Name == "get_script")
+            .InputSchema.GetProperty("properties");
+        Assert.True(scriptProperties.TryGetProperty("timelineId", out _));
+        Assert.False(scriptProperties.TryGetProperty("scope", out _));
+        var describeProperties = AutomationTools.All().Single(t => t.Name == "describe_operations")
+            .InputSchema.GetProperty("properties");
+        Assert.True(describeProperties.TryGetProperty("operation", out _));
+        Assert.True(describeProperties.TryGetProperty("category", out _));
+    }
+}
