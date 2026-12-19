@@ -9,6 +9,7 @@ using System.Windows.Input;
 using AvsSplice.App.Controls;
 using AvsSplice.Core;
 using AvsSplice.Core.Generation;
+using AvsSplice.Core.Import;
 using AvsSplice.Core.Media;
 using AvsSplice.Core.Model;
 using AvsSplice.FrameServer;
@@ -281,6 +282,57 @@ public partial class MainWindow
         if (dlg.ShowDialog(this) != true) return;
         if (IsProjectPath(dlg.FileName)) OpenProject(dlg.FileName);
         else SetStatus("Open expects an .avsproj file. Use File → Import media (Ctrl+I) for clips.");
+    }
+
+    private async void OnImportAvsProject(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Import AviSynth script as project",
+            Filter = "AviSynth scripts (*.avs)|*.avs|All files (*.*)|*.*",
+            InitialDirectory = DefaultBrowseFolder,
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        await ImportAvsProjectAsync(dlg.FileName);
+    }
+
+    internal async Task ImportAvsProjectAsync(string path)
+    {
+        if (!ConfirmDiscard()) return;
+        string name = Path.GetFileName(path);
+        SetStatus($"Importing {name}…");
+        try
+        {
+            var options = new AvsImportOptions
+            {
+                DefaultLoader = Tools.DefaultProjectSettings().SourceLoader,
+                Prober = Tools.Ffprobe is { Length: > 0 } ffprobe ? new MediaProber(ffprobe) : null,
+            };
+            var result = await Task.Run(() => AvsImporter.ImportFile(path, options));
+
+            SetProject(result.Project, null);
+            _dirty = true;
+            UpdateTitle();
+            int missing = FlagMissingMedia();
+
+            SetStatus(result.WarningCount > 0 || missing > 0
+                ? $"Imported {name} ({result.Summary}) – {result.WarningCount} warning(s)" +
+                  (missing > 0 ? $", {missing} missing media file(s)." : ".")
+                : $"Imported {name} ({result.Summary}).");
+
+            if (result.Diagnostics.Count > 0 || missing > 0)
+            {
+                var report = new Dialogs.AvsImportReportDialog(path, result, missing) { Owner = this };
+                report.ShowDialog();
+            }
+        }
+        catch (Exception ex)
+        {
+            App.Log($"Import AVS {path}: {ex}");
+            SetStatus($"Could not import {name}.");
+            MessageBox.Show(this, $"Could not import {name}:\n\n{ex.Message}", "Import AviSynth script",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     private static bool IsProjectPath(string path) =>

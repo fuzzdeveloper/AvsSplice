@@ -84,6 +84,7 @@ not pipe payloads. Native text bounds/canvas measurement is in-process, outside 
 | `Edits.Clipboard.cs` | `TimelineClip`, single-item copy/paste/duplicate, media resolution, fresh group ids/labels and cross-fps rescaling. |
 | `Media/MediaProber.cs` | ffprobe JSON parsing, kind/VFR/range/alpha/audio metadata. |
 | `Media/Waveform.cs` | Peak envelope and ffmpeg extraction. |
+| `Import/AvsImporter.cs` | Symbolic AviSynth+ importer (`AvsLexer`/`AvsParser`/`AvsInterpreter`/`AvsNormalizer`/`AvsProjectBuilder`) turning `.avs` scripts into native editable `Project`s with diagnostics. |
 | `Autosave.cs` | Recovery serialization with absolute media paths, atomic writes, read/discard/prune. |
 
 Cross-cutting rules:
@@ -212,6 +213,7 @@ App owns timer, dirty state and prompts.
 | `Preview/WaveformCache.cs` | Async media/group peak cache; group script hash includes project working directory. |
 | `Dialogs/ProjectSettingsDialog.xaml(.cs)`, `OptionsDialog.xaml(.cs)`, `ModeChoiceDialog.xaml(.cs)` | Format/loader/default duration, tool paths/autosave and initial mode. |
 | `Dialogs/CustomCodeDialog.xaml(.cs)` | Plain-text drafts, project Start/End switching, Apply/OK/Cancel. |
+| `Dialogs/AvsImportReportDialog.xaml(.cs)` | Summary and warning report shown after `File → Import .avs as project…`. |
 | `Dialogs/ExportDialog.xaml(.cs)` | Export drafts/availability/range validation, run/progress/details and cancellation lifecycle. |
 | `Controls/ColorHexBox.cs`, `Dialogs/NativeColorDialog.cs` | Hex field + swatch/button, native ChooseColor dialog. |
 | `Assets/Icons/` | App/project icons and regeneration script. |
