@@ -291,6 +291,61 @@ public class AvsImporterTests
     }
 
     [Fact]
+    public void UnavailableFfms2_RemapsToLsmashAndReportsItOnce()
+    {
+        string avs = """
+            LoadPlugin("ffms2.dll")
+            a = AudioDub(FFVideoSource("clipA.mp4"), FFAudioSource("clipA.mp4"))
+            Trim(a, 0, 29)
+            """;
+        var options = MockOptions();
+        options.Ffms2Available = false;
+        options.LsmashAvailable = true;
+
+        var res = AvsImporter.ImportScript(avs, @"C:\work", options);
+
+        Assert.Equal(SourceLoader.LSMASHWorks, res.Project.Settings.SourceLoader);
+        var diag = Assert.Single(res.Diagnostics, d => d.Severity == AvsImportSeverity.Info);
+        Assert.Null(diag.Line);
+        Assert.Equal("FFMS2 not used because not available, using L-SMASH Works instead.", diag.Message);
+    }
+
+    [Fact]
+    public void UnavailableLsmash_RemapsToFfms2AndReportsItOnce()
+    {
+        string avs = """
+            a = LWLibavVideoSource("clipA.mp4").Trim(0, 29)
+            """;
+        var options = MockOptions();
+        options.Ffms2Available = true;
+        options.LsmashAvailable = false;
+
+        var res = AvsImporter.ImportScript(avs, @"C:\work", options);
+
+        Assert.Equal(SourceLoader.FFMS2, res.Project.Settings.SourceLoader);
+        var diag = Assert.Single(res.Diagnostics, d => d.Severity == AvsImportSeverity.Info);
+        Assert.Null(diag.Line);
+        Assert.Equal("L-SMASH Works not used because not available, using FFMS2 instead.", diag.Message);
+        Assert.Empty(ScriptGenerator.Generate(res.Project).Errors);
+    }
+
+    [Fact]
+    public void NoSourcePluginAvailable_KeepsScriptLoaderWithoutAvailabilityDiagnostic()
+    {
+        string avs = """
+            a = FFVideoSource("clipA.mp4").Trim(0, 29)
+            """;
+        var options = MockOptions();
+        options.Ffms2Available = false;
+        options.LsmashAvailable = false;
+
+        var res = AvsImporter.ImportScript(avs, @"C:\work", options);
+
+        Assert.Equal(SourceLoader.FFMS2, res.Project.Settings.SourceLoader);
+        Assert.DoesNotContain(res.Diagnostics, d => d.Message.Contains("not available", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void RoundTrip_GeneratedProjectScriptImportsCleanly()
     {
         var orig = new Project

@@ -13,6 +13,17 @@ public sealed class AvsImportOptions
     public SourceLoader DefaultLoader { get; set; } = SourceLoader.FFMS2;
 
     /// <summary>
+    /// Whether FFMS2 is installed. Null means unknown (treated as available). When the script asks
+    /// for a loader that is unavailable but the other one is available, the import ignores the
+    /// unavailable references and uses the available loader. If neither is available the script's
+    /// own first choice is kept.
+    /// </summary>
+    public bool? Ffms2Available { get; set; }
+
+    /// <summary>Whether L-SMASH Works is installed. See <see cref="Ffms2Available"/>.</summary>
+    public bool? LsmashAvailable { get; set; }
+
+    /// <summary>
     /// Optional ffprobe-backed prober for reading real media dimensions, durations and frame rates.
     /// Ignored when <see cref="ProbeMedia"/> is supplied directly.
     /// </summary>
@@ -89,8 +100,9 @@ public static class AvsImporter
         ClipNode normalized = normalizer.Normalize(rawGraph);
 
         var diagnostics = new List<AvsImportDiagnostic>(interpreter.Diagnostics);
+        SourceLoader? loader = ResolveAvailableLoader(interpreter.DetectedLoader, options, diagnostics);
         var builder = new AvsProjectBuilder(options, diagnostics);
-        Project project = builder.Build(normalized, interpreter.DetectedLoader);
+        Project project = builder.Build(normalized, loader);
 
         return new AvsImportResult
         {
@@ -99,6 +111,29 @@ public static class AvsImporter
             ExpectedFrameCount = rawGraph.Info.FrameCount,
         };
     }
+
+    private static SourceLoader? ResolveAvailableLoader(
+        SourceLoader? detected,
+        AvsImportOptions options,
+        List<AvsImportDiagnostic> diagnostics)
+    {
+        if (detected is not { } loader) return null;
+        bool ffms2Available = options.Ffms2Available != false;
+        bool lsmashAvailable = options.LsmashAvailable != false;
+        bool available = loader == SourceLoader.LSMASHWorks ? lsmashAvailable : ffms2Available;
+        SourceLoader fallback = loader == SourceLoader.LSMASHWorks ? SourceLoader.FFMS2 : SourceLoader.LSMASHWorks;
+        bool fallbackAvailable = fallback == SourceLoader.LSMASHWorks ? lsmashAvailable : ffms2Available;
+        if (available || !fallbackAvailable) return loader;
+
+        diagnostics.Add(new AvsImportDiagnostic(
+            AvsImportSeverity.Info,
+            null,
+            $"{LoaderName(loader)} not used because not available, using {LoaderName(fallback)} instead."));
+        return fallback;
+    }
+
+    private static string LoaderName(SourceLoader loader) =>
+        loader == SourceLoader.LSMASHWorks ? "L-SMASH Works" : "FFMS2";
 
     private static Func<string, MediaInfo?> CreateProber(MediaProber? prober)
     {

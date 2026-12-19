@@ -306,6 +306,8 @@ public partial class MainWindow
             var options = new AvsImportOptions
             {
                 DefaultLoader = Tools.DefaultProjectSettings().SourceLoader,
+                Ffms2Available = Tools.Ffms2 != null,
+                LsmashAvailable = Tools.Lsmash != null,
                 Prober = Tools.Ffprobe is { Length: > 0 } ffprobe ? new MediaProber(ffprobe) : null,
             };
             var result = await Task.Run(() => AvsImporter.ImportFile(path, options));
