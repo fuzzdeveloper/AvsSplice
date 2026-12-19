@@ -51,11 +51,13 @@ public sealed class BridgeSession
                 "redo" => await UndoRedoAsync(args, AutomationProtocol.Methods.Redo, cancellationToken).ConfigureAwait(false),
                 "select_items" => await SelectItemsAsync(args, cancellationToken).ConfigureAwait(false),
                 "set_playhead" => await SetPlayheadAsync(args, cancellationToken).ConfigureAwait(false),
+                "open_group" => await OpenGroupAsync(args, cancellationToken).ConfigureAwait(false),
+                "close_group" => await CloseGroupAsync(args, cancellationToken).ConfigureAwait(false),
                 "project_new" => await ProjectNewAsync(args, cancellationToken).ConfigureAwait(false),
                 "project_open" => await ProjectOpenAsync(args, cancellationToken).ConfigureAwait(false),
                 "project_save" => await ForwardSimpleAsync(args, AutomationProtocol.Methods.ProjectSave, null, cancellationToken).ConfigureAwait(false),
                 "project_save_as" => await ProjectSaveAsAsync(args, cancellationToken).ConfigureAwait(false),
-                _ => ErrorResult("unknownTool", $"Unknown tool '{name}'. Available tools: list_instances, select_instance, get_state, get_project, describe_operations, validate_script, get_script, capture_frame, set_view, apply_operations, undo, redo, select_items, set_playhead, project_new, project_open, project_save, project_save_as."),
+                _ => ErrorResult("unknownTool", $"Unknown tool '{name}'. Available tools: list_instances, select_instance, get_state, get_project, describe_operations, validate_script, get_script, capture_frame, set_view, apply_operations, undo, redo, select_items, set_playhead, open_group, close_group, project_new, project_open, project_save, project_save_as."),
             };
         }
         catch (ToolArgumentException ex)
@@ -241,6 +243,30 @@ public sealed class BridgeSession
         int frame = args.RequireInt("frame", minimum: 0);
         var payload = new Dictionary<string, object?> { ["frame"] = frame };
         return await ForwardAsync(instanceId, AutomationProtocol.Methods.SetPlayhead, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> OpenGroupAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("groupId", "segmentId", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        string? groupId = args.OptionalString("groupId");
+        string? segmentId = args.OptionalString("segmentId");
+        if ((groupId == null) == (segmentId == null))
+            throw new ToolArgumentException("Provide exactly one of groupId or segmentId.");
+        var payload = new Dictionary<string, object?>();
+        if (groupId != null) payload["groupId"] = groupId;
+        if (segmentId != null) payload["segmentId"] = segmentId;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.OpenGroup, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> CloseGroupAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("all", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        bool? all = args.OptionalBool("all");
+        var payload = new Dictionary<string, object?>();
+        if (all != null) payload["all"] = all;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.CloseGroup, payload, ct).ConfigureAwait(false);
     }
 
     private async Task<CallToolResult> ProjectNewAsync(ToolArguments args, CancellationToken ct)

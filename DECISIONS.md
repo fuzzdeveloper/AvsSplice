@@ -107,9 +107,10 @@ Current choices worth preserving, not a feature history or roadmap. Behaviour is
 - External automation is an opt-in, current-user named-pipe endpoint in App plus a separate
   stdio MCP bridge. Keeping the app endpoint MCP-agnostic lets tests and future transports
   reuse the same JSON commands; discovery files carry only the current-user session token.
-- Automation currently covers inspection/view control plus core editing and navigation
-  (`apply_operations`, history, selection/playhead, project lifecycle); groups, motion,
-  custom code, media jobs and export remain later phases. State queries, frame capture and
+- Automation currently covers inspection/view control plus editing and navigation
+  (`apply_operations` including groups, motion keyframes and custom code; history, selection/
+  playhead, group open/close, project lifecycle); media jobs and export remain later phases.
+  State queries, frame capture and
   batch results flush pending regeneration; capture writes PNGs to the session temp folder
   and renders explicit/non-current frames via a separate host so the user's preview is
   undisturbed. Interactive dialogs are reported, never dismissed. Batches execute on a

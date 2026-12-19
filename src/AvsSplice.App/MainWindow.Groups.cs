@@ -60,12 +60,17 @@ public partial class MainWindow
             SetStatus("Switch to Advanced mode to edit groups.");
             return;
         }
-        var g = _project.FindGroup(clip.GroupId);
-        if (g == null)
+        if (_project.FindGroup(clip.GroupId) == null)
         {
             SetStatus("This group's definition is missing.");
             return;
         }
+        EnterGroup(clip, clipIndex);
+    }
+
+    private void EnterGroup(Segment clip, int clipIndex)
+    {
+        var g = _project.FindGroup(clip.GroupId)!;
         SaveCurrentView();
         var (starts, _) = CurrentTimeline.LayoutMain();
         int offset = clipIndex >= 0 && clipIndex < starts.Length ? starts[clipIndex] : 0;

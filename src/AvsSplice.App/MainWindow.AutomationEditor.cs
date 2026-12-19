@@ -72,6 +72,9 @@ public partial class MainWindow
         if (defaultId.Length == 0)
             throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
                 "timelineId must not be empty.");
+        if (defaultId.StartsWith('$'))
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                "timelineId does not accept aliases; use a literal \"root\" or group id.");
         if (defaultId != "root" && _project.FindGroup(defaultId) == null)
             throw new AutomationCommandException(AutomationProtocol.ErrorCodes.TimelineNotFound,
                 $"Timeline '{defaultId}' was not found.", new { timelineId = defaultId });
@@ -227,9 +230,11 @@ public partial class MainWindow
         string Phrase(string op) => op switch
         {
             "project.update_settings" => "update project settings",
+            "project.update_custom_code" => "update project custom code",
             "timeline.update" => "update timeline",
             "main.add_media" => "add media",
             "main.add_blank" => "add blank clip",
+            "main.add_group" => "add group",
             "main.update_segment" => "update segment",
             "main.set_transition" => "change transition",
             "main.move" => "move segment",
@@ -237,6 +242,7 @@ public partial class MainWindow
             "main.delete" => "delete segment",
             "main.trim_before" => "trim before",
             "main.trim_after" => "trim after",
+            "main.ungroup" => "ungroup",
             "overlay.add_media" => "add overlay",
             "overlay.add_box" => "add box",
             "overlay.add_blur" => "add blur",
@@ -248,6 +254,13 @@ public partial class MainWindow
             "audio.add" => "add audio",
             "audio.update" => "update audio",
             "audio.delete" => "delete audio",
+            "motion.enable" => "enable animation",
+            "motion.remove" => "remove animation",
+            "motion.set_position" => "set position",
+            "motion.set_keyframes" => "set keyframes",
+            "motion.add_keyframe" => "add keyframe",
+            "motion.delete_keyframe" => "delete keyframe",
+            "motion.set_easing" => "change easing",
             _ => op,
         };
         var phrases = new List<string>();
@@ -400,6 +413,114 @@ public partial class MainWindow
             },
             Revisions = CurrentRevisions,
         };
+    }
+
+    // ---- group navigation --------------------------------------------------------------
+
+    internal GroupNavigationResult AutomationOpenGroup(string? groupId, string? segmentId)
+    {
+        EnsureAutomationNoDialog();
+        if ((groupId == null) == (segmentId == null))
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                "Provide exactly one of groupId or segmentId.");
+        if (groupId != null)
+        {
+            if (groupId.Length == 0)
+                throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                    "groupId must not be empty.");
+            if (groupId == "root")
+                throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                    "groupId must identify a group, not \"root\".");
+            var paths = FindGroupPaths(groupId);
+            if (paths.Count == 0)
+                throw new AutomationCommandException(AutomationProtocol.ErrorCodes.TimelineNotFound,
+                    $"Group '{groupId}' was not found.", new { groupId });
+            if (paths.Count > 1)
+                throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidState,
+                    $"Group '{groupId}' is referenced more than once; open it by segmentId on its parent timeline.",
+                    new { groupId, pathCount = paths.Count });
+            var path = paths[0];
+            var current = _levels.Select(l => l.GroupId).ToList();
+            if (path.SequenceEqual(current)) return CurrentGroupNavigationResult();
+            int common = 0;
+            while (common < current.Count && common < path.Count && current[common] == path[common]) common++;
+            if (common < current.Count) CloseToLevel(common);
+            foreach (string id in path.Skip(common))
+            {
+                int clipIndex = CurrentTimeline.Main.FindIndex(s => s.GroupId == id);
+                if (clipIndex < 0)
+                    throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidState,
+                        $"Group '{id}' is no longer reachable from the current timeline.");
+                EnterGroup(CurrentTimeline.Main[clipIndex], clipIndex);
+            }
+            return CurrentGroupNavigationResult();
+        }
+
+        if (segmentId!.Length == 0)
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                "segmentId must not be empty.");
+        string timelineId = ActiveTimelineId;
+        var timeline = CurrentTimeline;
+        int index = timeline.Main.FindIndex(s => s.Id == segmentId);
+        if (index < 0)
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.ItemNotFound,
+                $"Segment '{segmentId}' was not found on timeline '{timelineId}'.",
+                new { timelineId, segmentId });
+        var clip = timeline.Main[index];
+        if (!clip.IsGroup)
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidState,
+                $"Segment '{segmentId}' is not a group clip.", new { timelineId, segmentId });
+        if (_project.FindGroup(clip.GroupId) == null)
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidState,
+                "This group's definition is missing.", new { timelineId, segmentId, groupId = clip.GroupId });
+        EnterGroup(clip, index);
+        return CurrentGroupNavigationResult();
+    }
+
+    internal GroupNavigationResult AutomationCloseGroup(bool all)
+    {
+        EnsureAutomationNoDialog();
+        if (_levels.Count > 0)
+            CloseToLevel(all ? 0 : Math.Max(0, _levels.Count - 1));
+        return CurrentGroupNavigationResult();
+    }
+
+    private GroupNavigationResult CurrentGroupNavigationResult() => new()
+    {
+        CurrentTimeline = ActiveTimelineId,
+        GroupPath = _levels.Select(l => l.GroupId).ToList(),
+        Playhead = new PlayheadState
+        {
+            Frame = Timeline.Playhead,
+            TimelineId = ActiveTimelineId,
+            TimelineLength = TimelineOutputLength(CurrentTimeline),
+        },
+        Revisions = CurrentRevisions,
+    };
+
+    private List<List<string>> FindGroupPaths(string targetId)
+    {
+        var results = new List<List<string>>();
+        void Visit(Timeline tl, List<string> prefix, HashSet<string> onPath)
+        {
+            foreach (var seg in tl.Main)
+            {
+                if (seg.GroupId is not { } gid || _project.FindGroup(gid) is not { } group || onPath.Contains(gid)) continue;
+                var next = new List<string>(prefix) { gid };
+                if (gid == targetId)
+                {
+                    results.Add(next);
+                    if (results.Count >= 2) return;
+                    continue;
+                }
+                onPath.Add(gid);
+                Visit(group.Content, next, onPath);
+                onPath.Remove(gid);
+                if (results.Count >= 2) return;
+            }
+        }
+        Visit(_project.Timeline, [], new HashSet<string>(StringComparer.Ordinal));
+        return results;
     }
 
     private void NavigateToTimelineForAutomation(string targetId)

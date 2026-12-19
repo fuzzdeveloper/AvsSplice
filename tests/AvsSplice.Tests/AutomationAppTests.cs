@@ -524,12 +524,12 @@ public sealed class AutomationAppTests : IDisposable
             Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, badEmpty.Error!.Code);
             var badOpField = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
             {
-                operations = new[] { Op("main.add_blank", ("length", 5), ("customCode", "last")) },
+                operations = new[] { Op("main.add_blank", ("length", 5), ("bogus", "last")) },
             });
             Assert.False(badOpField.Ok);
             Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, badOpField.Error!.Code);
             Assert.Equal(0, badOpField.Error.Details!.Value.GetProperty("index").GetInt32());
-            Assert.Contains("customCode", badOpField.Error.Message);
+            Assert.Contains("bogus", badOpField.Error.Message);
 
             var batch = new object[]
             {
@@ -1109,6 +1109,660 @@ public sealed class AutomationAppTests : IDisposable
     });
 
     [Fact]
+    public void GroupingNavigationUngroupAndEmptyGroup() => OnStaAsync(async () =>
+    {
+        var previousTools = Tools.Settings;
+        var window = new MainWindow();
+        string folder = Path.Combine(_dir.FullName, "instances-groups");
+        string projectPath = Path.Combine(_dir.FullName, "groups.avsproj");
+        try
+        {
+            SettingsOf(window).SimpleMode = false;
+            SettingsOf(window).AutosaveSeconds = 0;
+            var project = new Project
+            {
+                Settings = new ProjectSettings
+                {
+                    Width = 320, Height = 180, Fps = Rational.Fps30,
+                    PixelType = PixelType.YV12, SourceLoader = SourceLoader.FFMS2,
+                },
+            };
+            project.Media.Add(new MediaItem { Id = "aud1", Path = Path.Combine(_dir.FullName, "missing.wav"), Kind = MediaKind.Audio });
+            project.Timeline.Main.Add(new Segment { Id = "sA", BlankColor = 0x111111, In = 0, Out = 9 });
+            project.Timeline.Main.Add(new Segment { Id = "sB", BlankColor = 0x222222, In = 0, Out = 9 });
+            project.Timeline.Main.Add(new Segment { Id = "sC", BlankColor = 0x333333, In = 0, Out = 4 });
+            project.Timeline.Overlays.Add(new OverlayItem { Id = "oInner", Kind = OverlayKind.Box, Start = 2, Length = 4, Width = 10, Height = 10, X = 1, Y = 2 });
+            project.Timeline.Overlays.Add(new OverlayItem { Id = "oOver", Kind = OverlayKind.Box, Start = 18, Length = 5, Width = 10, Height = 10, X = 3, Y = 4 });
+            project.Timeline.Overlays.Add(new OverlayItem { Id = "oStay", Kind = OverlayKind.Box, Start = 20, Length = 2, Width = 10, Height = 10 });
+            project.Timeline.Texts.Add(new TextItem { Id = "tA", Text = "A", Start = 0, Length = 5 });
+            project.Timeline.Audio.Add(new AudioClip { Id = "aA", MediaId = "aud1", Start = 1, In = 0, Out = 4 });
+            UseProject(window, project, projectPath);
+            Assert.True(window.StartAutomationServer(folder));
+            var info = Assert.Single(AutomationDiscoveryStore.ReadAll(folder)).Info;
+            using var client = await AutomationClient.ConnectAsync(info);
+
+            var invalidPlan = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("main.add_group", ("segmentIds", new[] { "sA", "sC" })),
+                },
+            });
+            Assert.False(invalidPlan.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, invalidPlan.Error!.Code);
+            Assert.Contains("next to each other", invalidPlan.Error.Message);
+            Assert.Equal(3, (await StateAsync(client)).Timelines.Single(x => x.Id == "root").Main.Count);
+
+            var dryResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("main.add_group", ("as", "grp"), ("segmentIds", new[] { "sA", "sB" }),
+                        ("overlayIds", new[] { "oInner", "oOver" }), ("textIds", new[] { "tA" }),
+                        ("audioIds", new[] { "aA" }), ("label", "Scene Group")),
+                },
+                dryRun = true,
+            });
+            Assert.True(dryResponse.Ok, dryResponse.Error?.Message);
+            var dry = JsonSerializer.Deserialize<ApplyOperationsResult>(
+                dryResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            Assert.True(dry.DryRun);
+            var dryOutcome = Assert.Single(dry.Operations);
+            Assert.StartsWith("s", dryOutcome.SegmentId);
+            Assert.StartsWith("g", dryOutcome.GroupId);
+            Assert.Single(dryOutcome.Warnings, w => w.Contains("past the selected video"));
+            Assert.Equal(3, (await StateAsync(client)).Timelines.Single(x => x.Id == "root").Main.Count);
+
+            var groupedResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("main.add_group", ("as", "grp"), ("segmentIds", new[] { "sA", "sB" }),
+                        ("overlayIds", new[] { "oInner", "oOver" }), ("textIds", new[] { "tA" }),
+                        ("audioIds", new[] { "aA" }), ("label", "Scene Group")),
+                },
+                label = "Group clips",
+            });
+            Assert.True(groupedResponse.Ok, groupedResponse.Error?.Message + " " + groupedResponse.Error?.Details);
+            var grouped = JsonSerializer.Deserialize<ApplyOperationsResult>(
+                groupedResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            var groupOutcome = Assert.Single(grouped.Operations);
+            string groupClipId = groupOutcome.SegmentId!;
+            string groupId = groupOutcome.GroupId!;
+            Assert.Equal("grp", groupOutcome.Alias);
+            Assert.Contains(groupClipId, grouped.CreatedIds);
+            foreach (string id in new[] { "sA", "sB", "oInner", "oOver", "tA", "aA" })
+                Assert.Contains(id, grouped.ChangedIds);
+            Assert.Contains(groupOutcome.Warnings, w => w.Contains("past the selected video"));
+
+            var groupedState = await StateAsync(client);
+            var root = groupedState.Timelines.Single(x => x.Id == "root");
+            Assert.Equal(2, root.Main.Count);
+            Assert.Equal(groupClipId, root.Main[0].Id);
+            Assert.Equal((groupId, "Scene Group", true, 0, 19, 20),
+                (root.Main[0].GroupId, root.Main[0].Label, root.Main[0].IsGroup, root.Main[0].In, root.Main[0].Out, root.Main[0].Length));
+            Assert.Equal("oStay", Assert.Single(root.Overlays).Id);
+            Assert.Empty(root.Texts);
+            Assert.Empty(root.Audio);
+            var inner = groupedState.Timelines.Single(x => x.Id == groupId);
+            Assert.Equal([groupId], inner.Path);
+            Assert.Equal(["sA", "sB"], inner.Main.Select(s => s.Id));
+            Assert.Equal(20, inner.Length);
+            var innerOver = inner.Overlays.Single(o => o.Id == "oOver");
+            Assert.Equal((18, 2, 19), (innerOver.Start, innerOver.Length, innerOver.End));
+            Assert.Equal("oInner", inner.Overlays.Single(o => o.Id == "oInner").Id);
+            Assert.Equal("tA", Assert.Single(inner.Texts).Id);
+            var innerAudio = Assert.Single(inner.Audio);
+            Assert.Equal(("aA", 1, 5), (innerAudio.Id, innerAudio.Start, innerAudio.Length));
+
+            // Open by group id maps the root playhead into the group; clearing back maps it out again.
+            Assert.True((await client.SendRequestAsync(AutomationProtocol.Methods.SetPlayhead, new { frame = 12 })).Ok);
+            long beforeOpenView = (await StateAsync(client)).Revisions.ViewRevision;
+            var openResponse = await client.SendRequestAsync(AutomationProtocol.Methods.OpenGroup, new { groupId });
+            Assert.True(openResponse.Ok, openResponse.Error?.Message);
+            var opened = JsonSerializer.Deserialize<GroupNavigationResult>(
+                openResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            Assert.Equal(groupId, opened.CurrentTimeline);
+            Assert.Equal([groupId], opened.GroupPath);
+            Assert.Equal((12, groupId, 20), (opened.Playhead.Frame, opened.Playhead.TimelineId, opened.Playhead.TimelineLength));
+            Assert.True(opened.Revisions.ViewRevision > beforeOpenView);
+            var openState = await StateAsync(client);
+            Assert.Equal(groupId, openState.CurrentTimeline);
+            Assert.Equal([groupId], openState.GroupPath);
+
+            long openView = openState.Revisions.ViewRevision;
+            var reopen = JsonSerializer.Deserialize<GroupNavigationResult>(
+                (await client.SendRequestAsync(AutomationProtocol.Methods.OpenGroup, new { groupId })).Data!.Value.GetRawText(),
+                AutomationProtocol.Json)!;
+            Assert.Equal(openView, reopen.Revisions.ViewRevision);
+
+            // Nested grouping inside the open group, then opening the nested group by its unique path.
+            var nestedResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("main.add_group", ("segmentIds", new[] { "sA" }), ("label", "Nested Group")),
+                },
+                label = "Nested group",
+            });
+            Assert.True(nestedResponse.Ok, nestedResponse.Error?.Message + " " + nestedResponse.Error?.Details);
+            var nested = JsonSerializer.Deserialize<ApplyOperationsResult>(
+                nestedResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            string nestedClipId = Assert.Single(nested.Operations).SegmentId!;
+            string nestedGroupId = Assert.Single(nested.Operations).GroupId!;
+
+            var closeAll = JsonSerializer.Deserialize<GroupNavigationResult>(
+                (await client.SendRequestAsync(AutomationProtocol.Methods.CloseGroup, new { all = true })).Data!.Value.GetRawText(),
+                AutomationProtocol.Json)!;
+            Assert.Equal("root", closeAll.CurrentTimeline);
+            Assert.Empty(closeAll.GroupPath);
+            Assert.Equal(12, closeAll.Playhead.Frame);
+            Assert.True((await client.SendRequestAsync(AutomationProtocol.Methods.SetPlayhead, new { frame = 5 })).Ok);
+            var openNested = JsonSerializer.Deserialize<GroupNavigationResult>(
+                (await client.SendRequestAsync(AutomationProtocol.Methods.OpenGroup, new { groupId = nestedGroupId })).Data!.Value.GetRawText(),
+                AutomationProtocol.Json)!;
+            Assert.Equal(nestedGroupId, openNested.CurrentTimeline);
+            Assert.Equal([groupId, nestedGroupId], openNested.GroupPath);
+            Assert.Equal(5, openNested.Playhead.Frame);
+            var closeOne = JsonSerializer.Deserialize<GroupNavigationResult>(
+                (await client.SendRequestAsync(AutomationProtocol.Methods.CloseGroup, new { })).Data!.Value.GetRawText(),
+                AutomationProtocol.Json)!;
+            Assert.Equal(groupId, closeOne.CurrentTimeline);
+            Assert.Equal([groupId], closeOne.GroupPath);
+            Assert.Equal(5, closeOne.Playhead.Frame);
+            var closeToRoot = JsonSerializer.Deserialize<GroupNavigationResult>(
+                (await client.SendRequestAsync(AutomationProtocol.Methods.CloseGroup, new { })).Data!.Value.GetRawText(),
+                AutomationProtocol.Json)!;
+            Assert.Equal("root", closeToRoot.CurrentTimeline);
+            var rootView = closeToRoot.Revisions.ViewRevision;
+            var closeRootAgain = JsonSerializer.Deserialize<GroupNavigationResult>(
+                (await client.SendRequestAsync(AutomationProtocol.Methods.CloseGroup, new { })).Data!.Value.GetRawText(),
+                AutomationProtocol.Json)!;
+            Assert.Equal(rootView, closeRootAgain.Revisions.ViewRevision);
+
+            var openBySegment = JsonSerializer.Deserialize<GroupNavigationResult>(
+                (await client.SendRequestAsync(AutomationProtocol.Methods.OpenGroup, new { segmentId = groupClipId })).Data!.Value.GetRawText(),
+                AutomationProtocol.Json)!;
+            Assert.Equal(groupId, openBySegment.CurrentTimeline);
+            Assert.Equal(5, openBySegment.Playhead.Frame);
+            var openNestedBySegment = JsonSerializer.Deserialize<GroupNavigationResult>(
+                (await client.SendRequestAsync(AutomationProtocol.Methods.OpenGroup, new { segmentId = nestedClipId })).Data!.Value.GetRawText(),
+                AutomationProtocol.Json)!;
+            Assert.Equal(nestedGroupId, openNestedBySegment.CurrentTimeline);
+            Assert.Equal([groupId, nestedGroupId], openNestedBySegment.GroupPath);
+            Assert.True((await client.SendRequestAsync(AutomationProtocol.Methods.CloseGroup, new { all = true })).Ok);
+
+            var unknownGroup = await client.SendRequestAsync(AutomationProtocol.Methods.OpenGroup, new { groupId = "nope" });
+            Assert.False(unknownGroup.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.TimelineNotFound, unknownGroup.Error!.Code);
+            var unknownSegment = await client.SendRequestAsync(AutomationProtocol.Methods.OpenGroup, new { segmentId = "missing" });
+            Assert.False(unknownSegment.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.ItemNotFound, unknownSegment.Error!.Code);
+            var notGroup = await client.SendRequestAsync(AutomationProtocol.Methods.OpenGroup, new { segmentId = "sC" });
+            Assert.False(notGroup.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidState, notGroup.Error!.Code);
+            var bothOpenArgs = await client.SendRequestAsync(AutomationProtocol.Methods.OpenGroup,
+                new { groupId, segmentId = groupClipId });
+            Assert.False(bothOpenArgs.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, bothOpenArgs.Error!.Code);
+
+            // Ungroup refuses with Edits.CanUngroup's structured reason until speed/custom code are reset.
+            var trimGroup = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("main.update_segment", ("segmentId", groupClipId),
+                        ("patch", new Dictionary<string, object?> { ["speed"] = 2.0 })),
+                },
+            });
+            Assert.True(trimGroup.Ok, trimGroup.Error?.Message);
+            var cannotTrimmed = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[] { Op("main.ungroup", ("segmentId", groupClipId)) },
+            });
+            Assert.False(cannotTrimmed.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, cannotTrimmed.Error!.Code);
+            Assert.Equal("invalidState", cannotTrimmed.Error.Details!.Value.GetProperty("reason").GetString());
+            Assert.Contains("speed change", cannotTrimmed.Error.Message);
+            Assert.True((await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("main.update_segment", ("segmentId", groupClipId),
+                        ("patch", new Dictionary<string, object?> { ["speed"] = 1.0, ["customCode"] = "Invert()" })),
+                },
+            })).Ok);
+            var cannotCode = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[] { Op("main.ungroup", ("segmentId", groupClipId)) },
+            });
+            Assert.False(cannotCode.Ok);
+            Assert.Contains("custom code", cannotCode.Error!.Message);
+            Assert.True((await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("main.update_segment", ("segmentId", groupClipId),
+                        ("patch", new Dictionary<string, object?> { ["customCode"] = null })),
+                },
+            })).Ok);
+            var ungroupResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[] { Op("main.ungroup", ("segmentId", groupClipId)) },
+            });
+            Assert.True(ungroupResponse.Ok, ungroupResponse.Error?.Message + " " + ungroupResponse.Error?.Details);
+            var ungrouped = JsonSerializer.Deserialize<ApplyOperationsResult>(
+                ungroupResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            var ungroupOutcome = Assert.Single(ungrouped.Operations);
+            Assert.Equal(groupClipId, ungroupOutcome.SegmentId);
+            Assert.Equal(groupId, ungroupOutcome.GroupId);
+            Assert.Contains(groupClipId, ungrouped.DeletedIds);
+            foreach (string id in new[] { nestedClipId, "sB", "oInner", "oOver", "tA", "aA" })
+                Assert.Contains(id, ungrouped.ChangedIds);
+            var afterUngroup = await StateAsync(client);
+            var rootAfter = afterUngroup.Timelines.Single(x => x.Id == "root");
+            Assert.Equal([nestedClipId, "sB", "sC"], rootAfter.Main.Select(s => s.Id));
+            Assert.Contains(rootAfter.Overlays, o => o.Id == "oInner" && o.Start == 2);
+            Assert.Contains(rootAfter.Overlays, o => o.Id == "oOver" && o.Start == 18 && o.Length == 2);
+            Assert.Contains(rootAfter.Overlays, o => o.Id == "oStay" && o.Start == 20);
+            Assert.Contains(rootAfter.Texts, t => t.Id == "tA" && t.Start == 0);
+            Assert.Contains(rootAfter.Audio, a => a.Id == "aA" && a.Start == 1);
+            Assert.DoesNotContain(afterUngroup.Timelines, t => t.Id == groupId);
+            Assert.Contains(afterUngroup.Timelines, t => t.Id == nestedGroupId);
+
+            // Empty group creation, custom length/index/label, defaults, label collision and open.
+            var emptyOne = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("main.add_group", ("index", 0), ("length", 12), ("label", "Empty Group")),
+                },
+            });
+            Assert.True(emptyOne.Ok, emptyOne.Error?.Message + " " + emptyOne.Error?.Details);
+            var emptyOutcome = JsonSerializer.Deserialize<ApplyOperationsResult>(
+                emptyOne.Data!.Value.GetRawText(), AutomationProtocol.Json)!.Operations[0];
+            string emptyClipId = emptyOutcome.SegmentId!;
+            string emptyGroupId = emptyOutcome.GroupId!;
+            var defaultEmpty = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[] { Op("main.add_group", ("length", 7)) },
+            });
+            Assert.True(defaultEmpty.Ok, defaultEmpty.Error?.Message + " " + defaultEmpty.Error?.Details);
+            var defaultOutcome = JsonSerializer.Deserialize<ApplyOperationsResult>(
+                defaultEmpty.Data!.Value.GetRawText(), AutomationProtocol.Json)!.Operations[0];
+            var afterEmpty = await StateAsync(client);
+            var rootEmpty = afterEmpty.Timelines.Single(x => x.Id == "root");
+            var emptyClip = rootEmpty.Main.Single(s => s.Id == emptyClipId);
+            Assert.Equal(("Empty Group", 0, 11, 12), (emptyClip.Label, emptyClip.In, emptyClip.Out, emptyClip.Length));
+            Assert.Equal(0, rootEmpty.Main.IndexOf(emptyClip));
+            var emptyTimeline = afterEmpty.Timelines.Single(t => t.Id == emptyGroupId);
+            Assert.Empty(emptyTimeline.Main);
+            Assert.StartsWith("Group ", rootEmpty.Main.Single(s => s.Id == defaultOutcome.SegmentId).Label);
+            Assert.Equal(7, rootEmpty.Main.Single(s => s.Id == defaultOutcome.SegmentId).Length);
+            var duplicateLabel = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[] { Op("main.add_group", ("label", "Empty Group")) },
+            });
+            Assert.False(duplicateLabel.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, duplicateLabel.Error!.Code);
+            Assert.Contains("already named", duplicateLabel.Error.Message);
+            var openEmpty = JsonSerializer.Deserialize<GroupNavigationResult>(
+                (await client.SendRequestAsync(AutomationProtocol.Methods.OpenGroup, new { groupId = emptyGroupId })).Data!.Value.GetRawText(),
+                AutomationProtocol.Json)!;
+            Assert.Equal(emptyGroupId, openEmpty.CurrentTimeline);
+            Assert.Equal((0, emptyGroupId, 0), (openEmpty.Playhead.Frame, openEmpty.Playhead.TimelineId, openEmpty.Playhead.TimelineLength));
+        }
+        finally
+        {
+            Cleanup(window);
+            Tools.Settings = previousTools;
+        }
+    });
+
+    [Fact]
+    public void CustomCodeAndMotionOperations() => OnStaAsync(async () =>
+    {
+        var previousTools = Tools.Settings;
+        var window = new MainWindow();
+        string folder = Path.Combine(_dir.FullName, "instances-adv");
+        try
+        {
+            SettingsOf(window).SimpleMode = false;
+            SettingsOf(window).AutosaveSeconds = 0;
+            var project = SampleProject();
+            project.Media.Add(new MediaItem { Id = "aud1", Path = Path.Combine(_dir.FullName, "missing.wav"), Kind = MediaKind.Audio });
+            UseProject(window, project, Path.Combine(_dir.FullName, "adv.avsproj"));
+            Assert.True(window.StartAutomationServer(folder));
+            var info = Assert.Single(AutomationDiscoveryStore.ReadAll(folder)).Info;
+            using var client = await AutomationClient.ConnectAsync(info);
+
+            var customResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("project.update_custom_code", ("start", "# start code"), ("end", "# end code")),
+                    Op("main.update_segment", ("segmentId", "s1"),
+                        ("patch", new Dictionary<string, object?> { ["customCode"] = "Invert()" })),
+                    Op("overlay.update", ("overlayId", "o1"),
+                        ("patch", new Dictionary<string, object?> { ["customCode"] = "Blur(1)" })),
+                    Op("text.add", ("as", "tx"), ("start", 0), ("length", 3), ("text", "X"), ("customCode", "TextFx()")),
+                    Op("audio.add", ("as", "au"), ("mediaId", "aud1"), ("start", 0), ("in", 0), ("length", 4), ("customCode", "AudioFx()")),
+                    Op("text.update", ("textId", "t1"),
+                        ("patch", new Dictionary<string, object?> { ["customCode"] = "OldFx()" })),
+                },
+                label = "Custom code",
+            });
+            Assert.True(customResponse.Ok, customResponse.Error?.Message + " " + customResponse.Error?.Details);
+            var customResult = JsonSerializer.Deserialize<ApplyOperationsResult>(
+                customResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            Assert.Equal(2, customResult.CreatedIds.Count);
+            string customTextId = customResult.Operations[3].TextId!;
+            string customAudioId = customResult.Operations[4].AudioId!;
+            var customState = await StateAsync(client);
+            var customRoot = customState.Timelines.Single(x => x.Id == "root");
+            Assert.Equal("Invert()", customRoot.Main.Single(s => s.Id == "s1").CustomCode);
+            Assert.Equal("Blur(1)", customRoot.Overlays.Single(o => o.Id == "o1").CustomCode);
+            Assert.Equal("TextFx()", customRoot.Texts.Single(t => t.Id == customTextId).CustomCode);
+            Assert.Equal("OldFx()", customRoot.Texts.Single(t => t.Id == "t1").CustomCode);
+            Assert.Equal("AudioFx()", customRoot.Audio.Single(a => a.Id == customAudioId).CustomCode);
+            var projectJson = (await client.SendRequestAsync(AutomationProtocol.Methods.GetProject)).Data!.Value;
+            Assert.Equal("# start code", projectJson.GetProperty("customCodeStart").GetString());
+            Assert.Equal("# end code", projectJson.GetProperty("customCodeEnd").GetString());
+            var scriptText = JsonSerializer.Deserialize<GetScriptResult>(
+                (await client.SendRequestAsync(AutomationProtocol.Methods.GetScript)).Data!.Value.GetRawText(),
+                AutomationProtocol.Json)!.Text;
+            Assert.Contains("# start code", scriptText);
+            Assert.Contains("# end code", scriptText);
+            Assert.Contains("Invert()", scriptText);
+            Assert.Contains("TextFx()", scriptText);
+            var groupScriptText = JsonSerializer.Deserialize<GetScriptResult>(
+                (await client.SendRequestAsync(AutomationProtocol.Methods.GetScript, new { timelineId = "g1" })).Data!.Value.GetRawText(),
+                AutomationProtocol.Json)!.Text;
+            Assert.Contains("# start code", groupScriptText);
+            Assert.DoesNotContain("# end code", groupScriptText);
+
+            var createCustomResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("main.add_blank", ("as", "bx"), ("length", 2), ("customCode", "BlankFx()")),
+                    Op("overlay.add_box", ("as", "ob"), ("start", 0), ("length", 2), ("width", 10), ("height", 10), ("customCode", "BoxFx()")),
+                    Op("overlay.add_blur", ("as", "bl"), ("start", 0), ("length", 2), ("width", 10), ("height", 10), ("customCode", "BlurFx()")),
+                    Op("main.add_group", ("as", "emp"), ("length", 3), ("customCode", "GroupFx()")),
+                },
+                label = "Custom code on creates",
+            });
+            Assert.True(createCustomResponse.Ok, createCustomResponse.Error?.Message + " " + createCustomResponse.Error?.Details);
+            var createCustom = JsonSerializer.Deserialize<ApplyOperationsResult>(
+                createCustomResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            string customBlankId = createCustom.Operations[0].SegmentId!;
+            string customBoxId = createCustom.Operations[1].OverlayId!;
+            string customBlurId = createCustom.Operations[2].OverlayId!;
+            string emptyGroupClipId = createCustom.Operations[3].SegmentId!;
+            Assert.StartsWith("g", createCustom.Operations[3].GroupId);
+            var createdCustomState = await StateAsync(client);
+            var createdCustomRoot = createdCustomState.Timelines.Single(x => x.Id == "root");
+            Assert.Equal("BlankFx()", createdCustomRoot.Main.Single(s => s.Id == customBlankId).CustomCode);
+            Assert.Equal("BoxFx()", createdCustomRoot.Overlays.Single(o => o.Id == customBoxId).CustomCode);
+            Assert.Equal("BlurFx()", createdCustomRoot.Overlays.Single(o => o.Id == customBlurId).CustomCode);
+            Assert.Equal("GroupFx()", createdCustomRoot.Main.Single(s => s.Id == emptyGroupClipId).CustomCode);
+            var createdScript = JsonSerializer.Deserialize<GetScriptResult>(
+                (await client.SendRequestAsync(AutomationProtocol.Methods.GetScript)).Data!.Value.GetRawText(),
+                AutomationProtocol.Json)!.Text;
+            Assert.Contains("BlankFx()", createdScript);
+            Assert.Contains("BoxFx()", createdScript);
+            Assert.Contains("BlurFx()", createdScript);
+
+            var rejectedCode = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("project.update_custom_code", ("timelineId", "root"), ("start", "x")),
+                },
+            });
+            Assert.False(rejectedCode.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, rejectedCode.Error!.Code);
+            Assert.Equal("invalidParams", rejectedCode.Error.Details!.Value.GetProperty("reason").GetString());
+            var aliasBatchTimeline = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                timelineId = "$g1",
+                operations = new object[] { Op("main.add_blank", ("length", 1)) },
+            });
+            Assert.False(aliasBatchTimeline.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, aliasBatchTimeline.Error!.Code);
+            var aliasOperationTimeline = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[] { Op("main.add_blank", ("timelineId", "$g1"), ("length", 1)) },
+            });
+            Assert.False(aliasOperationTimeline.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, aliasOperationTimeline.Error!.Code);
+            Assert.Equal("invalidParams", aliasOperationTimeline.Error.Details!.Value.GetProperty("reason").GetString());
+            var missingText = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[] { Op("text.delete", ("textId", "nope")) },
+            });
+            Assert.False(missingText.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, missingText.Error!.Code);
+            Assert.Equal("invalidParams", missingText.Error.Details!.Value.GetProperty("reason").GetString());
+            var staticEasing = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("motion.set_position", ("itemKind", "overlay"), ("itemId", "o1"), ("frame", 5), ("x", 1), ("y", 2), ("easing", "linear")),
+                },
+            });
+            Assert.False(staticEasing.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, staticEasing.Error!.Code);
+            Assert.Equal("invalidParams", staticEasing.Error.Details!.Value.GetProperty("reason").GetString());
+            var emptyCode = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[] { Op("project.update_custom_code") },
+            });
+            Assert.False(emptyCode.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, emptyCode.Error!.Code);
+
+            var clearCode = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("project.update_custom_code", ("start", null), ("end", null)),
+                    Op("main.update_segment", ("segmentId", "s1"),
+                        ("patch", new Dictionary<string, object?> { ["customCode"] = null })),
+                    Op("overlay.update", ("overlayId", "o1"),
+                        ("patch", new Dictionary<string, object?> { ["customCode"] = null })),
+                    Op("text.update", ("textId", customTextId),
+                        ("patch", new Dictionary<string, object?> { ["customCode"] = null })),
+                    Op("text.update", ("textId", "t1"),
+                        ("patch", new Dictionary<string, object?> { ["customCode"] = null })),
+                    Op("audio.update", ("audioId", customAudioId),
+                        ("patch", new Dictionary<string, object?> { ["customCode"] = null })),
+                },
+                label = "Clear custom code",
+            });
+            Assert.True(clearCode.Ok, clearCode.Error?.Message + " " + clearCode.Error?.Details);
+            var clearedState = await StateAsync(client);
+            var clearedRoot = clearedState.Timelines.Single(x => x.Id == "root");
+            Assert.Null(clearedRoot.Main.Single(s => s.Id == "s1").CustomCode);
+            Assert.Null(clearedRoot.Overlays.Single(o => o.Id == "o1").CustomCode);
+            Assert.Null(clearedRoot.Texts.Single(t => t.Id == customTextId).CustomCode);
+            Assert.Null(clearedRoot.Texts.Single(t => t.Id == "t1").CustomCode);
+            Assert.Null(clearedRoot.Audio.Single(a => a.Id == customAudioId).CustomCode);
+            var clearedProject = (await client.SendRequestAsync(AutomationProtocol.Methods.GetProject)).Data!.Value;
+            Assert.Equal("", clearedProject.GetProperty("customCodeStart").GetString());
+            Assert.Equal("", clearedProject.GetProperty("customCodeEnd").GetString());
+
+            var motionResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("motion.set_position", ("itemKind", "overlay"), ("itemId", "o1"), ("frame", 0), ("x", 10), ("y", 20)),
+                    Op("motion.enable", ("itemKind", "overlay"), ("itemId", "o1")),
+                    Op("motion.set_position", ("itemKind", "overlay"), ("itemId", "o1"), ("frame", 10), ("x", 100), ("y", 60), ("easing", "smooth")),
+                    Op("motion.add_keyframe", ("itemKind", "overlay"), ("itemId", "o1"), ("frame", 12)),
+                    Op("motion.set_easing", ("itemKind", "overlay"), ("itemId", "o1"), ("frame", 5), ("easing", "easeIn")),
+                    Op("motion.delete_keyframe", ("itemKind", "overlay"), ("itemId", "o1"), ("frame", 12)),
+                },
+                label = "Animate overlay",
+            });
+            Assert.True(motionResponse.Ok, motionResponse.Error?.Message + " " + motionResponse.Error?.Details);
+            var motionState = await StateAsync(client);
+            var animatedOverlay = motionState.Timelines.Single(x => x.Id == "root").Overlays.Single(o => o.Id == "o1");
+            Assert.Equal((10, 20), (animatedOverlay.X, animatedOverlay.Y));
+            Assert.Equal(2, animatedOverlay.Keyframes.Count);
+            Assert.Equal((5, 10, 20, "easeIn"),
+                (animatedOverlay.Keyframes[0].Frame, animatedOverlay.Keyframes[0].X, animatedOverlay.Keyframes[0].Y, animatedOverlay.Keyframes[0].Easing));
+            Assert.Equal((10, 100, 60, "smooth"),
+                (animatedOverlay.Keyframes[1].Frame, animatedOverlay.Keyframes[1].X, animatedOverlay.Keyframes[1].Y, animatedOverlay.Keyframes[1].Easing));
+            var motionProject = (await client.SendRequestAsync(AutomationProtocol.Methods.GetProject)).Data!.Value;
+            var rawOverlayKeys = motionProject.GetProperty("timeline").GetProperty("overlays")
+                .EnumerateArray().Single(o => o.GetProperty("id").GetString() == "o1")
+                .GetProperty("keyframes");
+            Assert.Equal(0, rawOverlayKeys[0].GetProperty("frame").GetInt32());
+            Assert.Equal(5, rawOverlayKeys[1].GetProperty("frame").GetInt32());
+
+            var replaceKeys = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("motion.set_keyframes", ("itemKind", "overlay"), ("itemId", "o1"), ("keyframes", new object[]
+                    {
+                        new { frame = 14, x = 20, y = 30, easing = "easeIn" },
+                        new { frame = 5, x = 1, y = 2 },
+                        new { frame = 10, x = 9, y = 8 },
+                        new { frame = 10, x = 99, y = 88, easing = "easeOut" },
+                    })),
+                },
+            });
+            Assert.True(replaceKeys.Ok, replaceKeys.Error?.Message + " " + replaceKeys.Error?.Details);
+            var replacedOverlay = (await StateAsync(client)).Timelines.Single(x => x.Id == "root").Overlays.Single(o => o.Id == "o1");
+            Assert.Equal(3, replacedOverlay.Keyframes.Count);
+            Assert.Equal((5, 1, 2, "linear"),
+                (replacedOverlay.Keyframes[0].Frame, replacedOverlay.Keyframes[0].X, replacedOverlay.Keyframes[0].Y, replacedOverlay.Keyframes[0].Easing));
+            Assert.Equal((10, 99, 88, "easeOut"),
+                (replacedOverlay.Keyframes[1].Frame, replacedOverlay.Keyframes[1].X, replacedOverlay.Keyframes[1].Y, replacedOverlay.Keyframes[1].Easing));
+            Assert.Equal((14, 20, 30, "easeIn"),
+                (replacedOverlay.Keyframes[2].Frame, replacedOverlay.Keyframes[2].X, replacedOverlay.Keyframes[2].Y, replacedOverlay.Keyframes[2].Easing));
+
+            var removeResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("motion.remove", ("itemKind", "overlay"), ("itemId", "o1"), ("atFrame", 10)),
+                },
+            });
+            Assert.True(removeResponse.Ok, removeResponse.Error?.Message + " " + removeResponse.Error?.Details);
+            var staticOverlay = (await StateAsync(client)).Timelines.Single(x => x.Id == "root").Overlays.Single(o => o.Id == "o1");
+            Assert.Empty(staticOverlay.Keyframes);
+            Assert.Equal((99, 88), (staticOverlay.X, staticOverlay.Y));
+
+            var textMotion = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("motion.enable", ("itemKind", "text"), ("itemId", "t1")),
+                    Op("motion.set_position", ("itemKind", "text"), ("itemId", "t1"), ("frame", 3), ("x", 10), ("y", 20), ("easing", "easeOut")),
+                    Op("text.add", ("as", "mt"), ("start", 0), ("length", 4), ("text", "Alias")),
+                    Op("motion.enable", ("itemKind", "text"), ("itemId", "$mt")),
+                    Op("motion.enable", ("timelineId", "g1"), ("itemKind", "text"), ("itemId", "t2")),
+                },
+                label = "Animate text",
+            });
+            Assert.True(textMotion.Ok, textMotion.Error?.Message + " " + textMotion.Error?.Details);
+            var textMotionResult = JsonSerializer.Deserialize<ApplyOperationsResult>(
+                textMotion.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            string motionTextId = textMotionResult.Operations[2].TextId!;
+            var textState = await StateAsync(client);
+            var textRoot = textState.Timelines.Single(x => x.Id == "root");
+            var animatedText = textRoot.Texts.Single(t => t.Id == "t1");
+            Assert.Equal((160.0, 178.0), (animatedText.X, animatedText.Y));
+            Assert.Equal(2, animatedText.Keyframes.Count);
+            Assert.Equal((1, 160, 178, "linear"),
+                (animatedText.Keyframes[0].Frame, animatedText.Keyframes[0].X, animatedText.Keyframes[0].Y, animatedText.Keyframes[0].Easing));
+            Assert.Equal((3, 10, 20, "easeOut"),
+                (animatedText.Keyframes[1].Frame, animatedText.Keyframes[1].X, animatedText.Keyframes[1].Y, animatedText.Keyframes[1].Easing));
+            var aliasText = textRoot.Texts.Single(t => t.Id == motionTextId);
+            Assert.Single(aliasText.Keyframes);
+            Assert.Equal(0, aliasText.Keyframes[0].Frame);
+            var groupText = textState.Timelines.Single(x => x.Id == "g1").Texts.Single(t => t.Id == "t2");
+            Assert.Equal(2, Assert.Single(groupText.Keyframes).Frame);
+
+            var noEasingKey = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("text.add", ("as", "ek"), ("start", 0), ("length", 4), ("text", "Easing")),
+                    Op("motion.set_keyframes", ("itemKind", "text"), ("itemId", "$ek"), ("keyframes", new object[]
+                    {
+                        new { frame = 2, x = 1, y = 2 },
+                    })),
+                    Op("motion.set_easing", ("itemKind", "text"), ("itemId", "$ek"), ("frame", 0), ("easing", "linear")),
+                },
+            });
+            Assert.False(noEasingKey.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, noEasingKey.Error!.Code);
+            Assert.Equal("invalidState", noEasingKey.Error.Details!.Value.GetProperty("reason").GetString());
+            Assert.Contains("No keyframe exists at or before frame 0", noEasingKey.Error.Message);
+
+            var addStatic = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("motion.add_keyframe", ("itemKind", "overlay"), ("itemId", "o1"), ("frame", 5)),
+                },
+            });
+            Assert.False(addStatic.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, addStatic.Error!.Code);
+            Assert.Equal("invalidState", addStatic.Error.Details!.Value.GetProperty("reason").GetString());
+
+            var outOfRange = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("motion.set_position", ("itemKind", "text"), ("itemId", "t1"), ("frame", 99), ("x", 0), ("y", 0)),
+                },
+            });
+            Assert.False(outOfRange.Ok);
+            Assert.Contains("outside the item range", outOfRange.Error!.Message);
+
+            var directKeys = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("text.add", ("as", "dk"), ("start", 0), ("length", 3), ("text", "Direct")),
+                    Op("motion.set_keyframes", ("itemKind", "text"), ("itemId", "$dk"), ("keyframes", new object[]
+                    {
+                        new { frame = 1, x = 5, y = 6 },
+                    })),
+                },
+                label = "Direct keyframes",
+            });
+            Assert.True(directKeys.Ok, directKeys.Error?.Message + " " + directKeys.Error?.Details);
+            var directResult = JsonSerializer.Deserialize<ApplyOperationsResult>(
+                directKeys.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            string directTextId = directResult.Operations[0].TextId!;
+            var directText = (await StateAsync(client)).Timelines.Single(x => x.Id == "root").Texts.Single(t => t.Id == directTextId);
+            Assert.Equal((160.0, 178.0), (directText.X, directText.Y));
+            var directKey = Assert.Single(directText.Keyframes);
+            Assert.Equal((1, 5, 6, "linear"), (directKey.Frame, directKey.X, directKey.Y, directKey.Easing));
+
+            var clearKeys = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("motion.set_keyframes", ("itemKind", "overlay"), ("itemId", "o1"), ("keyframes", Array.Empty<object>())),
+                },
+            });
+            Assert.True(clearKeys.Ok, clearKeys.Error?.Message + " " + clearKeys.Error?.Details);
+            Assert.Empty((await StateAsync(client)).Timelines.Single(x => x.Id == "root").Overlays.Single(o => o.Id == "o1").Keyframes);
+        }
+        finally
+        {
+            Cleanup(window);
+            Tools.Settings = previousTools;
+        }
+    });
+
+    [Fact]
     public void BridgeForwardsEditingAndProjectTools() => OnStaAsync(async () =>
     {
         var previousTools = Tools.Settings;
@@ -1144,6 +1798,19 @@ public sealed class AutomationAppTests : IDisposable
             var playhead = await bridge.CallToolAsync("set_playhead", Args(("frame", 7)));
             Assert.NotEqual(true, playhead.IsError);
             Assert.Equal(7, ParseEnvelope(playhead).GetProperty("data").GetProperty("playhead").GetProperty("frame").GetInt32());
+
+            var openedGroup = await bridge.CallToolAsync("open_group", Args(("groupId", "g1")));
+            Assert.NotEqual(true, openedGroup.IsError);
+            var openedData = ParseEnvelope(openedGroup).GetProperty("data");
+            Assert.Equal("g1", openedData.GetProperty("currentTimeline").GetString());
+            Assert.Equal(["g1"], openedData.GetProperty("groupPath").EnumerateArray().Select(e => e.GetString()!).ToArray());
+            var closedGroup = await bridge.CallToolAsync("close_group", Args(("all", true)));
+            Assert.NotEqual(true, closedGroup.IsError);
+            Assert.Equal("root", ParseEnvelope(closedGroup).GetProperty("data").GetProperty("currentTimeline").GetString());
+            var badOpen = await bridge.CallToolAsync("open_group", Args(("groupId", "g1"), ("segmentId", "s3")));
+            Assert.True(badOpen.IsError);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams,
+                ParseEnvelope(badOpen).GetProperty("error").GetProperty("code").GetString());
 
             var undo = await bridge.CallToolAsync("undo", null);
             Assert.NotEqual(true, undo.IsError);

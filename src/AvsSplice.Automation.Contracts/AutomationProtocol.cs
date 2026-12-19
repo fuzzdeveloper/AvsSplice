@@ -29,6 +29,8 @@ public static class AutomationProtocol
         public const string Redo = "redo";
         public const string SelectItems = "select_items";
         public const string SetPlayhead = "set_playhead";
+        public const string OpenGroup = "open_group";
+        public const string CloseGroup = "close_group";
         public const string ProjectNew = "project_new";
         public const string ProjectOpen = "project_open";
         public const string ProjectSave = "project_save";

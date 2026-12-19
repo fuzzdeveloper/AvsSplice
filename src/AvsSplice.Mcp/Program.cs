@@ -37,10 +37,10 @@ internal static class McpProgram
                 "The app endpoint is opt-in (Options → Enable local AI automation endpoint, or launch with --automation). " +
                 "Available tools cover inspection, presentation, live editing and project control: list_instances, select_instance, get_state, " +
                 "get_project, describe_operations, validate_script, get_script, capture_frame, set_view, apply_operations, undo, redo, select_items, set_playhead, " +
-                "project_new, project_open, project_save and project_save_as. " +
+                "open_group, close_group, project_new, project_open, project_save and project_save_as. " +
                 "describe_operations returns the operation catalog/schema for apply_operations; it does not execute changes. " +
-                "apply_operations edits main-track clips, overlays, text, audio, project settings and timeline fades, and supports dryRun, atomic rollback and an ifRevision guard. " +
-                "Group, motion-keyframe, custom-code, media-import and export tools are not available. " +
+                "apply_operations edits main-track clips, groups (create/ungroup), overlays, text, audio, motion keyframes, custom code, project settings and timeline fades, and supports dryRun, atomic rollback and an ifRevision guard. " +
+                "open_group and close_group navigate group timelines; media-import and export tools are not available. " +
                 "Instance resolution: per-call instanceId, then sticky select_instance, then the sole live instance (otherwise ambiguousInstance/noInstances). " +
                 "Target timeline defaults: validate_script/get_script default to \"root\" (project timeline) and do not follow navigation; capture_frame, apply_operations and select_items default to the active timeline (get_state.currentTimeline). " +
                 "Call mutating tools sequentially and wait for each result; parallel calls have no ordering guarantee. " +

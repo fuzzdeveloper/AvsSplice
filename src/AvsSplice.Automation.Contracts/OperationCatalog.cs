@@ -25,7 +25,9 @@ public sealed class OperationDescription
     public string Category { get; set; } = "";
     public string Summary { get; set; } = "";
     public string? Returns { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<OperationField> Fields { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string> Notes { get; set; } = [];
 }
 
@@ -33,6 +35,7 @@ public sealed class OperationCatalogResult
 {
     public int ProtocolVersion { get; set; }
     public bool Compact { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, object?> Common { get; set; } = [];
     public List<OperationDescription> Operations { get; set; } = [];
 }
@@ -47,9 +50,11 @@ public static class OperationCatalog
     private static readonly string[] OverlayKinds = ["media", "box", "blur"];
     private static readonly string[] OverlayModes = ["blend", "add", "subtract", "multiply", "darken", "lighten"];
     private static readonly string[] OverlayMasks = ["none", "alpha", "colorKey", "maskClip"];
+    private static readonly string[] Easings = ["linear", "easeIn", "easeOut", "smooth"];
+    private static readonly string[] MotionItemKinds = ["overlay", "text"];
     private static readonly HashSet<string> CreateOps = new(StringComparer.Ordinal)
     {
-        "main.add_media", "main.add_blank", "main.split",
+        "main.add_media", "main.add_blank", "main.add_group", "main.split",
         "overlay.add_media", "overlay.add_box", "overlay.add_blur",
         "text.add", "audio.add",
     };
@@ -75,13 +80,15 @@ public static class OperationCatalog
                 Category = o.Category,
                 Summary = o.Summary,
                 Returns = o.Returns,
+                Fields = null!,
+                Notes = null!,
             }).ToList();
         }
         return new OperationCatalogResult
         {
             ProtocolVersion = AutomationProtocol.Version,
             Compact = compact,
-            Common = compact ? [] : BuildCommon(),
+            Common = compact ? null! : BuildCommon(),
             Operations = ops,
         };
     }
@@ -91,13 +98,17 @@ public static class OperationCatalog
         ["envelope"] = new Dictionary<string, object?>
         {
             ["op"] = "operation name (required)",
-            ["as"] = "optional batch-local alias; only create operations (main.add_media, main.add_blank, main.split, overlay.add_media, overlay.add_box, overlay.add_blur, text.add, audio.add) may set it; later operations reference \"$alias\" in id reference fields",
-            ["timelineId"] = "\"root\" or group id; omitted uses the apply_operations timelineId if supplied, otherwise the active timeline at call time. Not accepted by project.update_settings.",
+            ["as"] = "optional batch-local alias; only create operations (main.add_media, main.add_blank, main.add_group, main.split, overlay.add_media, overlay.add_box, overlay.add_blur, text.add, audio.add) may set it; later operations reference \"$alias\" in id reference fields",
+            ["timelineId"] = "\"root\" or group id; omitted uses the apply_operations timelineId if supplied, otherwise the active timeline at call time. Aliases are never resolved here; a value starting with '$' is invalidParams. Not accepted by project.update_settings or project.update_custom_code.",
         },
-        ["aliases"] = "Aliases are scoped to one apply_operations batch, must be unique identifiers (letters, digits or underscore, not starting with a digit), and resolve only in id reference fields (segmentId, overlayId, textId, audioId, mediaId, maskMediaId) of later operations, never in timelineId or other values. Updates and deletes cannot define an alias.",
-        ["timelineTarget"] = "project.update_settings is project-wide and rejects timelineId. Every other operation accepts optional timelineId; omitted uses the apply_operations timelineId argument, or the active timeline if that is also omitted.",
+        ["aliases"] = "Aliases are scoped to one apply_operations batch, must be unique identifiers (letters, digits or underscore, not starting with a digit), and resolve only in id reference fields (segmentId, overlayId, textId, audioId, mediaId, maskMediaId, segmentIds, overlayIds, textIds, audioIds) of later operations, never in timelineId or other values. Updates and deletes cannot define an alias. An alias binds to the operation's primary created item id: segmentId for main.add_media/main.add_blank/main.add_group/main.split (the second half for main.split, the new group clip for main.add_group), overlayId for overlay adds, textId for text.add, audioId for audio.add. For main.add_group the group definition id is returned only as operations[].groupId (and as a timeline id in get_state.timelines); it is not an alias target.",
+        ["timelineTarget"] = "project.update_settings and project.update_custom_code are project-wide and reject per-op timelineId; a batch-level apply_operations timelineId is accepted for mixed batches but those project-wide operations ignore it. Every other operation accepts optional timelineId; omitted uses the apply_operations timelineId argument, or the active timeline if that is also omitted.",
+        ["categories"] = "Categories are catalog groupings, not a scope guarantee: timeline.update is listed under project because it edits project-level timeline fades, but it is timeline-scoped and accepts timelineId like other timeline-targeted operations.",
+        ["outcome"] = "operations[] entries contain { index, op, alias?, timelineId?, segmentId?, groupId?, overlayId?, textId?, audioId?, splitSegmentIds, createdIds, changedIds, deletedIds, changedFields, warnings }. Top-level createdIds/changedIds/deletedIds are deduplicated unions of the per-operation lists in operation order. Group definitions are not timeline items: main.add_group puts the new group clip id in segmentId/createdIds and the group definition id in groupId (not createdIds).",
+        ["customCode"] = "Per-item custom code runs inside a generated AviSynth wrapper function whose input is the prepared item in 'last' (also the input variable internally); leave the result clip in 'last' (the wrapper returns 'last'). Project start code runs once at top level after ProjectVideoSource/ProjectAudioSource helpers and LoadPlugin lines, before media loads and timeline code; it can declare helper functions/plugins used by item code but cannot reference generated media variables or timeline 'last'. Project end code runs once after the root timeline is built, right before final 'return last'; 'last' is the finished root timeline and may be changed or returned. Group timeline scripts include project start code but not project end code. Custom code is freeform AviSynth and is not parsed or compiled by validate_script/apply_operations; a compile/runtime failure surfaces when a preview/capture/export actually loads the script (capture_frame reports scriptError).",
+        ["keyframes"] = "get_state keyframes[].frame and motion.* frame arguments are timeline frames. The raw project model returned by get_project stores each keyframe frame relative to its item start (local = timeline frame - item.start), matching the editor inspector.",
         ["defaults"] = "Omitted optional fields use their documented default. In patch objects, an omitted key leaves the field unchanged while an explicit null clears a nullable field. Fields without a declared default inherit the existing value.",
-        ["errors"] = "Top-level argument/timeline errors use envelope error codes (invalidParams, timelineNotFound, revisionMismatch, blockedByDialog). Per-operation failures use operationFailed with details { index, op, reason?, message, partial, outcomes }; details.reason may be timelineNotFound, formatPending, unknownOperation, invalidParams or another operation reason.",
+        ["errors"] = "Top-level argument/timeline errors use envelope error codes (invalidParams, timelineNotFound, revisionMismatch, blockedByDialog). Per-operation failures use operationFailed with details { index, op, reason, message, partial, outcomes }. details.reason is always populated when an operation fails: common values are invalidParams (bad/missing/out-of-range fields, unknown fields, missing referenced ids), invalidState (precondition not met, e.g. ungroup refusal or motion item static/duplicate keyframe), timelineNotFound, formatPending or unknownOperation.",
         ["dryRun"] = "dryRun=true executes against a throwaway clone and returns predicted ids, outcomes, warnings and problems. Predicted ids are not committed; they become real only through a non-dry-run call. Dry-run failures never commit partial outcomes.",
         ["time"] = "All command frames are project frames at the project's rational fps. Source In/Out are inclusive. Object geometry is pixels.",
         ["fps"] = "Accepts { \"num\": 30000, \"den\": 1001 }, \"30000/1001\", or an integer (30).",
@@ -123,7 +134,10 @@ public static class OperationCatalog
             F("borderColor", "color", desc: "Project border/background colour; omitted inherits current."),
             F("resizer", "string", desc: "AviSynth resizer name, e.g. BilinearResize, Spline36Resize, LanczosResize. Omitted inherits current."),
             F("defaultImageFrames", "integer", desc: "Default duration in frames (>= 1) for generated clips/text/boxes/blur and whole-file audio; omitted inherits current.")),
-        Op("timeline.update", "project", "Update global timeline fades and colours of the target timeline (default: batch/current timeline).", null,
+        Op("project.update_custom_code", "project", "Update project-level AviSynth code blocks. Project-wide: timelineId is rejected.", null,
+            F("start", "string", nullable: true, desc: "Top-level block emitted after source helper functions/plugins and before media loads and timeline code; included in root and group timeline scripts. Use for LoadPlugin/helper functions; generated media variables and timeline last are not defined yet. null clears. At least one of start/end is required."),
+            F("end", "string", nullable: true, desc: "Top-level block emitted after the root timeline is built, right before the final return last; included only in the root project script, not group timeline scripts. last is the finished root timeline; change it or return a clip. null clears. At least one of start/end is required.")),
+        Op("timeline.update", "project", "Update global timeline fades and colours of the target timeline (default: batch/current timeline). Listed under project but timeline-scoped and accepts timelineId.", null,
             F("patch", "object", true, desc: "Timeline fade patch; at least one key required; omitted keys unchanged."),
             F("fadeInFrames", "integer", desc: "Frames >= 0; omitted inherits current (0 on a new timeline)."),
             F("fadeOutFrames", "integer", desc: "Frames >= 0; omitted inherits current (0 on a new timeline)."),
@@ -138,11 +152,22 @@ public static class OperationCatalog
             F("index", "integer", desc: "Insertion index 0..current segment count; omitted appends."),
             F("fit", "string", enumValues: FitModes, nullable: true, desc: "null/omitted uses the project fit setting."),
             F("label", "string", nullable: true, desc: "Optional segment label; null/omitted means none."),
-            F("volume", "number", @default: 1.0, desc: "Main-track clip volume >= 0.")),
+            F("volume", "number", @default: 1.0, desc: "Main-track clip volume >= 0."),
+            F("customCode", "string", nullable: true, desc: "Per-clip AviSynth code wrapped with last = prepared clip before transitions; null/omitted means none. See common.customCode.")),
         Op("main.add_blank", "main", "Add a generated solid-colour clip.", "segmentId",
             F("length", "integer", desc: "Timeline frames >= 1; omitted uses project.settings.defaultImageFrames."),
             F("color", "color", @default: "#000000", desc: "Fill colour."),
-            F("index", "integer", desc: "Insertion index 0..segment count; omitted appends.")),
+            F("index", "integer", desc: "Insertion index 0..segment count; omitted appends."),
+            F("customCode", "string", nullable: true, desc: "Per-clip AviSynth code wrapped with last = prepared blank clip before transitions; null/omitted means none. See common.customCode.")),
+        Op("main.add_group", "main", "Create an empty group clip, or group contiguous main-track clips (and optional pinned items) into a new group clip. Empty groups are allowed and generate an empty-group script error until content is added.", "segmentId (group clip; also alias target), groupId (definition id; not in createdIds/aliases), changedIds, warnings",
+            F("segmentIds", "array", nullable: true, desc: "Non-empty array of segment ids (or $alias) to group; order and duplicates are ignored, but the clips must form one contiguous run on the target timeline. Omitted/null creates an empty group; an empty array is invalid. index/length are not allowed with segmentIds."),
+            F("overlayIds", "array", nullable: true, desc: "Overlay ids (or $alias values) to pin into the group; requires segmentIds (or array present). Items outside the video range refuse; overhanging items are trimmed with warnings."),
+            F("textIds", "array", nullable: true, desc: "Text ids (or $alias values) to pin into the group; requires segmentIds."),
+            F("audioIds", "array", nullable: true, desc: "Audio ids (or $alias values) to pin into the group; requires segmentIds."),
+            F("index", "integer", desc: "Empty group only (segmentIds omitted/null; invalid with segmentIds): insertion index 0..segment count; omitted appends."),
+            F("length", "integer", desc: "Empty group only (segmentIds omitted/null): clip length in frames >= 1; omitted uses project.settings.defaultImageFrames."),
+            F("label", "string", nullable: true, desc: "Group clip label; omitted/null uses the next generated group label. Must be valid and unique when provided."),
+            F("customCode", "string", nullable: true, desc: "Per-group-clip AviSynth code wrapped with last = group's complete composite after output trim/speed/loop and before parent transition; null/omitted means none. See common.customCode.")),
         Op("main.update_segment", "main", "Update a main-track segment.", "segmentId",
             F("segmentId", "string", required: true, desc: "Segment id (or $alias) on the target timeline."),
             F("patch", "object", required: true, desc: "Fields to change; at least one key required; omitted keys unchanged."),
@@ -155,7 +180,8 @@ public static class OperationCatalog
             F("speed", "number", desc: "> 0; clamped to 0.001..1000 like the inspector."),
             F("loops", "integer", desc: "1..100000; omit to leave unchanged."),
             F("crop", "object", nullable: true, desc: "{left,top,right,bottom} or null; non-blank, non-group clips."),
-            F("blankColor", "color", desc: "Blank clips only; changes the fill colour.")),
+            F("blankColor", "color", desc: "Blank clips only; changes the fill colour."),
+            F("customCode", "string", nullable: true, desc: "Per-clip AviSynth code; null/empty clears. Runs on the prepared clip before transitions.")),
         Op("main.set_transition", "main", "Set or remove a segment's outgoing transition.", "segmentId",
             F("segmentId", "string", required: true, desc: "Segment id (or $alias) on the target timeline."),
             F("transition", "object", required: true, nullable: true, desc: "{kind, frames?, color?} or null to remove the outgoing transition."),
@@ -176,6 +202,8 @@ public static class OperationCatalog
         Op("main.trim_after", "main", "Non-prompting equivalent of Trim after; requires includeOtherLanes.", "warnings, createdIds, changedIds, deletedIds",
             F("frame", "integer", required: true, desc: "Timeline frame to trim after (inclusive)."),
             F("includeOtherLanes", "boolean", required: true, desc: "Explicit true also trims/removes affected overlays, text and audio; false leaves them untouched.")),
+        Op("main.ungroup", "main", "Flatten one level of a group clip: replace an untrimmed, normal-speed, no-loop group clip that has no custom code with its contents. Pinned overlays/text/audio return to the parent timeline with their existing ids (changedIds); the group clip is removed (deletedIds/segmentId) and its outgoing transition moves to the last restored main clip; group-level fades are discarded. Nested group clips inside are restored as group clips (one level flattened). The group definition is removed when no longer referenced anywhere (so it may disappear from get_state.timelines). Refusals (trimmed/speed/loops/custom code/missing definition) fail operationFailed with reason invalidState and the app's explanation.", "segmentId, groupId, deletedIds, changedIds",
+            F("segmentId", "string", required: true, desc: "Group clip id (or $alias) on the target timeline; must reference an untrimmed normal-speed group clip without custom code.")),
 
         // ---- overlay ----
         Op("overlay.add_media", "overlay", "Add a media picture overlay.", "overlayId",
@@ -196,7 +224,8 @@ public static class OperationCatalog
             F("keyColor", "color", @default: "#00FF00", desc: "Colour keyed out for colorKey mask."),
             F("keyTolerance", "integer", @default: 100, desc: "0..255 colour-key tolerance."),
             F("maskMediaId", "string", nullable: true, desc: "Media bin id for maskClip; default null; with maskClip and no item it falls back to the overlay's media."),
-            F("label", "string", nullable: true, desc: "Optional label; null/omitted means none.")),
+            F("label", "string", nullable: true, desc: "Optional label; null/omitted means none."),
+            F("customCode", "string", nullable: true, desc: "Per-overlay AviSynth code wrapped with last = prepared overlay picture before compositing (input alpha is opaque when mask=none, returned alpha is the mask); null/omitted means none. See common.customCode.")),
         Op("overlay.add_box", "overlay", "Add a solid-colour box overlay.", "overlayId",
             F("start", "integer", required: true, desc: "First timeline frame >= 0."),
             F("length", "integer", desc: "Timeline frames >= 1; omitted uses project.settings.defaultImageFrames."),
@@ -209,7 +238,8 @@ public static class OperationCatalog
             F("fadeIn", "integer", @default: 0, desc: "Fade-in frames >= 0."),
             F("fadeOut", "integer", @default: 0, desc: "Fade-out frames >= 0."),
             F("lane", "integer", desc: "Requested lane >= 0; default 0; placed on first free lane at or above this value."),
-            F("label", "string", nullable: true, desc: "Optional label; null/omitted means none.")),
+            F("label", "string", nullable: true, desc: "Optional label; null/omitted means none."),
+            F("customCode", "string", nullable: true, desc: "Per-overlay AviSynth code wrapped with last = prepared box picture before compositing; null/omitted means none. See common.customCode.")),
         Op("overlay.add_blur", "overlay", "Add a blur-region overlay.", "overlayId",
             F("start", "integer", required: true, desc: "First timeline frame >= 0."),
             F("length", "integer", desc: "Timeline frames >= 1; omitted uses project.settings.defaultImageFrames."),
@@ -219,7 +249,8 @@ public static class OperationCatalog
             F("height", "integer", required: true, desc: "Pixel height >= 1."),
             F("blurStrength", "integer", @default: 8, desc: "2..100; higher blurs more."),
             F("lane", "integer", desc: "Requested lane >= 0; default 0; placed on first free lane at or above this value."),
-            F("label", "string", nullable: true, desc: "Optional label; null/omitted means none.")),
+            F("label", "string", nullable: true, desc: "Optional label; null/omitted means none."),
+            F("customCode", "string", nullable: true, desc: "Per-overlay AviSynth code wrapped with last = prepared blurred region before compositing; null/omitted means none. See common.customCode.")),
         Op("overlay.update", "overlay", "Update editable fields of an overlay (kind is not mutated in place).", "overlayId",
             F("overlayId", "string", required: true, desc: "Overlay id (or $alias) on the target timeline."),
             F("patch", "object", required: true, desc: "Fields to change; at least one key required; omitted keys unchanged."),
@@ -242,7 +273,8 @@ public static class OperationCatalog
             F("keyColor", "color", desc: "Colour keyed out for colorKey mask."),
             F("keyTolerance", "integer", desc: "0..255 colour-key tolerance."),
             F("maskMediaId", "string", nullable: true, desc: "Media bin id for maskClip; null clears."),
-            F("label", "string", nullable: true, desc: "Segment label; null clears.")),
+            F("label", "string", nullable: true, desc: "Segment label; null clears."),
+            F("customCode", "string", nullable: true, desc: "Per-overlay AviSynth code; null/empty clears. Runs on the prepared overlay before compositing.")),
         Op("overlay.delete", "overlay", "Delete an overlay.", "deletedIds",
             F("overlayId", "string", required: true, desc: "Overlay id (or $alias) on the target timeline.")),
 
@@ -263,7 +295,8 @@ public static class OperationCatalog
             F("x", "number", nullable: true, desc: "Anchor X in pixels; null/omitted uses alignment default."),
             F("y", "number", nullable: true, desc: "Anchor Y in pixels; null/omitted uses alignment default."),
             F("fadeIn", "integer", @default: 0, desc: "Fade-in frames >= 0."),
-            F("fadeOut", "integer", @default: 0, desc: "Fade-out frames >= 0.")),
+            F("fadeOut", "integer", @default: 0, desc: "Fade-out frames >= 0."),
+            F("customCode", "string", nullable: true, desc: "Per-text AviSynth code; null/omitted means none. Runs on the isolated rendered text picture.")),
         Op("text.update", "text", "Update a text item.", "textId",
             F("textId", "string", required: true, desc: "Text id (or $alias) on the target timeline."),
             F("patch", "object", required: true, desc: "Fields to change; at least one key required; omitted keys unchanged."),
@@ -282,7 +315,8 @@ public static class OperationCatalog
             F("x", "number", nullable: true, desc: "Anchor X in pixels; null clears to alignment default."),
             F("y", "number", nullable: true, desc: "Anchor Y in pixels; null clears to alignment default."),
             F("fadeIn", "integer", desc: "Fade-in frames >= 0."),
-            F("fadeOut", "integer", desc: "Fade-out frames >= 0.")),
+            F("fadeOut", "integer", desc: "Fade-out frames >= 0."),
+            F("customCode", "string", nullable: true, desc: "Per-text AviSynth code; null/empty clears.")),
         Op("text.delete", "text", "Delete a text item.", "deletedIds",
             F("textId", "string", required: true, desc: "Text id (or $alias) on the target timeline.")),
 
@@ -297,7 +331,8 @@ public static class OperationCatalog
             F("mainVolume", "number", @default: 1.0, desc: "Main-track volume >= 0 (no-op on root unless main audio exists)."),
             F("fadeIn", "integer", @default: 0, desc: "Fade-in frames >= 0."),
             F("fadeOut", "integer", @default: 0, desc: "Fade-out frames >= 0."),
-            F("label", "string", nullable: true, desc: "Optional label; null/omitted means none.")),
+            F("label", "string", nullable: true, desc: "Optional label; null/omitted means none."),
+            F("customCode", "string", nullable: true, desc: "Per-audio AviSynth code; null/omitted means none. Runs on the trimmed contribution before volume/mix.")),
         Op("audio.update", "audio", "Update an audio clip; length maps Out = In + length - 1.", "audioId",
             F("audioId", "string", required: true, desc: "Audio clip id (or $alias) on the target timeline."),
             F("patch", "object", required: true, desc: "Fields to change; at least one key required; omitted keys unchanged."),
@@ -309,9 +344,43 @@ public static class OperationCatalog
             F("mainVolume", "number", desc: "Main-track volume >= 0."),
             F("fadeIn", "integer", desc: "Fade-in frames >= 0."),
             F("fadeOut", "integer", desc: "Fade-out frames >= 0."),
-            F("label", "string", nullable: true, desc: "Clip label; null clears.")),
+            F("label", "string", nullable: true, desc: "Clip label; null clears."),
+            F("customCode", "string", nullable: true, desc: "Per-audio AviSynth code; null/empty clears.")),
         Op("audio.delete", "audio", "Delete an audio clip.", "deletedIds",
             F("audioId", "string", required: true, desc: "Audio clip id (or $alias) on the target timeline.")),
+
+        // ---- motion ----
+        Op("motion.enable", "motion", "Enable position animation from the current static position. Text anchors resolve like Subtitle's default anchor grid before enabling: align columns use x=8/width/2/width-8, rows use y=height-2/height/2/0 (align 2 at 1920x1080 is 960,1078); an explicit X/Y overrides the default and -1 is the centering sentinel. Already-animated items succeed as a no-op with no changed fields.", "overlayId or textId, changedIds",
+            F("itemKind", "string", required: true, enumValues: MotionItemKinds, desc: "Position-motion item kind: overlay or text. It must match the actual item; aliases do not carry kind, so always pass it even with $alias."),
+            F("itemId", "string", required: true, desc: "Overlay/text id (or $alias) on the target timeline.")),
+        Op("motion.remove", "motion", "Remove position animation; with atFrame the static position becomes the position shown there (clamped to the item range). Static items succeed as a no-op with no changed fields; without atFrame static X/Y is left unchanged.", "overlayId or textId, changedIds",
+            F("itemKind", "string", required: true, enumValues: MotionItemKinds, desc: "Position-motion item kind: overlay or text."),
+            F("itemId", "string", required: true, desc: "Overlay/text id (or $alias) on the target timeline."),
+            F("atFrame", "integer", desc: "Optional timeline frame >= 0 whose shown position is preserved (local frame is clamped into the item range); omitted leaves static X/Y unchanged.")),
+        Op("motion.set_position", "motion", "Set static X/Y or create/update an animated keyframe at a timeline frame.", "overlayId or textId, changedIds",
+            F("itemKind", "string", required: true, enumValues: MotionItemKinds, desc: "Position-motion item kind: overlay or text; must match the item."),
+            F("itemId", "string", required: true, desc: "Overlay/text id (or $alias) on the target timeline."),
+            F("frame", "integer", required: true, desc: "Required uniformly in the envelope; static items ignore its value, while animated items require a timeline frame inside the item range (Start..End)."),
+            F("x", "integer", required: true, desc: "Target X in project pixels (may be negative)."),
+            F("y", "integer", required: true, desc: "Target Y in project pixels (may be negative)."),
+            F("easing", "string", enumValues: Easings, desc: "Optional easing for the keyframe at frame; animated items only (supplying it for a static item fails invalidParams).")),
+        Op("motion.set_keyframes", "motion", "Bulk-replace an item's keyframes in timeline frames (enables animation if static; empty array clears keyframes and leaves static X/Y unchanged).", "overlayId or textId, changedIds",
+            F("itemKind", "string", required: true, enumValues: MotionItemKinds, desc: "Position-motion item kind: overlay or text; must match the item."),
+            F("itemId", "string", required: true, desc: "Overlay/text id (or $alias) on the target timeline."),
+            F("keyframes", "array", required: true, desc: "Array of { frame, x, y, easing? } objects; frame is a timeline frame inside the item range and x/y are integers; easing defaults to linear. Unsorted input is normalized and duplicate frames keep the later entry. Non-empty enables animation if static (text uses DefaultAnchor for X/Y); [] clears keyframes without adopting a shown position (unlike motion.remove with atFrame).")),
+        Op("motion.add_keyframe", "motion", "Add a hold/interpolated keyframe at a timeline frame on an animated item.", "overlayId or textId, changedIds",
+            F("itemKind", "string", required: true, enumValues: MotionItemKinds, desc: "Position-motion item kind: overlay or text; must match the item."),
+            F("itemId", "string", required: true, desc: "Overlay/text id (or $alias) on the target timeline."),
+            F("frame", "integer", required: true, desc: "Timeline frame inside the item range; must not already have a keyframe. Inserts the interpolated position shown at that frame (same as PositionAt), with easing inherited from the keyframe at/before frame or linear. Missing/static item or duplicate frame fails invalidState.")),
+        Op("motion.delete_keyframe", "motion", "Delete the keyframe at a timeline frame; deleting the last one makes the item static at that position.", "overlayId or textId, changedIds",
+            F("itemKind", "string", required: true, enumValues: MotionItemKinds, desc: "Position-motion item kind: overlay or text; must match the item."),
+            F("itemId", "string", required: true, desc: "Overlay/text id (or $alias) on the target timeline."),
+            F("frame", "integer", required: true, desc: "Timeline frame inside the item range with an existing keyframe; missing item/frame fails invalidState.")),
+        Op("motion.set_easing", "motion", "Set the easing of the move starting at the keyframe at or before a timeline frame.", "overlayId or textId, changedIds",
+            F("itemKind", "string", required: true, enumValues: MotionItemKinds, desc: "Position-motion item kind: overlay or text; must match the item."),
+            F("itemId", "string", required: true, desc: "Overlay/text id (or $alias) on the target timeline."),
+            F("frame", "integer", required: true, desc: "Timeline frame inside the item range; selects the keyframe at or before this frame. No such keyframe or a static item fails invalidState."),
+            F("easing", "string", required: true, enumValues: Easings, desc: "Easing for the move from that keyframe to the next. Setting it on the last keyframe is accepted and stored like the editor, though no move follows it.")),
     ];
 
     private static OperationDescription Op(string name, string category, string summary, string? returns,
@@ -327,7 +396,7 @@ public static class OperationCatalog
                 Name = "as", Type = "string",
                 Description = "Batch-local alias identifier; later operations may reference \"$alias\" in id fields.",
             });
-        if (name != "project.update_settings")
+        if (name is not ("project.update_settings" or "project.update_custom_code"))
             list.Add(new OperationField
             {
                 Name = "timelineId", Type = "string",

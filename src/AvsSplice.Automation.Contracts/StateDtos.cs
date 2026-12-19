@@ -401,6 +401,14 @@ public sealed class SetPlayheadResult
     public AutomationRevisions Revisions { get; set; } = new();
 }
 
+public sealed class GroupNavigationResult
+{
+    public string CurrentTimeline { get; set; } = "root";
+    public List<string> GroupPath { get; set; } = [];
+    public PlayheadState Playhead { get; set; } = new();
+    public AutomationRevisions Revisions { get; set; } = new();
+}
+
 public sealed class ProjectActionResult
 {
     public ProjectStateInfo Project { get; set; } = new();

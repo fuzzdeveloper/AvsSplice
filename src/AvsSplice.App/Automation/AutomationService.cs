@@ -116,9 +116,9 @@ internal sealed class AutomationService
                 if (category != null)
                 {
                     string norm = category.Trim().ToLowerInvariant();
-                    if (norm is not ("project" or "main" or "overlay" or "text" or "audio"))
+                    if (norm is not ("project" or "main" or "overlay" or "text" or "audio" or "motion"))
                         throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
-                            $"Unknown operation category '{category}'. Use project, main, overlay, text or audio.");
+                            $"Unknown operation category '{category}'. Use project, main, overlay, text, audio or motion.");
                     category = norm;
                 }
                 string? operation = OptionalString(parameters, "operation");
@@ -223,6 +223,22 @@ internal sealed class AutomationService
                 RejectUnknownParams(parameters, "frame");
                 int frame = RequireInt(parameters, "frame", minimum: 0);
                 return ToElement(_window.AutomationSetPlayhead(frame));
+            }
+            case AutomationProtocol.Methods.OpenGroup:
+            {
+                RejectUnknownParams(parameters, "groupId", "segmentId");
+                string? groupId = OptionalString(parameters, "groupId");
+                string? segmentId = OptionalString(parameters, "segmentId");
+                if ((groupId == null) == (segmentId == null))
+                    throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                        "Provide exactly one of groupId or segmentId.");
+                return ToElement(_window.AutomationOpenGroup(groupId, segmentId));
+            }
+            case AutomationProtocol.Methods.CloseGroup:
+            {
+                RejectUnknownParams(parameters, "all");
+                bool all = OptionalBool(parameters, "all") ?? false;
+                return ToElement(_window.AutomationCloseGroup(all));
             }
             case AutomationProtocol.Methods.ProjectNew:
             {

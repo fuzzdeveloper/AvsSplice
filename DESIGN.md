@@ -45,11 +45,11 @@ through editor interfaces; the shell owns project context, undo and coordination
   disabling the option closes connections.
 - Current automation surface covers inspection/presentation (instance list/select,
   `get_state`, `get_project`, `describe_operations`, `validate_script`, `get_script`,
-  `capture_frame`, `set_view`) and core editing/navigation: `apply_operations` over project
-  settings, timeline fades, main track, overlays, text and audio; `undo`/`redo` (with
-  optional `ifRevision`); `select_items`; `set_playhead`; and
-  `project_new`/`project_open`/`project_save`/`project_save_as`. Groups, motion keyframes,
-  custom code, media jobs and export remain later phases; automation never uses UI
+  `capture_frame`, `set_view`), editing/navigation (`apply_operations` over project
+  settings, custom code, timeline fades, main-track clips and groups, overlays, text,
+  audio and motion keyframes; `undo`/`redo` with optional `ifRevision`; `select_items`;
+  `set_playhead`; `open_group`/`close_group`; `project_new`/`project_open`/`project_save`/
+  `project_save_as`). Media jobs and export remain later phases; automation never uses UI
   Automation, pixels or dialog automation. Timeline-targeted tools use `timelineId`
   (`root` or group id); `validate_script`/`get_script` default to `root` (not active),
   `capture_frame` defaults to the active timeline. `describe_operations` documents
@@ -71,8 +71,11 @@ through editor interfaces; the shell owns project context, undo and coordination
   failure leaves the live project/history untouched. Non-atomic partial failures commit
   only completed operations and report `partial: true`; `dryRun` never commits and returns
   predicted ids. Per-op failures wrap as `operationFailed` with details/reason; `project.update_settings`
-  rejects `timelineId`. Project replacement requires `discardUnsaved: true` when dirty; trim
-  operations require `includeOtherLanes` and report affected ids; save-as refuses existing
+  and `project.update_custom_code` reject `timelineId`. Group navigation delegates to the
+  app's group path/view rules; group creation/ungroup and motion operations use `Edits`
+  helpers and report affected ids/structured refusals. Project replacement requires
+  `discardUnsaved: true` when dirty; trim operations require `includeOtherLanes` and report
+  affected ids; save-as refuses existing
   targets unless `overwrite: true`, and the imported-source guard applies to `.avs` in both
   saves. `dirty` is conservative after undo/redo.
 

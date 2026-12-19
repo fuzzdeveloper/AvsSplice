@@ -39,19 +39,27 @@ internal sealed class OperationBatchFailure : Exception
 /// <summary>Runs the apply_operations catalog against a project (a live clone or a dry-run clone).</summary>
 internal sealed class OperationExecutor
 {
+    private enum MotionItemKind
+    {
+        Overlay,
+        Text,
+    }
+
     private static readonly HashSet<string> KnownOps = new(StringComparer.Ordinal)
     {
-        "project.update_settings", "timeline.update",
-        "main.add_media", "main.add_blank", "main.update_segment", "main.set_transition",
-        "main.move", "main.split", "main.delete", "main.trim_before", "main.trim_after",
+        "project.update_settings", "project.update_custom_code", "timeline.update",
+        "main.add_media", "main.add_blank", "main.add_group", "main.update_segment", "main.set_transition",
+        "main.move", "main.split", "main.delete", "main.trim_before", "main.trim_after", "main.ungroup",
         "overlay.add_media", "overlay.add_box", "overlay.add_blur", "overlay.update", "overlay.delete",
         "text.add", "text.update", "text.delete",
         "audio.add", "audio.update", "audio.delete",
+        "motion.enable", "motion.remove", "motion.set_position", "motion.set_keyframes",
+        "motion.add_keyframe", "motion.delete_keyframe", "motion.set_easing",
     };
 
     private static readonly HashSet<string> CreateOps = new(StringComparer.Ordinal)
     {
-        "main.add_media", "main.add_blank", "main.split",
+        "main.add_media", "main.add_blank", "main.add_group", "main.split",
         "overlay.add_media", "overlay.add_box", "overlay.add_blur",
         "text.add", "audio.add",
     };
@@ -92,7 +100,7 @@ internal sealed class OperationExecutor
             }
             catch (OperationException ex)
             {
-                throw new OperationBatchFailure(i, opName, ex.Reason, ex.Message, _outcomes.ToList());
+                throw new OperationBatchFailure(i, opName, ex.Reason ?? "invalidParams", ex.Message, _outcomes.ToList());
             }
         }
         return _outcomes;
@@ -121,9 +129,11 @@ internal sealed class OperationExecutor
         return opName switch
         {
             "project.update_settings" => ProjectUpdateSettings(index, opName, alias, el),
+            "project.update_custom_code" => ProjectUpdateCustomCode(index, opName, alias, el),
             "timeline.update" => TimelineUpdate(index, opName, alias, el),
             "main.add_media" => MainAddMedia(index, opName, alias, el),
             "main.add_blank" => MainAddBlank(index, opName, alias, el),
+            "main.add_group" => MainAddGroup(index, opName, alias, el),
             "main.update_segment" => MainUpdateSegment(index, opName, alias, el),
             "main.set_transition" => MainSetTransition(index, opName, alias, el),
             "main.move" => MainMove(index, opName, alias, el),
@@ -131,6 +141,7 @@ internal sealed class OperationExecutor
             "main.delete" => MainDelete(index, opName, alias, el),
             "main.trim_before" => MainTrim(index, opName, alias, el, before: true),
             "main.trim_after" => MainTrim(index, opName, alias, el, before: false),
+            "main.ungroup" => MainUngroup(index, opName, alias, el),
             "overlay.add_media" => OverlayAddMedia(index, opName, alias, el),
             "overlay.add_box" => OverlayAddBox(index, opName, alias, el),
             "overlay.add_blur" => OverlayAddBlur(index, opName, alias, el),
@@ -142,6 +153,13 @@ internal sealed class OperationExecutor
             "audio.add" => AudioAdd(index, opName, alias, el),
             "audio.update" => AudioUpdate(index, opName, alias, el),
             "audio.delete" => AudioDelete(index, opName, alias, el),
+            "motion.enable" => MotionEnable(index, opName, alias, el),
+            "motion.remove" => MotionRemove(index, opName, alias, el),
+            "motion.set_position" => MotionSetPosition(index, opName, alias, el),
+            "motion.set_keyframes" => MotionSetKeyframes(index, opName, alias, el),
+            "motion.add_keyframe" => MotionAddKeyframe(index, opName, alias, el),
+            "motion.delete_keyframe" => MotionDeleteKeyframe(index, opName, alias, el),
+            "motion.set_easing" => MotionSetEasing(index, opName, alias, el),
             _ => throw new OperationException($"Unknown operation '{opName}'.", "unknownOperation"),
         };
     }
@@ -166,6 +184,8 @@ internal sealed class OperationExecutor
             throw new OperationException("timelineId must be a string.");
         string value = tv.GetString()!;
         if (value.Length == 0) throw new OperationException("timelineId must not be empty.");
+        if (value.StartsWith('$'))
+            throw new OperationException("timelineId does not accept aliases; use a literal \"root\" or group id.");
         return value;
     }
 
@@ -173,6 +193,8 @@ internal sealed class OperationExecutor
     {
         string id = ReadTimelineId(el) ?? _ctx.DefaultTimelineId;
         if (string.IsNullOrEmpty(id)) id = "root";
+        if (id.StartsWith('$'))
+            throw new OperationException("timelineId does not accept aliases; use a literal \"root\" or group id.");
         if (id == "root") return (_ctx.Project.Timeline, "root");
         if (_ctx.Project.FindGroup(id) is not { } group)
             throw new OperationException($"Timeline '{id}' was not found.", "timelineNotFound");
@@ -255,6 +277,23 @@ internal sealed class OperationExecutor
 
     // ---- Project and timeline ----------------------------------------------------------
 
+    private OperationOutcome ProjectUpdateCustomCode(int index, string opName, string? alias, JsonElement el)
+    {
+        if (el.TryGetProperty("timelineId", out _))
+            throw new OperationException("project.update_custom_code is project-wide and does not accept timelineId.", "invalidParams");
+        Allowed(el, "start", "end");
+        bool hasStart = el.TryGetProperty("start", out _);
+        bool hasEnd = el.TryGetProperty("end", out _);
+        if (!hasStart && !hasEnd)
+            throw new OperationException("project.update_custom_code requires start and/or end.");
+        string? start = AutomationJson.NullableString(el, "start", out _);
+        string? end = AutomationJson.NullableString(el, "end", out _);
+        var outcome = Outcome(index, opName, alias);
+        if (hasStart) { _ctx.Project.CustomCodeStart = start ?? ""; outcome.ChangedFields.Add("start"); }
+        if (hasEnd) { _ctx.Project.CustomCodeEnd = end ?? ""; outcome.ChangedFields.Add("end"); }
+        return outcome;
+    }
+
     private OperationOutcome ProjectUpdateSettings(int index, string opName, string? alias, JsonElement el)
     {
         if (el.TryGetProperty("timelineId", out _))
@@ -328,7 +367,7 @@ internal sealed class OperationExecutor
 
     private OperationOutcome MainAddMedia(int index, string opName, string? alias, JsonElement el)
     {
-        Allowed(el, "mediaId", "in", "out", "index", "fit", "label", "volume");
+        Allowed(el, "mediaId", "in", "out", "index", "fit", "label", "volume", "customCode");
         AutomationJson.EnsureNonNullWhenPresent(el, "in", "out", "index", "volume");
         EnsureFormatDecided("Adding media to the timeline");
         var (tl, timelineId) = ResolveTimeline(el);
@@ -343,11 +382,13 @@ internal sealed class OperationExecutor
         FitMode? fit = AutomationJson.OptionalEnum<FitMode>(el, "fit", out _);
         string? label = OptionalLabel(el, "label");
         double volume = AutomationJson.OptionalNumber(el, "volume", 1.0, min: 0);
+        string customCode = AutomationJson.NullableString(el, "customCode", out _) ?? "";
 
         var seg = Edits.AddSegment(_ctx.Project, media, @in, @out, insertIndex ?? -1, tl);
         seg.Fit = fit;
         seg.Label = label;
         seg.Volume = volume;
+        seg.CustomCode = customCode;
         var outcome = Outcome(index, opName, alias, timelineId);
         outcome.SegmentId = seg.Id;
         outcome.CreatedIds.Add(seg.Id);
@@ -356,7 +397,7 @@ internal sealed class OperationExecutor
 
     private OperationOutcome MainAddBlank(int index, string opName, string? alias, JsonElement el)
     {
-        Allowed(el, "length", "color", "index");
+        Allowed(el, "length", "color", "index", "customCode");
         AutomationJson.EnsureNonNullWhenPresent(el, "length", "color", "index");
         EnsureFormatDecided("Adding a blank clip");
         var (tl, timelineId) = ResolveTimeline(el);
@@ -366,11 +407,143 @@ internal sealed class OperationExecutor
         int? insertIndex = AutomationJson.OptionalIntOrNull(el, "index", min: 0);
         if (insertIndex is int ii && ii > tl.Main.Count)
             throw new OperationException($"index {ii} is out of range (0..{tl.Main.Count}).");
+        string customCode = AutomationJson.NullableString(el, "customCode", out _) ?? "";
         var seg = Edits.AddBlankClip(_ctx.Project, length, color, insertIndex ?? -1, tl);
+        seg.CustomCode = customCode;
         var outcome = Outcome(index, opName, alias, timelineId);
         outcome.SegmentId = seg.Id;
         outcome.CreatedIds.Add(seg.Id);
         return outcome;
+    }
+
+    private OperationOutcome MainAddGroup(int index, string opName, string? alias, JsonElement el)
+    {
+        Allowed(el, "segmentIds", "overlayIds", "textIds", "audioIds", "index", "length", "label", "customCode");
+        bool grouping = el.TryGetProperty("segmentIds", out var segmentsElement) && segmentsElement.ValueKind != JsonValueKind.Null;
+        if (grouping && segmentsElement.ValueKind != JsonValueKind.Array)
+            throw new OperationException("segmentIds must be an array of segment ids.");
+        var (tl, timelineId) = ResolveTimeline(el);
+        string customCode = AutomationJson.NullableString(el, "customCode", out _) ?? "";
+        string? requestedLabel = null;
+        bool hasLabel = el.TryGetProperty("label", out var labelElement);
+        if (hasLabel && labelElement.ValueKind != JsonValueKind.Null)
+        {
+            if (labelElement.ValueKind != JsonValueKind.String)
+                throw new OperationException("label must be a string or null.");
+            requestedLabel = labelElement.GetString()!.Trim();
+            if (requestedLabel.Length == 0)
+                throw new OperationException("label must not be empty.");
+        }
+        string? ValidateNewLabel()
+        {
+            if (requestedLabel == null) return null;
+            var probe = new Segment { GroupId = "__new_group__" };
+            if (!Edits.ValidateGroupLabel(_ctx.Project, probe, requestedLabel, out string? error))
+                throw new OperationException(error!);
+            return requestedLabel;
+        }
+
+        if (!grouping)
+        {
+            static bool NonNull(JsonElement el, string name) =>
+                el.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null;
+            if (NonNull(el, "overlayIds") || NonNull(el, "textIds") || NonNull(el, "audioIds"))
+                throw new OperationException("overlayIds, textIds and audioIds require segmentIds.");
+            AutomationJson.EnsureNonNullWhenPresent(el, "index", "length");
+            EnsureFormatDecided("Adding an empty group");
+            int? insertIndex = AutomationJson.OptionalIntOrNull(el, "index", min: 0);
+            if (insertIndex is int ii && ii > tl.Main.Count)
+                throw new OperationException($"index {ii} is out of range (0..{tl.Main.Count}).");
+            int? length = AutomationJson.OptionalIntOrNull(el, "length", min: 1);
+            string? emptyLabel = ValidateNewLabel();
+            var clip = Edits.AddEmptyGroup(_ctx.Project, insertIndex ?? -1, tl);
+            if (length is int groupLength)
+            {
+                clip.In = 0;
+                clip.Out = groupLength - 1;
+            }
+            if (emptyLabel != null) clip.Label = emptyLabel;
+            clip.CustomCode = customCode;
+            var outcome = Outcome(index, opName, alias, timelineId);
+            outcome.SegmentId = clip.Id;
+            outcome.GroupId = clip.GroupId;
+            outcome.CreatedIds.Add(clip.Id);
+            return outcome;
+        }
+
+        if (el.TryGetProperty("index", out _) || el.TryGetProperty("length", out _))
+            throw new OperationException("index and length are only valid when segmentIds is omitted.");
+        var segmentIds = ReadIdArray(el, "segmentIds");
+        if (segmentIds.Count == 0)
+            throw new OperationException("Select at least one video clip to group.");
+        var segmentIndices = new List<int>();
+        foreach (string id in segmentIds)
+        {
+            int segIndex = tl.Main.FindIndex(s => s.Id == id);
+            if (segIndex < 0)
+                throw new OperationException($"Segment '{id}' was not found on timeline '{timelineId}'.");
+            if (!segmentIndices.Contains(segIndex)) segmentIndices.Add(segIndex);
+        }
+        var overlayIndices = ResolveIdIndices(el, "overlayIds", timelineId,
+            id => tl.Overlays.FindIndex(o => o.Id == id), "Overlay");
+        var textIndices = ResolveIdIndices(el, "textIds", timelineId,
+            id => tl.Texts.FindIndex(t => t.Id == id), "Text");
+        var audioIndices = ResolveIdIndices(el, "audioIds", timelineId,
+            id => tl.Audio.FindIndex(a => a.Id == id), "Audio clip");
+        string? groupLabel = ValidateNewLabel();
+        var plan = Edits.PlanGroup(_ctx.Project, tl, segmentIndices, overlayIndices, textIndices, audioIndices);
+        if (!plan.Ok)
+            throw new OperationException(plan.Error!, "invalidParams");
+        var movedIds = plan.Segments.Select(i => tl.Main[i].Id)
+            .Concat(plan.Overlays.Select(i => tl.Overlays[i].Id))
+            .Concat(plan.Texts.Select(i => tl.Texts[i].Id))
+            .Concat(plan.Audio.Select(i => tl.Audio[i].Id))
+            .ToList();
+        var groupClip = Edits.ApplyGroup(_ctx.Project, tl, plan);
+        if (groupClip == null)
+            throw new OperationException("Could not group the selected items.");
+        if (groupLabel != null) groupClip.Label = groupLabel;
+        groupClip.CustomCode = customCode;
+        var grouped = Outcome(index, opName, alias, timelineId);
+        grouped.SegmentId = groupClip.Id;
+        grouped.GroupId = groupClip.GroupId;
+        grouped.CreatedIds.Add(groupClip.Id);
+        grouped.ChangedIds.AddRange(movedIds);
+        grouped.Warnings.AddRange(plan.Warnings);
+        return grouped;
+    }
+
+    private List<string> ReadIdArray(JsonElement el, string name)
+    {
+        if (!el.TryGetProperty(name, out var array) || array.ValueKind == JsonValueKind.Null) return [];
+        if (array.ValueKind != JsonValueKind.Array)
+            throw new OperationException($"{name} must be an array of ids.");
+        var ids = new List<string>();
+        int pos = 0;
+        foreach (var item in array.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String)
+                throw new OperationException($"{name}[{pos}] must be a string id.");
+            string raw = item.GetString()!;
+            if (raw.Length == 0) throw new OperationException($"{name}[{pos}] must not be empty.");
+            ids.Add(ResolveId(raw));
+            pos++;
+        }
+        return ids;
+    }
+
+    private List<int> ResolveIdIndices(JsonElement el, string name, string timelineId,
+        Func<string, int> find, string kind)
+    {
+        var result = new List<int>();
+        foreach (string id in ReadIdArray(el, name))
+        {
+            int i = find(id);
+            if (i < 0)
+                throw new OperationException($"{kind} '{id}' was not found on timeline '{timelineId}'.");
+            if (!result.Contains(i)) result.Add(i);
+        }
+        return result;
     }
 
     private OperationOutcome MainUpdateSegment(int index, string opName, string? alias, JsonElement el)
@@ -382,7 +555,7 @@ internal sealed class OperationExecutor
         if (!AutomationJson.TryGetNonNull(el, "patch", out var patch) || patch.ValueKind != JsonValueKind.Object)
             throw new OperationException("patch is required and must be an object.");
         AutomationJson.RejectUnknown(patch,
-            "in", "out", "length", "fit", "label", "volume", "speed", "loops", "crop", "blankColor");
+            "in", "out", "length", "fit", "label", "volume", "speed", "loops", "crop", "blankColor", "customCode");
         if (!patch.EnumerateObject().Any())
             throw new OperationException("patch must contain at least one field.");
         AutomationJson.EnsureNonNullWhenPresent(patch,
@@ -437,6 +610,14 @@ internal sealed class OperationExecutor
                 crop = nc.IsEmpty ? null : nc;
             }
             else throw new OperationException("crop must be an object or null.");
+        }
+        bool hasCustomCode = patch.TryGetProperty("customCode", out var customCodeElement);
+        string? newCustomCode = null;
+        if (hasCustomCode)
+        {
+            if (customCodeElement.ValueKind == JsonValueKind.Null) newCustomCode = "";
+            else if (customCodeElement.ValueKind == JsonValueKind.String) newCustomCode = customCodeElement.GetString()!;
+            else throw new OperationException("customCode must be a string or null.");
         }
         bool hasBlankColor = patch.TryGetProperty("blankColor", out var blankColorElement);
         if (hasBlankColor && seg.IsBlank)
@@ -523,6 +704,11 @@ internal sealed class OperationExecutor
         {
             seg.BlankColor = AutomationJson.ParseColorValue(blankColorElement, "blankColor");
             outcome.ChangedFields.Add("blankColor");
+        }
+        if (hasCustomCode)
+        {
+            seg.CustomCode = newCustomCode!;
+            outcome.ChangedFields.Add("customCode");
         }
         outcome.SegmentId = seg.Id;
         outcome.ChangedIds.Add(seg.Id);
@@ -638,6 +824,34 @@ internal sealed class OperationExecutor
         return outcome;
     }
 
+    private OperationOutcome MainUngroup(int index, string opName, string? alias, JsonElement el)
+    {
+        Allowed(el, "segmentId");
+        var (tl, timelineId) = ResolveTimeline(el);
+        string id = ResolveId(RequiredId(el, "segmentId"));
+        var (_, clip) = FindSegment(tl, id, timelineId);
+        if (!Edits.CanUngroup(_ctx.Project, clip, out var reason))
+            throw new OperationException(reason ?? "This group clip can't be ungrouped.", "invalidState");
+        var group = _ctx.Project.FindGroup(clip.GroupId);
+        var restoredIds = new List<string>();
+        if (group != null)
+        {
+            restoredIds.AddRange(group.Content.Main.Select(s => s.Id));
+            restoredIds.AddRange(group.Content.Overlays.Select(o => o.Id));
+            restoredIds.AddRange(group.Content.Texts.Select(t => t.Id));
+            restoredIds.AddRange(group.Content.Audio.Select(a => a.Id));
+        }
+        string groupId = clip.GroupId!;
+        if (!Edits.Ungroup(_ctx.Project, tl, clip))
+            throw new OperationException(reason ?? "This group clip can't be ungrouped.", "invalidState");
+        var outcome = Outcome(index, opName, alias, timelineId);
+        outcome.SegmentId = id;
+        outcome.GroupId = groupId;
+        outcome.DeletedIds.Add(id);
+        outcome.ChangedIds.AddRange(restoredIds);
+        return outcome;
+    }
+
     private OperationOutcome MainTrim(int index, string opName, string? alias, JsonElement el, bool before)
     {
         Allowed(el, "frame", "includeOtherLanes");
@@ -689,7 +903,7 @@ internal sealed class OperationExecutor
     private OperationOutcome OverlayAddMedia(int index, string opName, string? alias, JsonElement el)
     {
         Allowed(el, "mediaId", "start", "length", "lane", "in", "x", "y", "width", "height",
-            "opacity", "fadeIn", "fadeOut", "mode", "mask", "keyColor", "keyTolerance", "maskMediaId", "label");
+            "opacity", "fadeIn", "fadeOut", "mode", "mask", "keyColor", "keyTolerance", "maskMediaId", "label", "customCode");
         AutomationJson.EnsureNonNullWhenPresent(el, "start", "length", "lane", "in", "x", "y", "opacity",
             "fadeIn", "fadeOut", "mode", "mask", "keyColor", "keyTolerance");
         EnsureFormatDecided("Adding an overlay");
@@ -722,6 +936,7 @@ internal sealed class OperationExecutor
             if (maskMediaId != null) RequireMedia(maskMediaId, picture: true);
         }
         string? label = OptionalLabel(el, "label");
+        string customCode = AutomationJson.NullableString(el, "customCode", out _) ?? "";
 
         var o = Edits.AddOverlay(_ctx.Project, media, start, length, lane, tl);
         if (inFrame is int inValue)
@@ -747,6 +962,7 @@ internal sealed class OperationExecutor
         if (o.Mask == OverlayMask.MaskClip && _ctx.Project.FindMedia(o.MaskMediaId ?? "") == null)
             o.MaskMediaId = media.Id;
         o.Label = label;
+        o.CustomCode = customCode;
 
         var outcome = Outcome(index, opName, alias, timelineId);
         outcome.OverlayId = o.Id;
@@ -757,7 +973,7 @@ internal sealed class OperationExecutor
     private OperationOutcome OverlayAddBox(int index, string opName, string? alias, JsonElement el)
     {
         Allowed(el, "start", "length", "x", "y", "width", "height",
-            "boxColor", "opacity", "fadeIn", "fadeOut", "lane", "label");
+            "boxColor", "opacity", "fadeIn", "fadeOut", "lane", "label", "customCode");
         AutomationJson.EnsureNonNullWhenPresent(el, "start", "length", "x", "y", "width", "height",
             "boxColor", "opacity", "fadeIn", "fadeOut", "lane");
         EnsureFormatDecided("Adding a box");
@@ -774,6 +990,7 @@ internal sealed class OperationExecutor
         int fadeOut = AutomationJson.OptionalInt(el, "fadeOut", 0, min: 0);
         int? lane = AutomationJson.OptionalIntOrNull(el, "lane", min: 0);
         string? label = OptionalLabel(el, "label");
+        string customCode = AutomationJson.NullableString(el, "customCode", out _) ?? "";
 
         var o = Edits.AddBox(_ctx.Project, start, length, width, height, color, lane, tl);
         o.X = x ?? (_ctx.Project.Settings.Width - width) / 2;
@@ -782,6 +999,7 @@ internal sealed class OperationExecutor
         o.FadeIn = fadeIn;
         o.FadeOut = fadeOut;
         o.Label = label;
+        o.CustomCode = customCode;
         var outcome = Outcome(index, opName, alias, timelineId);
         outcome.OverlayId = o.Id;
         outcome.CreatedIds.Add(o.Id);
@@ -790,7 +1008,7 @@ internal sealed class OperationExecutor
 
     private OperationOutcome OverlayAddBlur(int index, string opName, string? alias, JsonElement el)
     {
-        Allowed(el, "start", "length", "x", "y", "width", "height", "blurStrength", "lane", "label");
+        Allowed(el, "start", "length", "x", "y", "width", "height", "blurStrength", "lane", "label", "customCode");
         AutomationJson.EnsureNonNullWhenPresent(el, "start", "length", "x", "y", "width", "height", "blurStrength", "lane");
         EnsureFormatDecided("Adding a blur box");
         var (tl, timelineId) = ResolveTimeline(el);
@@ -803,10 +1021,12 @@ internal sealed class OperationExecutor
         int strength = AutomationJson.OptionalInt(el, "blurStrength", 8, min: 2, max: 100);
         int? lane = AutomationJson.OptionalIntOrNull(el, "lane", min: 0);
         string? label = OptionalLabel(el, "label");
+        string customCode = AutomationJson.NullableString(el, "customCode", out _) ?? "";
 
         var o = Edits.AddBlur(_ctx.Project, start, length, width, height, x, y, lane, tl);
         o.BlurStrength = strength;
         o.Label = label;
+        o.CustomCode = customCode;
         var outcome = Outcome(index, opName, alias, timelineId);
         outcome.OverlayId = o.Id;
         outcome.CreatedIds.Add(o.Id);
@@ -824,7 +1044,7 @@ internal sealed class OperationExecutor
         AutomationJson.RejectUnknown(patch,
             "mediaId", "in", "start", "length", "lane", "x", "y", "width", "height",
             "boxColor", "blurStrength", "opacity", "fadeIn", "fadeOut", "mode", "mask",
-            "keyColor", "keyTolerance", "maskMediaId", "label");
+            "keyColor", "keyTolerance", "maskMediaId", "label", "customCode");
         if (!patch.EnumerateObject().Any())
             throw new OperationException("patch must contain at least one field.");
         AutomationJson.EnsureNonNullWhenPresent(patch,
@@ -905,6 +1125,14 @@ internal sealed class OperationExecutor
             else throw new OperationException("maskMediaId must be a string or null.");
         }
         string? newLabel = patch.TryGetProperty("label", out _) ? OptionalLabel(patch, "label") : null;
+        bool hasCustomCode = patch.TryGetProperty("customCode", out var customCodeElement);
+        string? newCustomCode = null;
+        if (hasCustomCode)
+        {
+            if (customCodeElement.ValueKind == JsonValueKind.Null) newCustomCode = "";
+            else if (customCodeElement.ValueKind == JsonValueKind.String) newCustomCode = customCodeElement.GetString()!;
+            else throw new OperationException("customCode must be a string or null.");
+        }
 
         if (newMedia != null)
         {
@@ -935,6 +1163,7 @@ internal sealed class OperationExecutor
         if (newKeyTolerance is int kt) { o.KeyTolerance = kt; outcome.ChangedFields.Add("keyTolerance"); }
         if (hasMaskMedia) { o.MaskMediaId = newMaskMediaId; outcome.ChangedFields.Add("maskMediaId"); }
         if (patch.TryGetProperty("label", out _)) { o.Label = newLabel; outcome.ChangedFields.Add("label"); }
+        if (hasCustomCode) { o.CustomCode = newCustomCode!; outcome.ChangedFields.Add("customCode"); }
         if (o.Mask == OverlayMask.MaskClip && _ctx.Project.FindMedia(o.MaskMediaId ?? "") == null)
             o.MaskMediaId = _ctx.Project.FindMedia(o.MediaId)?.Id
                 ?? _ctx.Project.Media.FirstOrDefault(m => m.Kind != MediaKind.Audio)?.Id;
@@ -969,7 +1198,7 @@ internal sealed class OperationExecutor
     private OperationOutcome TextAdd(int index, string opName, string? alias, JsonElement el)
     {
         Allowed(el, "start", "length", "text", "lane", "font", "size", "color", "haloColor",
-            "bold", "italic", "align", "opacity", "x", "y", "fadeIn", "fadeOut");
+            "bold", "italic", "align", "opacity", "x", "y", "fadeIn", "fadeOut", "customCode");
         AutomationJson.EnsureNonNullWhenPresent(el, "start", "length", "text", "lane", "font", "size",
             "color", "bold", "italic", "align", "opacity", "fadeIn", "fadeOut");
         EnsureFormatDecided("Adding text");
@@ -990,6 +1219,7 @@ internal sealed class OperationExecutor
         double? y = AutomationJson.OptionalNumberOrNull(el, "y");
         int fadeIn = AutomationJson.OptionalInt(el, "fadeIn", 0, min: 0);
         int fadeOut = AutomationJson.OptionalInt(el, "fadeOut", 0, min: 0);
+        string? customCode = AutomationJson.NullableString(el, "customCode", out _);
 
         var t = Edits.AddText(_ctx.Project, start, length, text, tl);
         if (lane is int laneValue) t.Lane = laneValue;
@@ -1005,6 +1235,7 @@ internal sealed class OperationExecutor
         t.Y = y;
         t.FadeIn = fadeIn;
         t.FadeOut = fadeOut;
+        t.CustomCode = customCode ?? "";
         var outcome = Outcome(index, opName, alias, timelineId);
         outcome.TextId = t.Id;
         outcome.CreatedIds.Add(t.Id);
@@ -1021,7 +1252,7 @@ internal sealed class OperationExecutor
             throw new OperationException("patch is required and must be an object.");
         AutomationJson.RejectUnknown(patch,
             "start", "length", "text", "lane", "font", "size", "color", "haloColor",
-            "bold", "italic", "align", "opacity", "x", "y", "fadeIn", "fadeOut");
+            "bold", "italic", "align", "opacity", "x", "y", "fadeIn", "fadeOut", "customCode");
         if (!patch.EnumerateObject().Any())
             throw new OperationException("patch must contain at least one field.");
         AutomationJson.EnsureNonNullWhenPresent(patch,
@@ -1058,6 +1289,14 @@ internal sealed class OperationExecutor
         double? newY = hasY && yEl.ValueKind != JsonValueKind.Null ? ReadFiniteNumber(yEl, "y") : null;
         int? newFadeIn = patch.TryGetProperty("fadeIn", out _) ? RequiredIntFromPatch(patch, "fadeIn", min: 0) : null;
         int? newFadeOut = patch.TryGetProperty("fadeOut", out _) ? RequiredIntFromPatch(patch, "fadeOut", min: 0) : null;
+        bool hasCustomCode = patch.TryGetProperty("customCode", out var customCodeElement);
+        string? newCustomCode = null;
+        if (hasCustomCode)
+        {
+            if (customCodeElement.ValueKind == JsonValueKind.Null) newCustomCode = "";
+            else if (customCodeElement.ValueKind == JsonValueKind.String) newCustomCode = customCodeElement.GetString()!;
+            else throw new OperationException("customCode must be a string or null.");
+        }
 
         if (newStart is int start) { t.Start = start; outcome.ChangedFields.Add("start"); }
         if (newLength is int length) { t.Length = length; outcome.ChangedFields.Add("length"); }
@@ -1075,6 +1314,7 @@ internal sealed class OperationExecutor
         if (hasY) { t.Y = newY; outcome.ChangedFields.Add("y"); }
         if (newFadeIn is int fi) { t.FadeIn = fi; outcome.ChangedFields.Add("fadeIn"); }
         if (newFadeOut is int fo) { t.FadeOut = fo; outcome.ChangedFields.Add("fadeOut"); }
+        if (hasCustomCode) { t.CustomCode = newCustomCode!; outcome.ChangedFields.Add("customCode"); }
         outcome.TextId = t.Id;
         outcome.ChangedIds.Add(t.Id);
         return outcome;
@@ -1098,7 +1338,7 @@ internal sealed class OperationExecutor
     private OperationOutcome AudioAdd(int index, string opName, string? alias, JsonElement el)
     {
         Allowed(el, "mediaId", "start", "in", "length", "lane", "volume", "mainVolume",
-            "fadeIn", "fadeOut", "label");
+            "fadeIn", "fadeOut", "label", "customCode");
         AutomationJson.EnsureNonNullWhenPresent(el, "start", "in", "length", "lane", "volume", "mainVolume",
             "fadeIn", "fadeOut");
         EnsureFormatDecided("Adding an audio clip");
@@ -1121,6 +1361,7 @@ internal sealed class OperationExecutor
         int fadeIn = AutomationJson.OptionalInt(el, "fadeIn", 0, min: 0);
         int fadeOut = AutomationJson.OptionalInt(el, "fadeOut", 0, min: 0);
         string? label = OptionalLabel(el, "label");
+        string? customCode = AutomationJson.NullableString(el, "customCode", out _);
 
         var a = Edits.AddAudio(_ctx.Project, media, start, length, lane, tl);
         a.In = inFrame;
@@ -1130,6 +1371,7 @@ internal sealed class OperationExecutor
         a.FadeIn = fadeIn;
         a.FadeOut = fadeOut;
         a.Label = label;
+        a.CustomCode = customCode ?? "";
         var outcome = Outcome(index, opName, alias, timelineId);
         outcome.AudioId = a.Id;
         outcome.CreatedIds.Add(a.Id);
@@ -1145,7 +1387,7 @@ internal sealed class OperationExecutor
         if (!AutomationJson.TryGetNonNull(el, "patch", out var patch) || patch.ValueKind != JsonValueKind.Object)
             throw new OperationException("patch is required and must be an object.");
         AutomationJson.RejectUnknown(patch,
-            "start", "in", "length", "lane", "volume", "mainVolume", "fadeIn", "fadeOut", "label");
+            "start", "in", "length", "lane", "volume", "mainVolume", "fadeIn", "fadeOut", "label", "customCode");
         if (!patch.EnumerateObject().Any())
             throw new OperationException("patch must contain at least one field.");
         AutomationJson.EnsureNonNullWhenPresent(patch,
@@ -1161,6 +1403,14 @@ internal sealed class OperationExecutor
         int? newFadeIn = patch.TryGetProperty("fadeIn", out _) ? RequiredIntFromPatch(patch, "fadeIn", min: 0) : null;
         int? newFadeOut = patch.TryGetProperty("fadeOut", out _) ? RequiredIntFromPatch(patch, "fadeOut", min: 0) : null;
         string? newLabel = patch.TryGetProperty("label", out _) ? OptionalLabel(patch, "label") : null;
+        bool hasCustomCode = patch.TryGetProperty("customCode", out var customCodeElement);
+        string? newCustomCode = null;
+        if (hasCustomCode)
+        {
+            if (customCodeElement.ValueKind == JsonValueKind.Null) newCustomCode = "";
+            else if (customCodeElement.ValueKind == JsonValueKind.String) newCustomCode = customCodeElement.GetString()!;
+            else throw new OperationException("customCode must be a string or null.");
+        }
 
         if (newStart is int start) { a.Start = start; outcome.ChangedFields.Add("start"); }
         if (newIn is int inValue) { Edits.SetAudioIn(_ctx.Project, a, inValue); outcome.ChangedFields.Add("in"); }
@@ -1171,6 +1421,7 @@ internal sealed class OperationExecutor
         if (newFadeIn is int fi) { a.FadeIn = fi; outcome.ChangedFields.Add("fadeIn"); }
         if (newFadeOut is int fo) { a.FadeOut = fo; outcome.ChangedFields.Add("fadeOut"); }
         if (patch.TryGetProperty("label", out _)) { a.Label = newLabel; outcome.ChangedFields.Add("label"); }
+        if (hasCustomCode) { a.CustomCode = newCustomCode!; outcome.ChangedFields.Add("customCode"); }
         outcome.AudioId = a.Id;
         outcome.ChangedIds.Add(a.Id);
         return outcome;
@@ -1186,6 +1437,239 @@ internal sealed class OperationExecutor
         var outcome = Outcome(index, opName, alias, timelineId);
         outcome.AudioId = id;
         outcome.DeletedIds.Add(id);
+        return outcome;
+    }
+
+    // ---- Motion ------------------------------------------------------------------------
+
+    private (IPositionMotion Item, bool IsText, string Id, string TimelineId) ResolveMotionItem(JsonElement el)
+    {
+        var kind = AutomationJson.ParseEnum<MotionItemKind>(el, "itemKind");
+        var (tl, timelineId) = ResolveTimeline(el);
+        string id = ResolveId(RequiredId(el, "itemId"));
+        if (kind == MotionItemKind.Overlay)
+        {
+            var (_, o) = FindOverlay(tl, id, timelineId);
+            return (o, false, id, timelineId);
+        }
+        var (_, t) = FindText(tl, id, timelineId);
+        return (t, true, id, timelineId);
+    }
+
+    private static OperationOutcome MotionOutcome(int index, string opName, string? alias,
+        (IPositionMotion Item, bool IsText, string Id, string TimelineId) target)
+    {
+        var outcome = Outcome(index, opName, alias, target.TimelineId);
+        if (target.IsText) outcome.TextId = target.Id;
+        else outcome.OverlayId = target.Id;
+        return outcome;
+    }
+
+    private static int RequireMotionFrame(IPositionMotion item, int timelineFrame)
+    {
+        int local = timelineFrame - item.Start;
+        if (local < 0 || local >= item.Length)
+            throw new OperationException(
+                $"frame {timelineFrame} is outside the item range {item.Start}..{item.Start + item.Length - 1}.");
+        return local;
+    }
+
+    private static KeyframeEasing? OptionalMotionEasing(JsonElement el, string name)
+    {
+        if (!el.TryGetProperty(name, out var value)) return null;
+        if (value.ValueKind != JsonValueKind.String)
+            throw new OperationException($"{name} must be a string.");
+        return AutomationJson.ParseEnumValue<KeyframeEasing>(value.GetString()!, name);
+    }
+
+    private OperationOutcome MotionEnable(int index, string opName, string? alias, JsonElement el)
+    {
+        Allowed(el, "itemKind", "itemId");
+        var target = ResolveMotionItem(el);
+        var outcome = MotionOutcome(index, opName, alias, target);
+        if (!target.Item.IsAnimated)
+        {
+            if (target.Item is TextItem text)
+                Edits.EnableAnimation(text, _ctx.Project.Settings.Width, _ctx.Project.Settings.Height);
+            else
+                Edits.EnableAnimation(target.Item);
+            outcome.ChangedIds.Add(target.Id);
+            outcome.ChangedFields.Add("keyframes");
+        }
+        return outcome;
+    }
+
+    private OperationOutcome MotionRemove(int index, string opName, string? alias, JsonElement el)
+    {
+        Allowed(el, "itemKind", "itemId", "atFrame");
+        int? atFrame = el.TryGetProperty("atFrame", out _)
+            ? AutomationJson.OptionalIntOrNull(el, "atFrame", min: 0) : null;
+        var target = ResolveMotionItem(el);
+        var outcome = MotionOutcome(index, opName, alias, target);
+        if (target.Item.IsAnimated)
+        {
+            bool removed = atFrame is int frame
+                ? Edits.RemoveAnimation(target.Item,
+                    Math.Clamp(frame - target.Item.Start, 0, Math.Max(0, target.Item.Length - 1)))
+                : Edits.RemoveAnimation(target.Item);
+            if (removed)
+            {
+                outcome.ChangedIds.Add(target.Id);
+                outcome.ChangedFields.Add("keyframes");
+            }
+        }
+        return outcome;
+    }
+
+    private OperationOutcome MotionSetPosition(int index, string opName, string? alias, JsonElement el)
+    {
+        Allowed(el, "itemKind", "itemId", "frame", "x", "y", "easing");
+        int frame = AutomationJson.RequireInt(el, "frame", min: 0);
+        int x = AutomationJson.RequireInt(el, "x");
+        int y = AutomationJson.RequireInt(el, "y");
+        KeyframeEasing? easing = OptionalMotionEasing(el, "easing");
+        var target = ResolveMotionItem(el);
+        var outcome = MotionOutcome(index, opName, alias, target);
+        bool changed = false;
+        if (!target.Item.IsAnimated)
+        {
+            if (easing != null)
+                throw new OperationException("easing is only valid for animated items; enable animation first.", "invalidParams");
+            if (Edits.SetOverlayPosition(target.Item, frame - target.Item.Start, x, y))
+            {
+                changed = true;
+                outcome.ChangedFields.Add("x");
+                outcome.ChangedFields.Add("y");
+            }
+        }
+        else
+        {
+            int local = RequireMotionFrame(target.Item, frame);
+            if (Edits.SetOverlayPosition(target.Item, local, x, y))
+            {
+                changed = true;
+                outcome.ChangedFields.Add("x");
+                outcome.ChangedFields.Add("y");
+            }
+            if (easing is KeyframeEasing e && Edits.SetKeyframeEasing(target.Item, local, e))
+            {
+                changed = true;
+                outcome.ChangedFields.Add("easing");
+            }
+        }
+        if (changed) outcome.ChangedIds.Add(target.Id);
+        return outcome;
+    }
+
+    private OperationOutcome MotionSetKeyframes(int index, string opName, string? alias, JsonElement el)
+    {
+        Allowed(el, "itemKind", "itemId", "keyframes");
+        if (!el.TryGetProperty("keyframes", out var framesElement) || framesElement.ValueKind != JsonValueKind.Array)
+            throw new OperationException("keyframes is required and must be an array.");
+        var target = ResolveMotionItem(el);
+        var byFrame = new SortedDictionary<int, OverlayKeyframe>();
+        int pos = 0;
+        foreach (var entry in framesElement.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                throw new OperationException($"keyframes[{pos}] must be an object.");
+            AutomationJson.RejectUnknown(entry, "frame", "x", "y", "easing");
+            int frame = AutomationJson.RequireInt(entry, "frame", min: 0);
+            int x = AutomationJson.RequireInt(entry, "x");
+            int y = AutomationJson.RequireInt(entry, "y");
+            KeyframeEasing easing = KeyframeEasing.Linear;
+            if (entry.TryGetProperty("easing", out var easingElement))
+            {
+                if (easingElement.ValueKind != JsonValueKind.String)
+                    throw new OperationException($"keyframes[{pos}].easing must be a string.");
+                easing = AutomationJson.ParseEnumValue<KeyframeEasing>(easingElement.GetString()!, $"keyframes[{pos}].easing");
+            }
+            int local = frame - target.Item.Start;
+            if (local < 0 || local >= target.Item.Length)
+                throw new OperationException(
+                    $"keyframes[{pos}].frame {frame} is outside the item range {target.Item.Start}..{target.Item.Start + target.Item.Length - 1}.");
+            byFrame[local] = new OverlayKeyframe { Frame = local, X = x, Y = y, Easing = easing };
+            pos++;
+        }
+        var outcome = MotionOutcome(index, opName, alias, target);
+        if (byFrame.Count == 0)
+        {
+            if (target.Item.IsAnimated)
+            {
+                target.Item.Keyframes.Clear();
+                outcome.ChangedIds.Add(target.Id);
+                outcome.ChangedFields.Add("keyframes");
+            }
+        }
+        else
+        {
+            if (!target.Item.IsAnimated)
+            {
+                if (target.Item is TextItem text)
+                    Edits.EnableAnimation(text, _ctx.Project.Settings.Width, _ctx.Project.Settings.Height);
+                else
+                    Edits.EnableAnimation(target.Item);
+            }
+            target.Item.Keyframes = byFrame.Values.ToList();
+            outcome.ChangedIds.Add(target.Id);
+            outcome.ChangedFields.Add("keyframes");
+        }
+        return outcome;
+    }
+
+    private OperationOutcome MotionAddKeyframe(int index, string opName, string? alias, JsonElement el)
+    {
+        Allowed(el, "itemKind", "itemId", "frame");
+        int frame = AutomationJson.RequireInt(el, "frame", min: 0);
+        var target = ResolveMotionItem(el);
+        if (!target.Item.IsAnimated)
+            throw new OperationException("Item is not animated; call motion.enable or motion.set_keyframes first.", "invalidState");
+        int local = RequireMotionFrame(target.Item, frame);
+        if (Edits.KeyframeAt(target.Item, local) != null)
+            throw new OperationException($"A keyframe already exists at frame {frame}.", "invalidState");
+        if (!Edits.AddKeyframe(target.Item, local))
+            throw new OperationException($"Could not add a keyframe at frame {frame}.", "invalidState");
+        var outcome = MotionOutcome(index, opName, alias, target);
+        outcome.ChangedIds.Add(target.Id);
+        outcome.ChangedFields.Add("keyframes");
+        return outcome;
+    }
+
+    private OperationOutcome MotionDeleteKeyframe(int index, string opName, string? alias, JsonElement el)
+    {
+        Allowed(el, "itemKind", "itemId", "frame");
+        int frame = AutomationJson.RequireInt(el, "frame", min: 0);
+        var target = ResolveMotionItem(el);
+        if (!target.Item.IsAnimated)
+            throw new OperationException("Item is not animated.", "invalidState");
+        int local = RequireMotionFrame(target.Item, frame);
+        if (Edits.KeyframeAt(target.Item, local) == null)
+            throw new OperationException($"No keyframe exists at frame {frame}.", "invalidState");
+        if (!Edits.DeleteKeyframe(target.Item, local))
+            throw new OperationException($"Could not delete the keyframe at frame {frame}.", "invalidState");
+        var outcome = MotionOutcome(index, opName, alias, target);
+        outcome.ChangedIds.Add(target.Id);
+        outcome.ChangedFields.Add("keyframes");
+        return outcome;
+    }
+
+    private OperationOutcome MotionSetEasing(int index, string opName, string? alias, JsonElement el)
+    {
+        Allowed(el, "itemKind", "itemId", "frame", "easing");
+        int frame = AutomationJson.RequireInt(el, "frame", min: 0);
+        var easing = AutomationJson.ParseEnum<KeyframeEasing>(el, "easing");
+        var target = ResolveMotionItem(el);
+        if (!target.Item.IsAnimated)
+            throw new OperationException("Item is not animated.", "invalidState");
+        int local = RequireMotionFrame(target.Item, frame);
+        if (Edits.SegmentKeyframe(target.Item, local) == null)
+            throw new OperationException($"No keyframe exists at or before frame {frame} to take an easing.", "invalidState");
+        var outcome = MotionOutcome(index, opName, alias, target);
+        if (Edits.SetKeyframeEasing(target.Item, local, easing))
+        {
+            outcome.ChangedIds.Add(target.Id);
+            outcome.ChangedFields.Add("easing");
+        }
         return outcome;
     }
 

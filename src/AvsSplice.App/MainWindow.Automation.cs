@@ -467,7 +467,7 @@ public partial class MainWindow
                 MaskMediaId = o.MaskMediaId,
                 Label = o.Label,
                 CustomCode = o.CustomCode.Length > 0 ? o.CustomCode : null,
-                Keyframes = o.Keyframes.Select(ToKeyframeState).ToList(),
+                Keyframes = o.Keyframes.Select(k => ToKeyframeState(o.Start, k)).ToList(),
             });
         }
         foreach (var t in tl.Texts)
@@ -493,7 +493,7 @@ public partial class MainWindow
                 FadeIn = t.FadeIn,
                 FadeOut = t.FadeOut,
                 CustomCode = t.CustomCode.Length > 0 ? t.CustomCode : null,
-                Keyframes = t.Keyframes.Select(ToKeyframeState).ToList(),
+                Keyframes = t.Keyframes.Select(k => ToKeyframeState(t.Start, k)).ToList(),
             });
         }
         foreach (var a in tl.Audio)
@@ -580,9 +580,9 @@ public partial class MainWindow
         };
     }
 
-    private static KeyframeState ToKeyframeState(OverlayKeyframe k) => new()
+    private static KeyframeState ToKeyframeState(int itemStart, OverlayKeyframe k) => new()
     {
-        Frame = k.Frame,
+        Frame = itemStart + k.Frame,
         X = k.X,
         Y = k.Y,
         Easing = EnumName(k.Easing),

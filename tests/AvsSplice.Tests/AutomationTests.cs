@@ -114,8 +114,10 @@ public sealed class AutomationContractTests : IDisposable
         var all = OperationCatalog.Describe();
         Assert.Equal(AutomationProtocol.Version, all.ProtocolVersion);
         Assert.Contains(all.Operations, o => o.Name == "main.add_media");
-        Assert.DoesNotContain(all.Operations, o => o.Name == "project.update_custom_code");
-        Assert.DoesNotContain(all.Operations, o => o.Category == "motion");
+        Assert.Contains(all.Operations, o => o.Name == "project.update_custom_code");
+        Assert.Contains(all.Operations, o => o.Name == "main.add_group");
+        Assert.Contains(all.Operations, o => o.Name == "main.ungroup");
+        Assert.Equal(7, all.Operations.Count(o => o.Category == "motion"));
         Assert.Contains(all.Operations, o => o.Name == "overlay.add_media" && o.Fields.Any(f => f.Name == "in"));
         Assert.Contains(all.Operations, o => o.Name == "main.update_segment" && o.Fields.Any(f => f.Name == "blankColor"));
         var audio = all.Operations.Single(o => o.Name == "audio.add");
@@ -129,11 +131,25 @@ public sealed class AutomationContractTests : IDisposable
         Assert.Equal("main.add_media", Assert.Single(single.Operations).Name);
         Assert.True(single.Common.ContainsKey("envelope"));
         Assert.Empty(OperationCatalog.Describe("text", "main.add_media").Operations);
+        Assert.True(single.Common.ContainsKey("customCode"));
+        Assert.True(single.Common.ContainsKey("keyframes"));
+        Assert.True(single.Common.ContainsKey("outcome"));
+        Assert.True(single.Common.ContainsKey("categories"));
         var compact = OperationCatalog.Describe(compact: true);
         Assert.True(compact.Compact);
-        Assert.Empty(compact.Common);
+        Assert.Null(compact.Common);
         Assert.Equal(all.Operations.Count, compact.Operations.Count);
-        Assert.All(compact.Operations, o => Assert.Empty(o.Fields));
+        Assert.All(compact.Operations, o => Assert.Null(o.Fields));
+        Assert.All(compact.Operations, o => Assert.Null(o.Notes));
+        var compactJson = JsonSerializer.SerializeToElement(compact, AutomationProtocol.Json);
+        Assert.False(compactJson.TryGetProperty("common", out _));
+        Assert.All(compactJson.GetProperty("operations").EnumerateArray(), op =>
+        {
+            Assert.False(op.TryGetProperty("fields", out _));
+            Assert.False(op.TryGetProperty("notes", out _));
+            Assert.True(op.TryGetProperty("summary", out _));
+            Assert.True(op.TryGetProperty("returns", out _));
+        });
         Assert.All(all.Operations, o => Assert.NotEmpty(o.Fields));
         Assert.All(all.Operations.SelectMany(o => o.Fields), f =>
             Assert.False(string.IsNullOrWhiteSpace(f.Description)));
@@ -147,6 +163,17 @@ public sealed class AutomationContractTests : IDisposable
         var pixel = all.Operations.Single(o => o.Name == "project.update_settings")
             .Fields.Single(f => f.Name == "pixelType").Enum!;
         Assert.Contains("yV12", pixel);
+        Assert.DoesNotContain(all.Operations.Single(o => o.Name == "project.update_custom_code").Fields,
+            f => f.Name == "timelineId");
+        Assert.Contains(all.Operations.Single(o => o.Name == "main.update_segment").Fields, f => f.Name == "customCode");
+        Assert.Contains(all.Operations.Single(o => o.Name == "text.add").Fields, f => f.Name == "customCode");
+        Assert.Contains(all.Operations.Single(o => o.Name == "overlay.update").Fields, f => f.Name == "customCode");
+        Assert.Contains(all.Operations.Single(o => o.Name == "audio.update").Fields, f => f.Name == "customCode");
+        var setPosition = all.Operations.Single(o => o.Name == "motion.set_position");
+        Assert.Equal(["linear", "easeIn", "easeOut", "smooth"],
+            setPosition.Fields.Single(f => f.Name == "easing").Enum);
+        Assert.Equal(["overlay", "text"],
+            setPosition.Fields.Single(f => f.Name == "itemKind").Enum);
         Assert.Equal("yV12", JsonNamingPolicy.CamelCase.ConvertName(nameof(PixelType.YV12)));
         var loader = all.Operations.Single(o => o.Name == "project.update_settings")
             .Fields.Single(f => f.Name == "sourceLoader").Enum!;
@@ -230,6 +257,7 @@ public sealed class AutomationContractTests : IDisposable
             "list_instances", "select_instance", "get_state", "get_project", "describe_operations",
             "validate_script", "get_script", "capture_frame", "set_view",
             "apply_operations", "undo", "redo", "select_items", "set_playhead",
+            "open_group", "close_group",
             "project_new", "project_open", "project_save", "project_save_as",
         ], names);
         Assert.All(AutomationTools.All(), t => Assert.Equal(JsonValueKind.Object, t.InputSchema.ValueKind));
@@ -259,7 +287,17 @@ public sealed class AutomationContractTests : IDisposable
         var undoProperties = AutomationTools.All().Single(t => t.Name == "undo")
             .InputSchema.GetProperty("properties");
         Assert.True(undoProperties.TryGetProperty("ifRevision", out _));
-        Assert.DoesNotContain("motion",
+        Assert.Contains("motion",
             describeProperties.GetProperty("category").GetProperty("enum").EnumerateArray().Select(e => e.GetString()));
+        var openProps = AutomationTools.All().Single(t => t.Name == "open_group").InputSchema.GetProperty("properties");
+        Assert.True(openProps.TryGetProperty("groupId", out _));
+        Assert.True(openProps.TryGetProperty("segmentId", out _));
+        var openSchema = AutomationTools.All().Single(t => t.Name == "open_group").InputSchema;
+        Assert.False(openSchema.TryGetProperty("oneOf", out _));
+        Assert.False(openSchema.TryGetProperty("anyOf", out _));
+        Assert.Equal(JsonValueKind.Object, openProps.GetProperty("groupId").ValueKind);
+        Assert.Equal(JsonValueKind.Object, openProps.GetProperty("segmentId").ValueKind);
+        var closeProps = AutomationTools.All().Single(t => t.Name == "close_group").InputSchema.GetProperty("properties");
+        Assert.True(closeProps.TryGetProperty("all", out _));
     }
 }
