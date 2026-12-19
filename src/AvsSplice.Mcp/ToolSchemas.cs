@@ -7,13 +7,14 @@ using ModelContextProtocol.Protocol;
 
 namespace AvsSplice.Mcp;
 
-/// <summary>MCP tool definitions for the inspection and view-control surface.</summary>
+/// <summary>MCP tool definitions for the inspection, presentation, editing and project-control surface.</summary>
 public static class AutomationTools
 {
     private const string InstanceIdDescription =
         "Target live instance id from list_instances. Resolution order: this per-call instanceId, then the sticky select_instance target, then the sole live instance; " +
         "otherwise calls fail with ambiguousInstance (several live, none selected) or noInstances (none live). " +
-        "Sticky selection is kept only in this bridge process and is cleared if that instance disappears.";
+        "Sticky selection is kept only in this bridge process and is cleared if that instance disappears. " +
+        "Concurrent calls have no client-visible ordering guarantee: call mutating tools sequentially and wait for each result.";
 
     public static List<Tool> All() =>
     [
@@ -21,10 +22,12 @@ public static class AutomationTools
             "List live AvsSplice instances whose discovery record has a running process and answers the automation pipe. " +
             "Removes discovery records of dead processes as a side effect; does not change editor state. " +
             "Returns instances [{ instanceId, pid, appVersion, protocolVersion, projectPath, projectTitle, startedUtc, default }], selectedInstanceId, defaultInstanceId. " +
-            "default is true only for the bridge's effective target: the live sticky selection, otherwise the sole live instance; with several live and none selected, none is default.",
+            "Per-item default is true only for the bridge's effective target: the live sticky selection, otherwise the sole live instance; with several live and none selected, none is default and defaultInstanceId is null. " +
+            "defaultInstanceId is null whenever the bridge has no single effective target, so callers must pass instanceId or call select_instance in that case.",
             Schema()),
         Tool("select_instance",
-            "Choose a sticky target instance for subsequent tool calls in this bridge process. A per-call instanceId still overrides it. " +
+            "Choose a sticky target app instance for subsequent tool calls in this bridge process. A per-call instanceId still overrides it. " +
+            "This is unrelated to timeline item selection (select_items). " +
             "Returns selectedInstanceId, defaultInstanceId and instance (same fields as a list_instances item, including default: true). Fails with instanceNotFound and an instance list.",
             Schema(new Dictionary<string, object?>
             {
@@ -37,7 +40,9 @@ public static class AutomationTools
         Tool("get_state",
             "Read compact live editor state: revisions, project path/title/dirty/formatPending, settings, media summary, all timelines/items with computed main-track layout, " +
             "current timeline and group path, selection, playhead, view tab/mode, undo/redo labels, script problems, jobs, blocking dialog. " +
-            "CurrentTimeline is the active timeline; problems are for that active timeline. Flushes pending regeneration before answering. " +
+            "The JSON field currentTimeline is the active timeline; problems are for that active timeline. Flushes pending regeneration before answering. " +
+            "media.items[].id are the mediaId values accepted by apply_operations (file paths are not accepted as mediaId). " +
+            "dirty is conservative: it is true after edits, undo or redo since the last open/new/save and is not recomputed by comparing content to the save point. " +
             "Returns { revisions, project, settings, media, timelines, currentTimeline, groupPath, selection, playhead, view, undo, problems, jobs, blockingDialog }.",
             Schema(new Dictionary<string, object?>
             {
@@ -45,28 +50,28 @@ public static class AutomationTools
                 {
                     ["type"] = "array",
                     ["items"] = new Dictionary<string, object?> { ["type"] = "string" },
-                    ["description"] = "Optional section names to limit payload: revisions, project, settings, media, timelines, currentTimeline, groupPath, selection, playhead, view, undo, problems, jobs, blockingDialog. Omitted or [] returns all sections; revisions is always included; names are case-insensitive; an unknown name fails with invalidParams.",
+                    ["description"] = "Optional section names to limit payload: revisions, project, settings, media, timelines, currentTimeline, groupPath, selection, playhead, view, undo, problems, jobs, blockingDialog. Names are matched case-insensitively on input only; returned keys are always the canonical lowercase/camelCase names shown here. Omitted or [] returns all sections; revisions is always included; an unknown name fails with invalidParams.",
                 },
                 ["instanceId"] = InstanceId(),
             })),
         Tool("get_project",
-            "Return the full read-only project model JSON, same shape as .avsproj serialization with in-memory absolute media paths. May be large; prefer get_state for compact summaries. Use for keyframes, custom code and detailed inspection; never for writes.",
+            "Return the full read-only in-memory project model JSON for detailed inspection (keyframes, custom code, every item). Media paths are absolute in-memory paths, so this can differ from saved .avsproj serialization (which stores portable/relative paths); it is not a round-trip input (no tool accepts project JSON for writing). May be large; prefer get_state for compact summaries and media ids.",
             Schema(new Dictionary<string, object?>
             {
                 ["instanceId"] = InstanceId(),
             })),
         Tool("describe_operations",
             "Return reference catalog data for the apply_operations operation format; this tool does not execute changes. " +
-            "The apply_operations tool is not available and no mutation tool exists. " +
-            "Returns exact schemas, field types, defaults, enum values and notes plus shared conventions (time, fps, colors, patch semantics, timeline targeting). " +
-            "Shared conventions are always included regardless of filters. Optional category limits to project, main, overlay, text, audio or motion; optional operation selects one exact operation name (e.g. main.add_media). " +
+            "Full mode returns exact schemas, field types, effective defaults, descriptions, enum values and returns plus shared conventions (aliases, time, fps, colors, patch/default rules, timeline targeting, error shape, dry-run semantics). " +
+            "Optional category limits to project, main, overlay, text or audio; optional operation selects one exact operation name (e.g. main.add_media). " +
+            "compact=true omits the shared conventions block and per-field schemas, returning only operation name, category, summary and returns—use it to list the catalog cheaply before requesting a specific operation. " +
             "An unknown category or operation fails with invalidParams.",
             Schema(new Dictionary<string, object?>
             {
                 ["category"] = new Dictionary<string, object?>
                 {
                     ["type"] = "string",
-                    ["enum"] = new[] { "project", "main", "overlay", "text", "audio", "motion" },
+                    ["enum"] = new[] { "project", "main", "overlay", "text", "audio" },
                     ["description"] = "Optional operation category; when combined with operation, both must match.",
                 },
                 ["operation"] = new Dictionary<string, object?>
@@ -74,25 +79,32 @@ public static class AutomationTools
                     ["type"] = "string",
                     ["description"] = "Optional exact operation name (for example \"main.add_media\"); returns only that operation.",
                 },
+                ["compact"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "If true, omit common conventions and field lists; keep only names, categories, summaries and returns. Default false.",
+                },
                 ["instanceId"] = InstanceId(),
             })),
-        Tool("validate",
-            "Run synchronous script generation/validation without returning script text. Succeeds with data when the timeline exists even if the script has errors (valid=false); envelope errors are reserved for bad params or missing timelines. " +
-            "Returns { valid, frameCount, scope, timelineId, problems: { errors, warnings, errorCount, warningCount }, revisions }; problems carry timelineId/itemId when known. " +
-            "timelineId is \"root\" (project timeline) or a group id; omitted = \"root\". scope is \"project\" for root and \"timeline\" for a group. Fails with invalidParams or timelineNotFound.",
+        Tool("validate_script",
+            "Generate and validate the AviSynth script synchronously without returning its text. " +
+            "IMPORTANT: a successful tool call can still report valid=false with script problems in problems.errors; check valid, not only whether the call succeeded. Envelope errors are reserved for bad params or missing timelines. " +
+            "An empty timeline validates as valid=true with frameCount=0. Returns { valid, frameCount, scope, timelineId, problems: { errors, warnings, errorCount, warningCount }, revisions }; problems carry timelineId/itemId when known. " +
+            "timelineId is \"root\" (project timeline) or a group id; omitted ALWAYS defaults to \"root\" and does not follow the active group—pass timelineId explicitly for a group. scope is \"project\" for root and \"timeline\" for a group. Fails with invalidParams or timelineNotFound.",
             Schema(new Dictionary<string, object?>
             {
                 ["timelineId"] = new Dictionary<string, object?>
                 {
                     ["type"] = "string",
-                    ["description"] = "\"root\" (project timeline) or a group id. Omitted = \"root\".",
+                    ["description"] = "\"root\" (project timeline) or a group id. Omitted = \"root\" (not the active timeline).",
                 },
                 ["instanceId"] = InstanceId(),
             })),
         Tool("get_script",
             "Return generated AviSynth script text with line-based pagination. Returns { text, frameCount, scope, timelineId, offset, limit, totalLines, truncated, problems, revisions }. " +
-            "timelineId is \"root\" (project timeline) or a group id; omitted = \"root\". scope is \"project\" for root and \"timeline\" for a group. " +
-            "An offset at or past totalLines returns empty text with offset clamped to totalLines and truncated=false. Fails with invalidParams or timelineNotFound.",
+            "limit in the result is the effective page size: the requested positive limit, or totalLines when unbounded (0/omitted request), even when offset is at EOF. " +
+            "timelineId is \"root\" (project timeline) or a group id; omitted ALWAYS defaults to \"root\" and does not follow the active group—pass timelineId explicitly for a group. scope is \"project\" for root and \"timeline\" for a group. " +
+            "An offset at or past totalLines returns empty text with offset clamped to totalLines, limit preserved and truncated=false. Fails with invalidParams or timelineNotFound.",
             Schema(new Dictionary<string, object?>
             {
                 ["timelineId"] = new Dictionary<string, object?>
@@ -118,9 +130,10 @@ public static class AutomationTools
             "Render one composition frame and write a PNG into the editor's session temp folder (deleted on clean exit). " +
             "timelineId is \"root\" (project timeline) or a group id; omitted = the currently active timeline (get_state.currentTimeline). " +
             "If frame is supplied: zero-based frame index within the target timeline (group-local for a group), rendered through a separate preview host without moving the playhead or changing the open preview; out-of-range fails with invalidParams. " +
-            "If frame is omitted: captures the presented preview frame when the target is the active timeline and its timeline preview is presented (fromPresentedPreview=true); otherwise renders the active timeline at its current playhead, or frame 0 for a non-active timeline. " +
+            "If frame is omitted: the default fallback chain is (a) the frame currently displayed in the user's timeline preview when the target is the active timeline and the timeline preview view is open (result fromPresentedPreview=true), else (b) the active timeline's current playhead, else (c) frame 0 for a non-active timeline. 'Presented preview' means the frame already rendered on screen in the preview tab, so capture does not disturb playback/playhead. " +
             "Returns { path, width, height, sourceWidth, sourceHeight, frame, timelineId, fromPresentedPreview, revisions } where width/height are the saved PNG size and sourceWidth/sourceHeight are the native render size. " +
-            "maxWidth > 0 downscales the saved PNG (and image) preserving aspect ratio; 0 = native. Bridge default: 1280 when includeImage=true, 0/native when includeImage=false. includeImage is bridge-only and adds an MCP image block of the same PNG (default true). " +
+            "maxWidth > 0 downscales the saved PNG (and image) preserving aspect ratio; 0 = native. MCP bridge defaults: 1280 when includeImage=true (to bound image payload), 0/native when includeImage=false (path-only full-resolution artifact); raw protocol default is 0/native. " +
+            "includeImage is an MCP-bridge-only transport flag: the raw app protocol has no such parameter and always returns the PNG path; the bridge adds an image content block of the same saved PNG when includeImage=true (default true). " +
             "Fails with timelineNotFound, scriptError, noFrames, invalidParams or captureFailed.",
             Schema(new Dictionary<string, object?>
             {
@@ -128,7 +141,7 @@ public static class AutomationTools
                 {
                     ["type"] = "integer",
                     ["minimum"] = 0,
-                    ["description"] = "Zero-based frame index in the target timeline (group-local for groups); omit for presented preview/fallback (see tool description). Out-of-range fails.",
+                    ["description"] = "Zero-based frame index in the target timeline (group-local for groups); omit for presented-preview/playhead/frame-0 fallback chain described above. Out-of-range fails.",
                 },
                 ["timelineId"] = new Dictionary<string, object?>
                 {
@@ -139,19 +152,21 @@ public static class AutomationTools
                 {
                     ["type"] = "integer",
                     ["minimum"] = 0,
-                    ["description"] = "Maximum saved PNG width (aspect preserved); 0 = native. Bridge default 1280 with includeImage=true, 0/native with includeImage=false.",
+                    ["description"] = "Maximum saved PNG width (aspect preserved); 0 = native. Bridge defaults: 1280 with includeImage=true, 0/native with includeImage=false; pass explicitly to decouple from transport.",
                 },
                 ["includeImage"] = new Dictionary<string, object?>
                 {
                     ["type"] = "boolean",
-                    ["description"] = "Bridge-only: return an MCP image content block of the saved PNG as well as the JSON result. Default true.",
+                    ["description"] = "MCP-bridge-only transport flag: return an MCP image content block of the saved PNG as well as the JSON result. Default true. Not part of the raw app protocol.",
                 },
                 ["instanceId"] = InstanceId(),
             })),
         Tool("set_view",
-            "Switch presentation only: tab (preview/script/source) and/or simpleMode boolean; does not edit the project. At least one of tab or simpleMode is required (neither fails with invalidParams). " +
-            "Returns { tab, simpleMode, revisions } after applying changes. simpleMode=true while Script is shown switches to preview. " +
-            "tab=script fails with invalidState while effective simple mode is true (pass simpleMode=false in the same call); tab=source is allowed in Simple mode but fails with invalidState when no source media is selected/open. " +
+            "Switch presentation only: tab (preview/script/source) and/or simpleMode boolean; does not edit the project or create undo history. At least one of tab or simpleMode is required (neither fails with invalidParams). " +
+            "Returns { tab, simpleMode, revisions } after applying changes. Effective simple mode is simpleMode when supplied, otherwise the current Simple mode. " +
+            "Side effects: simpleMode=true while Script is shown switches to preview; changing simpleMode may therefore change the resulting tab, reported in the returned tab. " +
+            "tab=script fails with invalidState while effective simple mode is true (pass simpleMode=false in the same call). " +
+            "tab=source reveals the source viewer for the media currently selected in the media bin, or the already-open source if none is selected; set_view does not open/select media itself, so it fails with invalidState when neither exists. It is allowed in Simple mode. " +
             "While an interactive modal dialog is open, fails with blockedByDialog without dismissing it. Invalid tab fails with invalidParams.",
             Schema(new Dictionary<string, object?>
             {
@@ -168,6 +183,205 @@ public static class AutomationTools
                 },
                 ["instanceId"] = InstanceId(),
             })),
+        Tool("apply_operations",
+            "Apply an ordered list of operations as one transaction/undo step and refresh UI, preview and script like a user edit. Call mutating tools sequentially and wait for each result; parallel calls have no ordering guarantee. " +
+            "Each operation is a flat object { op, as?, timelineId?, ...fields } using the catalog returned by describe_operations. " +
+            "Optional timelineId sets the default target timeline for timeline-targeted operations that omit per-op timelineId; omitted = active timeline at call time. project.update_settings is project-wide and rejects timelineId. " +
+            "Aliases: create operations only (main.add_media, main.add_blank, main.split, overlay.add_media, overlay.add_box, overlay.add_blur, text.add, audio.add) may set as: \"name\"; unique identifier, batch-scoped; later operations resolve \"$name\" only in id reference fields (segmentId, overlayId, textId, audioId, mediaId, maskMediaId), never timelineId. Updates/deletes cannot define aliases. " +
+            "mediaId values are bin ids from get_state.media.items[].id, not file paths. " +
+            "On success returns { revisions, dryRun, label, createdIds, changedIds, deletedIds, operations, warnings, problems }. " +
+            "atomic defaults to true: any failure rolls back the whole batch, leaves the project and undo history unchanged, and returns operationFailed with details { index, op, reason?, message, partial: false, outcomes }. " +
+            "atomic=false stops at the first failure and commits operations already completed as one undo step, returning operationFailed with partial: true and outcomes. " +
+            "dryRun defaults to false; true executes against a throwaway clone and returns predicted ids/outcomes/warnings/problems with dryRun=true without changing the project or undo history. Predicted ids are not committed. " +
+            "ifRevision is an optional projectRevision guard: if it differs from the current projectRevision the call fails with revisionMismatch and details { ifRevision, projectRevision, viewRevision }. " +
+            "Error precedence: envelope errors cover bad tool params, missing batch default timeline, blocked dialog and revision mismatch; errors while executing an individual operation are wrapped as operationFailed with details.index, details.op and details.reason (e.g. timelineNotFound, formatPending, invalidParams, unknownOperation). " +
+            "Fails with blockedByDialog while a modal dialog is open, and with timelineNotFound, invalidParams or operationFailed.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["operations"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "array",
+                    ["items"] = new Dictionary<string, object?> { ["type"] = "object" },
+                    ["description"] = "Ordered operations; each object has op (required) plus optional as (create operations only) and timelineId (not project.update_settings) and operation-specific fields from describe_operations.",
+                },
+                ["timelineId"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "string",
+                    ["description"] = "Default target timeline for operations that omit timelineId: \"root\" or a group id. Omitted = current active timeline.",
+                },
+                ["label"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "string",
+                    ["description"] = "Undo history label for the batch; omitted generates a summary label.",
+                },
+                ["atomic"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "Rollback the whole batch on any failure. Default true.",
+                },
+                ["dryRun"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "Validate and predict against a clone without changing the project or undo history. Default false.",
+                },
+                ["ifRevision"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "integer",
+                    ["minimum"] = 0,
+                    ["description"] = "Optional projectRevision guard; fail with revisionMismatch if the project changed.",
+                },
+                ["instanceId"] = InstanceId(),
+            }, ["operations"])),
+        Tool("undo",
+            "Undo one step using normal undo history and restore its view context like the app. Does not add an undo step; view-only tools (select_items, set_playhead, set_view, dry runs) never create history. Returns { label, undo: { canUndo, canRedo, undoLabel, redoLabel }, revisions } where label is the label of the undone step and undo is the remaining history state. " +
+            "Optional ifRevision is a projectRevision guard like apply_operations: stale revision fails with revisionMismatch and details { ifRevision, projectRevision, viewRevision } without undoing. " +
+            "Fails with invalidState when nothing can be undone or blockedByDialog while a modal dialog is open.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["ifRevision"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "integer",
+                    ["minimum"] = 0,
+                    ["description"] = "Optional projectRevision guard; fail with revisionMismatch if the project changed.",
+                },
+                ["instanceId"] = InstanceId(),
+            })),
+        Tool("redo",
+            "Redo one step using normal redo history and restore its view context like the app. Does not add an undo step; view-only tools (select_items, set_playhead, set_view, dry runs) never create history. Returns { label, undo: { canUndo, canRedo, undoLabel, redoLabel }, revisions } where label is the label of the redone step and undo is the remaining history state. " +
+            "Optional ifRevision is a projectRevision guard like apply_operations: stale revision fails with revisionMismatch and details { ifRevision, projectRevision, viewRevision } without redoing. " +
+            "Fails with invalidState when nothing can be redone or blockedByDialog while a modal dialog is open.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["ifRevision"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "integer",
+                    ["minimum"] = 0,
+                    ["description"] = "Optional projectRevision guard; fail with revisionMismatch if the project changed.",
+                },
+                ["instanceId"] = InstanceId(),
+            })),
+        Tool("select_items",
+            "Set timeline item selection on the active timeline or on timelineId. Does NOT change the target app instance (use select_instance) and does NOT select media-bin items. " +
+            "IMPORTANT navigation side effect: passing timelineId different from get_state.currentTimeline navigates the editor to that timeline, changing currentTimeline/groupPath/preview for subsequent calls that omit timelineId. " +
+            "items entries are { kind, index } or { kind, id } where kind is segment, overlay, text or audio; provide exactly one of index/id. " +
+            "clear=true clears selection before applying items (or alone clears everything). additive=true keeps the existing selection and adds the requested items. " +
+            "Returns { selection, revisions }. A no-op call that leaves selection unchanged does not bump viewRevision. " +
+            "Fails with itemNotFound, timelineNotFound, invalidParams or blockedByDialog.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["items"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "array",
+                    ["items"] = new Dictionary<string, object?>
+                    {
+                        ["type"] = "object",
+                        ["properties"] = new Dictionary<string, object?>
+                        {
+                            ["kind"] = new Dictionary<string, object?>
+                            {
+                                ["type"] = "string",
+                                ["enum"] = new[] { "segment", "overlay", "text", "audio" },
+                            },
+                            ["index"] = new Dictionary<string, object?> { ["type"] = "integer", ["minimum"] = 0 },
+                            ["id"] = new Dictionary<string, object?> { ["type"] = "string" },
+                        },
+                        ["required"] = new[] { "kind" },
+                        ["additionalProperties"] = false,
+                    },
+                    ["description"] = "Items to select.",
+                },
+                ["clear"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "Clear existing selection before applying items; true alone clears selection.",
+                },
+                ["additive"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "Keep existing selection and add items; implies multi-selection when more than one item is selected.",
+                },
+                ["timelineId"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "string",
+                    ["description"] = "Target timeline (\"root\" or group id); omitted = current active timeline.",
+                },
+                ["instanceId"] = InstanceId(),
+            })),
+        Tool("set_playhead",
+            "Set the active timeline's playhead frame (clamped to the timeline like user navigation). Acts only on the active timeline and does not accept timelineId; call select_items with timelineId first to navigate to a group timeline. Does not create undo history. " +
+            "Returns { playhead: { frame, timelineId, timelineLength }, revisions }. Fails with invalidParams or blockedByDialog.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["frame"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "integer",
+                    ["minimum"] = 0,
+                    ["description"] = "Zero-based frame on the current timeline; clamped to the timeline length.",
+                },
+                ["instanceId"] = InstanceId(),
+            }, ["frame"])),
+        Tool("project_new",
+            "Replace the live project with a new empty project and clear undo history. If the current project has unsaved changes it fails with projectDirty unless discardUnsaved=true. " +
+            "Optional settings is a ProjectSettings patch (width, height, fps, pixelType, previewInYv24, sourceLoader, audioRate, audioChannels, fit, borderColor, resizer, defaultImageFrames); omitted uses built-in app defaults (Tools.DefaultProjectSettings: built-in width/height/fps/etc plus the remembered source-loader preference when that plugin is available), NOT the current project's settings. " +
+            "Returns { project, scriptPath, warnings, revisions }; formatPending is false for the new project. Fails with invalidParams, projectDirty or blockedByDialog.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["settings"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "object",
+                    ["description"] = "Optional ProjectSettings patch; omitted fields use default project settings.",
+                },
+                ["discardUnsaved"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "Required true when the current project is dirty.",
+                },
+                ["instanceId"] = InstanceId(),
+            })),
+        Tool("project_open",
+            "Open an .avsproj file by absolute path. If the current project has unsaved changes it fails with projectDirty unless discardUnsaved=true. " +
+            "Returns { project, scriptPath, warnings, revisions }; warnings list missing media files; background media measurement continues visibly through state. " +
+            "Fails with invalidParams, fileNotFound, projectLoadFailed, projectDirty or blockedByDialog.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["path"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "string",
+                    ["description"] = "Absolute path to the .avsproj file.",
+                },
+                ["discardUnsaved"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "Required true when the current project is dirty.",
+                },
+                ["instanceId"] = InstanceId(),
+            }, ["path"])),
+        Tool("project_save",
+            "Save the current project to its existing .avsproj path and write its sibling .avs script like normal Save; clears dirty and updates the save point. Returns { project, scriptPath, warnings, revisions }. " +
+            "The imported-source safety guard applies to project_save and project_save_as: refuses (invalidState) when the sibling .avs path is an imported .avs script source in this project. " +
+            "Fails with invalidState when untitled (use project_save_as), operationFailed on I/O errors, or blockedByDialog.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["instanceId"] = InstanceId(),
+            })),
+        Tool("project_save_as",
+            "Save the current project to path and write its sibling .avs script; clears dirty and updates the save point. " +
+            "Refuses an existing .avsproj target unless overwrite=true (targetExists). The sibling .avs is overwritten when saving unless it is an imported script source in this project, which both project_save and project_save_as refuse with invalidState even when overwrite=true (overwrite only authorizes replacing the .avsproj target). " +
+            "Returns { project, scriptPath, warnings, revisions }. Fails with invalidParams, targetExists, invalidState, operationFailed or blockedByDialog.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["path"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "string",
+                    ["description"] = "Destination .avsproj path.",
+                },
+                ["overwrite"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "Allow replacing an existing .avsproj file. Default false.",
+                },
+                ["instanceId"] = InstanceId(),
+            }, ["path"])),
     ];
 
     private static Tool Tool(string name, string description, JsonElement schema) => new()

@@ -20,10 +20,19 @@ public static class AutomationProtocol
         public const string GetState = "get_state";
         public const string GetProject = "get_project";
         public const string DescribeOperations = "describe_operations";
-        public const string Validate = "validate";
+        public const string ValidateScript = "validate_script";
         public const string GetScript = "get_script";
         public const string CaptureFrame = "capture_frame";
         public const string SetView = "set_view";
+        public const string ApplyOperations = "apply_operations";
+        public const string Undo = "undo";
+        public const string Redo = "redo";
+        public const string SelectItems = "select_items";
+        public const string SetPlayhead = "set_playhead";
+        public const string ProjectNew = "project_new";
+        public const string ProjectOpen = "project_open";
+        public const string ProjectSave = "project_save";
+        public const string ProjectSaveAs = "project_save_as";
     }
 
     public static class ErrorCodes
@@ -40,6 +49,13 @@ public static class AutomationProtocol
         public const string ScriptError = "scriptError";
         public const string CaptureFailed = "captureFailed";
         public const string Unavailable = "unavailable";
+        public const string OperationFailed = "operationFailed";
+        public const string RevisionMismatch = "revisionMismatch";
+        public const string ProjectDirty = "projectDirty";
+        public const string TargetExists = "targetExists";
+        public const string FileNotFound = "fileNotFound";
+        public const string ProjectLoadFailed = "projectLoadFailed";
+        public const string ItemNotFound = "itemNotFound";
         public const string InternalError = "internalError";
     }
 

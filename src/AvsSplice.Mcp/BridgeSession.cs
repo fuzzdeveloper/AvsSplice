@@ -42,11 +42,20 @@ public sealed class BridgeSession
                 "get_state" => await GetStateAsync(args, cancellationToken).ConfigureAwait(false),
                 "get_project" => await ForwardSimpleAsync(args, AutomationProtocol.Methods.GetProject, null, cancellationToken).ConfigureAwait(false),
                 "describe_operations" => await DescribeOperationsAsync(args, cancellationToken).ConfigureAwait(false),
-                "validate" => await ValidateAsync(args, cancellationToken).ConfigureAwait(false),
+                "validate_script" => await ValidateScriptAsync(args, cancellationToken).ConfigureAwait(false),
                 "get_script" => await GetScriptAsync(args, cancellationToken).ConfigureAwait(false),
                 "capture_frame" => await CaptureFrameAsync(args, cancellationToken).ConfigureAwait(false),
                 "set_view" => await SetViewAsync(args, cancellationToken).ConfigureAwait(false),
-                _ => ErrorResult("unknownTool", $"Unknown tool '{name}'. Available tools: list_instances, select_instance, get_state, get_project, describe_operations, validate, get_script, capture_frame, set_view."),
+                "apply_operations" => await ApplyOperationsAsync(args, cancellationToken).ConfigureAwait(false),
+                "undo" => await UndoRedoAsync(args, AutomationProtocol.Methods.Undo, cancellationToken).ConfigureAwait(false),
+                "redo" => await UndoRedoAsync(args, AutomationProtocol.Methods.Redo, cancellationToken).ConfigureAwait(false),
+                "select_items" => await SelectItemsAsync(args, cancellationToken).ConfigureAwait(false),
+                "set_playhead" => await SetPlayheadAsync(args, cancellationToken).ConfigureAwait(false),
+                "project_new" => await ProjectNewAsync(args, cancellationToken).ConfigureAwait(false),
+                "project_open" => await ProjectOpenAsync(args, cancellationToken).ConfigureAwait(false),
+                "project_save" => await ForwardSimpleAsync(args, AutomationProtocol.Methods.ProjectSave, null, cancellationToken).ConfigureAwait(false),
+                "project_save_as" => await ProjectSaveAsAsync(args, cancellationToken).ConfigureAwait(false),
+                _ => ErrorResult("unknownTool", $"Unknown tool '{name}'. Available tools: list_instances, select_instance, get_state, get_project, describe_operations, validate_script, get_script, capture_frame, set_view, apply_operations, undo, redo, select_items, set_playhead, project_new, project_open, project_save, project_save_as."),
             };
         }
         catch (ToolArgumentException ex)
@@ -127,24 +136,26 @@ public sealed class BridgeSession
 
     private async Task<CallToolResult> DescribeOperationsAsync(ToolArguments args, CancellationToken ct)
     {
-        args.RejectUnknown("category", "operation", "instanceId");
+        args.RejectUnknown("category", "operation", "compact", "instanceId");
         string? instanceId = args.OptionalString("instanceId");
         string? category = args.OptionalString("category");
         string? operation = args.OptionalString("operation");
+        bool? compact = args.OptionalBool("compact");
         var payload = new Dictionary<string, object?>();
         if (category != null) payload["category"] = category;
         if (operation != null) payload["operation"] = operation;
+        if (compact != null) payload["compact"] = compact;
         return await ForwardAsync(instanceId, AutomationProtocol.Methods.DescribeOperations, payload, ct).ConfigureAwait(false);
     }
 
-    private async Task<CallToolResult> ValidateAsync(ToolArguments args, CancellationToken ct)
+    private async Task<CallToolResult> ValidateScriptAsync(ToolArguments args, CancellationToken ct)
     {
         args.RejectUnknown("timelineId", "instanceId");
         string? instanceId = args.OptionalString("instanceId");
         string? timelineId = args.OptionalString("timelineId");
         var payload = new Dictionary<string, object?>();
         if (timelineId != null) payload["timelineId"] = timelineId;
-        return await ForwardAsync(instanceId, AutomationProtocol.Methods.Validate, payload, ct).ConfigureAwait(false);
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.ValidateScript, payload, ct).ConfigureAwait(false);
     }
 
     private async Task<CallToolResult> GetScriptAsync(ToolArguments args, CancellationToken ct)
@@ -173,6 +184,97 @@ public sealed class BridgeSession
         if (tab != null) payload["tab"] = tab;
         if (simpleMode != null) payload["simpleMode"] = simpleMode;
         return await ForwardAsync(instanceId, AutomationProtocol.Methods.SetView, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> ApplyOperationsAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("operations", "timelineId", "label", "atomic", "dryRun", "ifRevision", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        JsonElement operations = args.RequireRawArray("operations");
+        string? timelineId = args.OptionalString("timelineId");
+        string? label = args.OptionalString("label");
+        bool? atomic = args.OptionalBool("atomic");
+        bool? dryRun = args.OptionalBool("dryRun");
+        long? ifRevision = args.OptionalLong("ifRevision", minimum: 0);
+        var payload = new Dictionary<string, object?>
+        {
+            ["operations"] = operations,
+        };
+        if (timelineId != null) payload["timelineId"] = timelineId;
+        if (label != null) payload["label"] = label;
+        if (atomic != null) payload["atomic"] = atomic;
+        if (dryRun != null) payload["dryRun"] = dryRun;
+        if (ifRevision != null) payload["ifRevision"] = ifRevision;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.ApplyOperations, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> UndoRedoAsync(ToolArguments args, string method, CancellationToken ct)
+    {
+        args.RejectUnknown("ifRevision", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        long? ifRevision = args.OptionalLong("ifRevision", minimum: 0);
+        var payload = new Dictionary<string, object?>();
+        if (ifRevision != null) payload["ifRevision"] = ifRevision;
+        return await ForwardAsync(instanceId, method, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> SelectItemsAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("items", "clear", "additive", "timelineId", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        JsonElement? items = args.OptionalRawArray("items");
+        bool? clear = args.OptionalBool("clear");
+        bool? additive = args.OptionalBool("additive");
+        string? timelineId = args.OptionalString("timelineId");
+        var payload = new Dictionary<string, object?>();
+        if (items != null) payload["items"] = items;
+        if (clear != null) payload["clear"] = clear;
+        if (additive != null) payload["additive"] = additive;
+        if (timelineId != null) payload["timelineId"] = timelineId;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.SelectItems, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> SetPlayheadAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("frame", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        int frame = args.RequireInt("frame", minimum: 0);
+        var payload = new Dictionary<string, object?> { ["frame"] = frame };
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.SetPlayhead, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> ProjectNewAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("settings", "discardUnsaved", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        JsonElement? settings = args.OptionalRawObject("settings");
+        bool? discardUnsaved = args.OptionalBool("discardUnsaved");
+        var payload = new Dictionary<string, object?>();
+        if (settings != null) payload["settings"] = settings;
+        if (discardUnsaved != null) payload["discardUnsaved"] = discardUnsaved;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.ProjectNew, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> ProjectOpenAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("path", "discardUnsaved", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        string path = args.RequireString("path");
+        bool? discardUnsaved = args.OptionalBool("discardUnsaved");
+        var payload = new Dictionary<string, object?> { ["path"] = path };
+        if (discardUnsaved != null) payload["discardUnsaved"] = discardUnsaved;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.ProjectOpen, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> ProjectSaveAsAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("path", "overwrite", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        string path = args.RequireString("path");
+        bool? overwrite = args.OptionalBool("overwrite");
+        var payload = new Dictionary<string, object?> { ["path"] = path };
+        if (overwrite != null) payload["overwrite"] = overwrite;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.ProjectSaveAs, payload, ct).ConfigureAwait(false);
     }
 
     private async Task<CallToolResult> CaptureFrameAsync(ToolArguments args, CancellationToken ct)
@@ -455,6 +557,45 @@ public sealed class BridgeSession
                 throw new ToolArgumentException($"{name} must be an integer.");
             if (n < minimum) throw new ToolArgumentException($"{name} must be >= {minimum}.");
             return n;
+        }
+
+        public int RequireInt(string name, int minimum)
+        {
+            return OptionalInt(name, minimum) ?? throw new ToolArgumentException($"{name} is required and must be an integer.");
+        }
+
+        public long? OptionalLong(string name, long minimum)
+        {
+            if (!TryPresent(name, out var value)) return null;
+            if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out long n))
+                throw new ToolArgumentException($"{name} must be an integer.");
+            if (n < minimum) throw new ToolArgumentException($"{name} must be >= {minimum}.");
+            return n;
+        }
+
+        public JsonElement RequireRawArray(string name)
+        {
+            if (!TryPresent(name, out var value))
+                throw new ToolArgumentException($"{name} is required and must be an array.");
+            if (value.ValueKind != JsonValueKind.Array)
+                throw new ToolArgumentException($"{name} must be an array.");
+            return value.Clone();
+        }
+
+        public JsonElement? OptionalRawArray(string name)
+        {
+            if (!TryPresent(name, out var value)) return null;
+            if (value.ValueKind != JsonValueKind.Array)
+                throw new ToolArgumentException($"{name} must be an array.");
+            return value.Clone();
+        }
+
+        public JsonElement? OptionalRawObject(string name)
+        {
+            if (!TryPresent(name, out var value)) return null;
+            if (value.ValueKind != JsonValueKind.Object)
+                throw new ToolArgumentException($"{name} must be an object.");
+            return value.Clone();
         }
 
         public bool? OptionalBool(string name)

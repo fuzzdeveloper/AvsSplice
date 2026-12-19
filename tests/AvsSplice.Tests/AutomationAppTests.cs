@@ -243,12 +243,19 @@ public sealed class AutomationAppTests : IDisposable
                 catalogOneResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
             Assert.Equal("main.add_media", Assert.Single(catalogOne.Operations).Name);
             Assert.True(catalogOne.Common.ContainsKey("envelope"));
+            var compactCatalog = JsonSerializer.Deserialize<OperationCatalogResult>(
+                (await client.SendRequestAsync(AutomationProtocol.Methods.DescribeOperations,
+                    new { category = "text", compact = true })).Data!.Value.GetRawText(),
+                AutomationProtocol.Json)!;
+            Assert.True(compactCatalog.Compact);
+            Assert.Empty(compactCatalog.Common);
+            Assert.All(compactCatalog.Operations, o => Assert.Empty(o.Fields));
             var badOperation = await client.SendRequestAsync(AutomationProtocol.Methods.DescribeOperations,
                 new { operation = "main.no_such_operation" });
             Assert.False(badOperation.Ok);
             Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, badOperation.Error!.Code);
 
-            var validateRootResponse = await client.SendRequestAsync(AutomationProtocol.Methods.Validate);
+            var validateRootResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ValidateScript);
             Assert.True(validateRootResponse.Ok, validateRootResponse.Error?.Message);
             var validateRoot = JsonSerializer.Deserialize<ValidateResult>(
                 validateRootResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
@@ -257,23 +264,23 @@ public sealed class AutomationAppTests : IDisposable
             Assert.Equal("project", validateRoot.Scope);
             Assert.Equal("root", validateRoot.TimelineId);
             Assert.Empty(validateRoot.Problems.Errors);
-            var validateExplicitRoot = await client.SendRequestAsync(AutomationProtocol.Methods.Validate, new { timelineId = "root" });
+            var validateExplicitRoot = await client.SendRequestAsync(AutomationProtocol.Methods.ValidateScript, new { timelineId = "root" });
             var validateExplicitRootResult = JsonSerializer.Deserialize<ValidateResult>(
                 validateExplicitRoot.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
             Assert.Equal("project", validateExplicitRootResult.Scope);
             Assert.Equal("root", validateExplicitRootResult.TimelineId);
 
-            var validateGroupResponse = await client.SendRequestAsync(AutomationProtocol.Methods.Validate, new { timelineId = "g1" });
+            var validateGroupResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ValidateScript, new { timelineId = "g1" });
             var validateGroup = JsonSerializer.Deserialize<ValidateResult>(
                 validateGroupResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
             Assert.True(validateGroup.Valid);
             Assert.Equal(10, validateGroup.FrameCount);
             Assert.Equal("timeline", validateGroup.Scope);
             Assert.Equal("g1", validateGroup.TimelineId);
-            var validateMissing = await client.SendRequestAsync(AutomationProtocol.Methods.Validate, new { timelineId = "nope" });
+            var validateMissing = await client.SendRequestAsync(AutomationProtocol.Methods.ValidateScript, new { timelineId = "nope" });
             Assert.False(validateMissing.Ok);
             Assert.Equal(AutomationProtocol.ErrorCodes.TimelineNotFound, validateMissing.Error!.Code);
-            var rejectedScope = await client.SendRequestAsync(AutomationProtocol.Methods.Validate, new { scope = "g1" });
+            var rejectedScope = await client.SendRequestAsync(AutomationProtocol.Methods.ValidateScript, new { scope = "g1" });
             Assert.False(rejectedScope.Ok);
             Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, rejectedScope.Error!.Code);
             Assert.Contains("Unknown parameter 'scope'", rejectedScope.Error.Message);
@@ -299,6 +306,14 @@ public sealed class AutomationAppTests : IDisposable
             Assert.True(script.TotalLines > 4);
             Assert.True(script.Truncated);
             Assert.Empty(script.Problems.Errors);
+            var eofScript = JsonSerializer.Deserialize<GetScriptResult>(
+                (await client.SendRequestAsync(AutomationProtocol.Methods.GetScript,
+                    new { offset = script.TotalLines + 50, limit = 10 })).Data!.Value.GetRawText(),
+                AutomationProtocol.Json)!;
+            Assert.Equal(script.TotalLines, eofScript.Offset);
+            Assert.Equal(10, eofScript.Limit);
+            Assert.Equal("", eofScript.Text);
+            Assert.False(eofScript.Truncated);
 
             var groupScriptResponse = await client.SendRequestAsync(AutomationProtocol.Methods.GetScript, new { timelineId = "g1" });
             var groupScript = JsonSerializer.Deserialize<GetScriptResult>(
@@ -320,7 +335,7 @@ public sealed class AutomationAppTests : IDisposable
             var setProjectField = typeof(MainWindow).GetField("_project", BindingFlags.Instance | BindingFlags.NonPublic)!;
             setProjectField.SetValue(window, problemProject);
             TimelineOf(window).Project = problemProject;
-            var badValidate = await client.SendRequestAsync(AutomationProtocol.Methods.Validate);
+            var badValidate = await client.SendRequestAsync(AutomationProtocol.Methods.ValidateScript);
             var badResult = JsonSerializer.Deserialize<ValidateResult>(
                 badValidate.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
             Assert.False(badResult.Valid);
@@ -444,13 +459,719 @@ public sealed class AutomationAppTests : IDisposable
             var restoreSimple = await client.SendRequestAsync(AutomationProtocol.Methods.SetView, new { simpleMode = false });
             Assert.True(restoreSimple.Ok);
 
-            var unknownMethod = await client.SendRequestAsync("apply_operations", new { });
+            var unknownMethod = await client.SendRequestAsync("no_such_method", new { });
             Assert.False(unknownMethod.Ok);
             Assert.Equal(AutomationProtocol.ErrorCodes.UnknownMethod, unknownMethod.Error!.Code);
 
             window.StopAutomationServer();
             Assert.Empty(AutomationDiscoveryStore.ReadAll(folder));
             Assert.Equal(Visibility.Collapsed, status.Visibility);
+        }
+        finally
+        {
+            Cleanup(window);
+            Tools.Settings = previousTools;
+        }
+    });
+
+    private static Dictionary<string, object?> Op(string name, params (string Key, object? Value)[] fields)
+    {
+        var d = new Dictionary<string, object?>(StringComparer.Ordinal) { ["op"] = name };
+        foreach (var (key, value) in fields) d[key] = value;
+        return d;
+    }
+
+    private static async Task<GetStateResult> StateAsync(AutomationClient client)
+    {
+        var response = await client.SendRequestAsync(AutomationProtocol.Methods.GetState);
+        Assert.True(response.Ok, response.Error?.Message);
+        return JsonSerializer.Deserialize<GetStateResult>(response.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+    }
+
+    [Fact]
+    public void ApplyOperationsDryRunAtomicUndoAndRevisionGuard() => OnStaAsync(async () =>
+    {
+        var previousTools = Tools.Settings;
+        var window = new MainWindow();
+        string folder = Path.Combine(_dir.FullName, "instances-edit");
+        string projectPath = Path.Combine(_dir.FullName, "edit.avsproj");
+        try
+        {
+            SettingsOf(window).SimpleMode = false;
+            SettingsOf(window).AutosaveSeconds = 0;
+            UseProject(window, SampleProject(), projectPath);
+            Assert.True(window.StartAutomationServer(folder));
+            var info = Assert.Single(AutomationDiscoveryStore.ReadAll(folder)).Info;
+            using var client = await AutomationClient.ConnectAsync(info);
+            var initial = await StateAsync(client);
+            long initialRev = initial.Revisions.ProjectRevision;
+            var sampleRoot = initial.Timelines.Single(x => x.Id == "root");
+
+            var badMissing = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new { });
+            Assert.False(badMissing.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, badMissing.Error!.Code);
+            var badUnknown = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new[] { Op("main.add_blank", ("length", 5)) },
+                bogus = 1,
+            });
+            Assert.False(badUnknown.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, badUnknown.Error!.Code);
+            Assert.Contains("Unknown parameter 'bogus'", badUnknown.Error.Message);
+            var badEmpty = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations,
+                new { operations = Array.Empty<object>() });
+            Assert.False(badEmpty.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, badEmpty.Error!.Code);
+            var badOpField = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new[] { Op("main.add_blank", ("length", 5), ("customCode", "last")) },
+            });
+            Assert.False(badOpField.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, badOpField.Error!.Code);
+            Assert.Equal(0, badOpField.Error.Details!.Value.GetProperty("index").GetInt32());
+            Assert.Contains("customCode", badOpField.Error.Message);
+
+            var batch = new object[]
+            {
+                Op("main.add_blank", ("as", "b"), ("length", 15), ("color", "#112233"), ("index", 1)),
+                Op("overlay.add_box", ("start", 0), ("length", 5), ("width", 40), ("height", 20),
+                    ("x", 10), ("y", 20), ("boxColor", "#ABCDEF"), ("opacity", 0.5)),
+                Op("text.add", ("start", 0), ("length", 5), ("text", "Hi"), ("x", 12), ("y", 14), ("haloColor", null)),
+                Op("timeline.update", ("patch", new Dictionary<string, object?>
+                {
+                    ["fadeInFrames"] = 4,
+                    ["fadeInColor"] = "#010203",
+                })),
+                Op("main.update_segment", ("segmentId", "s1"),
+                    ("patch", new Dictionary<string, object?> { ["volume"] = 0.5, ["label"] = "One" })),
+            };
+
+            var dryResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations,
+                new { operations = batch, label = "Batch test", dryRun = true });
+            Assert.True(dryResponse.Ok, dryResponse.Error?.Message);
+            var dry = JsonSerializer.Deserialize<ApplyOperationsResult>(
+                dryResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            Assert.True(dry.DryRun);
+            Assert.Equal("Batch test", dry.Label);
+            Assert.Equal(3, dry.CreatedIds.Count);
+            Assert.Contains("s1", dry.ChangedIds);
+            Assert.Equal(5, dry.Operations.Count);
+            Assert.StartsWith("s", dry.Operations[0].SegmentId);
+            Assert.Equal("b", dry.Operations[0].Alias);
+            Assert.Equal("root", dry.Operations[0].TimelineId);
+            Assert.Equal(0, dry.Problems.ErrorCount);
+            var afterDry = await StateAsync(client);
+            var dryRoot = afterDry.Timelines.Single(x => x.Id == "root");
+            Assert.Equal(sampleRoot.Main.Count, dryRoot.Main.Count);
+            Assert.Equal(sampleRoot.Overlays.Count, dryRoot.Overlays.Count);
+            Assert.Equal(sampleRoot.Texts.Count, dryRoot.Texts.Count);
+            Assert.Equal(0, dryRoot.FadeInFrames);
+            Assert.Equal(1.0, dryRoot.Main[0].Volume);
+            Assert.Null(dryRoot.Main[0].Label);
+            Assert.Equal(initialRev, afterDry.Revisions.ProjectRevision);
+            Assert.False(afterDry.Undo.CanUndo);
+
+            var wetResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations,
+                new { operations = batch, label = "Batch test" });
+            Assert.True(wetResponse.Ok, wetResponse.Error?.Message);
+            var wet = JsonSerializer.Deserialize<ApplyOperationsResult>(
+                wetResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            Assert.False(wet.DryRun);
+            Assert.Equal("Batch test", wet.Label);
+            Assert.Equal(3, wet.CreatedIds.Count);
+            Assert.Contains("s1", wet.ChangedIds);
+            Assert.Equal(0, wet.Problems.ErrorCount);
+            var afterWet = await StateAsync(client);
+            var root = afterWet.Timelines.Single(x => x.Id == "root");
+            Assert.Equal(sampleRoot.Main.Count + 1, root.Main.Count);
+            Assert.True(afterWet.Project.Dirty);
+            Assert.True(afterWet.Revisions.ProjectRevision > initialRev);
+            Assert.True(afterWet.Undo.CanUndo);
+            Assert.Equal("Batch test", afterWet.Undo.UndoLabel);
+            var blank = root.Main.Single(s => s.Id == wet.CreatedIds[0]);
+            Assert.Equal(15, blank.Length);
+            Assert.Equal("#112233", blank.BlankColor);
+            Assert.Equal(1, root.Main.IndexOf(blank));
+            var overlay = root.Overlays.Single(o => o.Id == wet.CreatedIds[1]);
+            Assert.Equal("box", overlay.Kind);
+            Assert.Equal("#ABCDEF", overlay.BoxColor);
+            Assert.Equal(0.5, overlay.Opacity);
+            var addedText = root.Texts.Single(t => t.Id == wet.CreatedIds[2]);
+            Assert.Equal(("Hi", 12.0, 14.0, (string?)null), (addedText.Text, addedText.X, addedText.Y, addedText.HaloColor));
+            Assert.Equal(4, root.FadeInFrames);
+            Assert.Equal("#010203", root.FadeInColor);
+            var s1 = root.Main.Single(s => s.Id == "s1");
+            Assert.Equal(0.5, s1.Volume);
+            Assert.Equal("One", s1.Label);
+
+            var undoResponse = await client.SendRequestAsync(AutomationProtocol.Methods.Undo);
+            Assert.True(undoResponse.Ok, undoResponse.Error?.Message);
+            var undone = JsonSerializer.Deserialize<HistoryResult>(undoResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            Assert.Equal("Batch test", undone.Label);
+            Assert.True(undone.Undo.CanRedo);
+            var afterUndo = await StateAsync(client);
+            var undoneRoot = afterUndo.Timelines.Single(x => x.Id == "root");
+            Assert.Equal(sampleRoot.Main.Count, undoneRoot.Main.Count);
+            Assert.Equal(0, undoneRoot.FadeInFrames);
+            Assert.Equal(1.0, undoneRoot.Main[0].Volume);
+            Assert.Null(undoneRoot.Main[0].Label);
+            var redoResponse = await client.SendRequestAsync(AutomationProtocol.Methods.Redo);
+            Assert.True(redoResponse.Ok, redoResponse.Error?.Message);
+            var redone = JsonSerializer.Deserialize<HistoryResult>(redoResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            Assert.Equal("Batch test", redone.Label);
+            Assert.Equal(3, (await StateAsync(client)).Timelines.Single(x => x.Id == "root").Main.Count);
+            var staleUndo = await client.SendRequestAsync(AutomationProtocol.Methods.Undo, new { ifRevision = initialRev });
+            Assert.False(staleUndo.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.RevisionMismatch, staleUndo.Error!.Code);
+            Assert.Equal(3, (await StateAsync(client)).Timelines.Single(x => x.Id == "root").Main.Count);
+
+            var current = await StateAsync(client);
+            var mismatch = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new[] { Op("main.add_blank", ("length", 5)) },
+                label = "Second",
+                ifRevision = initialRev,
+            });
+            Assert.False(mismatch.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.RevisionMismatch, mismatch.Error!.Code);
+            Assert.Equal(current.Revisions.ProjectRevision,
+                mismatch.Error.Details!.Value.GetProperty("projectRevision").GetInt64());
+            Assert.Equal(3, (await StateAsync(client)).Timelines.Single(x => x.Id == "root").Main.Count);
+
+            var second = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new[] { Op("main.add_blank", ("length", 5)) },
+                label = "Second",
+                ifRevision = current.Revisions.ProjectRevision,
+            });
+            Assert.True(second.Ok, second.Error?.Message);
+            Assert.Equal(4, (await StateAsync(client)).Timelines.Single(x => x.Id == "root").Main.Count);
+            Assert.Equal("Second", (await client.SendRequestAsync(AutomationProtocol.Methods.Undo)).Ok ? "Second" : "");
+            Assert.Equal(3, (await StateAsync(client)).Timelines.Single(x => x.Id == "root").Main.Count);
+            Assert.True((await client.SendRequestAsync(AutomationProtocol.Methods.Redo)).Ok);
+            Assert.Equal(4, (await StateAsync(client)).Timelines.Single(x => x.Id == "root").Main.Count);
+            Assert.True((await client.SendRequestAsync(AutomationProtocol.Methods.Undo)).Ok);
+            Assert.Equal(3, (await StateAsync(client)).Timelines.Single(x => x.Id == "root").Main.Count);
+
+            var beforeFail = await StateAsync(client);
+            var atomicFail = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("main.add_blank", ("length", 7)),
+                    Op("main.update_segment", ("segmentId", "missing"),
+                        ("patch", new Dictionary<string, object?> { ["volume"] = 0.2 })),
+                },
+            });
+            Assert.False(atomicFail.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, atomicFail.Error!.Code);
+            Assert.Equal(1, atomicFail.Error.Details!.Value.GetProperty("index").GetInt32());
+            Assert.Equal("main.update_segment", atomicFail.Error.Details!.Value.GetProperty("op").GetString());
+            Assert.False(atomicFail.Error.Details!.Value.GetProperty("partial").GetBoolean());
+            var afterFail = await StateAsync(client);
+            Assert.Equal(3, afterFail.Timelines.Single(x => x.Id == "root").Main.Count);
+            Assert.Equal(beforeFail.Revisions.ProjectRevision, afterFail.Revisions.ProjectRevision);
+            Assert.Equal("Batch test", afterFail.Undo.UndoLabel);
+
+            var partial = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("main.add_blank", ("length", 7)),
+                    Op("main.update_segment", ("segmentId", "missing"),
+                        ("patch", new Dictionary<string, object?> { ["volume"] = 0.2 })),
+                },
+                atomic = false,
+            });
+            Assert.False(partial.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, partial.Error!.Code);
+            Assert.True(partial.Error.Details!.Value.GetProperty("partial").GetBoolean());
+            Assert.Equal("AI: add blank clip", (await StateAsync(client)).Undo.UndoLabel);
+            Assert.Equal(4, (await StateAsync(client)).Timelines.Single(x => x.Id == "root").Main.Count);
+            Assert.True((await client.SendRequestAsync(AutomationProtocol.Methods.Undo)).Ok);
+            Assert.Equal(3, (await StateAsync(client)).Timelines.Single(x => x.Id == "root").Main.Count);
+
+            var beforeDryFail = await StateAsync(client);
+            var dryPartial = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new object[]
+                {
+                    Op("main.add_blank", ("length", 7)),
+                    Op("main.update_segment", ("segmentId", "missing"),
+                        ("patch", new Dictionary<string, object?> { ["volume"] = 0.2 })),
+                },
+                atomic = false,
+                dryRun = true,
+            });
+            Assert.False(dryPartial.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, dryPartial.Error!.Code);
+            Assert.False(dryPartial.Error.Details!.Value.GetProperty("partial").GetBoolean());
+            var afterDryFail = await StateAsync(client);
+            Assert.Equal(3, afterDryFail.Timelines.Single(x => x.Id == "root").Main.Count);
+            Assert.Equal(beforeDryFail.Revisions.ProjectRevision, afterDryFail.Revisions.ProjectRevision);
+            Assert.Equal(beforeDryFail.Undo.UndoLabel, afterDryFail.Undo.UndoLabel);
+        }
+        finally
+        {
+            Cleanup(window);
+            Tools.Settings = previousTools;
+        }
+    });
+
+    [Fact]
+    public void SelectionPlayheadAndProjectLifecycle() => OnStaAsync(async () =>
+    {
+        var previousTools = Tools.Settings;
+        var window = new MainWindow();
+        string folder = Path.Combine(_dir.FullName, "instances-life");
+        string originalPath = Path.Combine(_dir.FullName, "life.avsproj");
+        try
+        {
+            SettingsOf(window).SimpleMode = false;
+            SettingsOf(window).AutosaveSeconds = 0;
+            UseProject(window, SampleProject(), originalPath);
+            Assert.True(window.StartAutomationServer(folder));
+            var info = Assert.Single(AutomationDiscoveryStore.ReadAll(folder)).Info;
+            using var client = await AutomationClient.ConnectAsync(info);
+            var initial = await StateAsync(client);
+
+            var badPlayhead = await client.SendRequestAsync(AutomationProtocol.Methods.SetPlayhead, new { frame = -1 });
+            Assert.False(badPlayhead.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, badPlayhead.Error!.Code);
+            var play = await client.SendRequestAsync(AutomationProtocol.Methods.SetPlayhead, new { frame = 15 });
+            Assert.True(play.Ok, play.Error?.Message);
+            var played = JsonSerializer.Deserialize<SetPlayheadResult>(play.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            Assert.Equal((15, "root", 40), (played.Playhead.Frame, played.Playhead.TimelineId, played.Playhead.TimelineLength));
+            Assert.True(played.Revisions.ViewRevision > initial.Revisions.ViewRevision);
+            var clampedPlay = JsonSerializer.Deserialize<SetPlayheadResult>(
+                (await client.SendRequestAsync(AutomationProtocol.Methods.SetPlayhead, new { frame = 999 })).Data!.Value.GetRawText(),
+                AutomationProtocol.Json)!;
+            Assert.Equal(39, clampedPlay.Playhead.Frame);
+
+            var selected = await client.SendRequestAsync(AutomationProtocol.Methods.SelectItems, new
+            {
+                items = new[] { new { kind = "segment", id = "s3" } },
+            });
+            Assert.True(selected.Ok, selected.Error?.Message);
+            var sel = JsonSerializer.Deserialize<SelectResult>(selected.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            Assert.Equal(("segment", 1, "s3", "root"), (sel.Selection.Kind, sel.Selection.Index, sel.Selection.Id, sel.Selection.TimelineId));
+            var clear = await client.SendRequestAsync(AutomationProtocol.Methods.SelectItems, new { clear = true });
+            Assert.True(clear.Ok);
+            Assert.Equal("none", JsonSerializer.Deserialize<SelectResult>(clear.Data!.Value.GetRawText(), AutomationProtocol.Json)!.Selection.Kind);
+            var missing = await client.SendRequestAsync(AutomationProtocol.Methods.SelectItems, new
+            {
+                items = new[] { new { kind = "segment", id = "does-not-exist" } },
+            });
+            Assert.False(missing.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.ItemNotFound, missing.Error!.Code);
+            Assert.Equal("segment", missing.Error.Details!.Value.GetProperty("kind").GetString());
+
+            var multi = await client.SendRequestAsync(AutomationProtocol.Methods.SelectItems, new
+            {
+                items = new object[] { new { kind = "segment", id = "s1" }, new { kind = "overlay", id = "o1" } },
+            });
+            Assert.True(multi.Ok, multi.Error?.Message);
+            var multiSel = JsonSerializer.Deserialize<SelectResult>(multi.Data!.Value.GetRawText(), AutomationProtocol.Json)!.Selection;
+            Assert.Equal(2, multiSel.Multi.Count);
+            Assert.Contains(multiSel.Multi, s => s.Kind == "segment" && s.Id == "s1");
+            Assert.Contains(multiSel.Multi, s => s.Kind == "overlay" && s.Id == "o1");
+            var additive = await client.SendRequestAsync(AutomationProtocol.Methods.SelectItems, new
+            {
+                items = new[] { new { kind = "text", id = "t1" } },
+                additive = true,
+            });
+            Assert.True(additive.Ok);
+            var additiveSel = JsonSerializer.Deserialize<SelectResult>(additive.Data!.Value.GetRawText(), AutomationProtocol.Json)!.Selection;
+            Assert.Equal(3, additiveSel.Multi.Count);
+
+            var groupSelect = await client.SendRequestAsync(AutomationProtocol.Methods.SelectItems, new
+            {
+                timelineId = "g1",
+                items = new[] { new { kind = "text", id = "t2" } },
+            });
+            Assert.True(groupSelect.Ok, groupSelect.Error?.Message);
+            var groupedState = await StateAsync(client);
+            Assert.Equal("g1", groupedState.CurrentTimeline);
+            Assert.Equal(["g1"], groupedState.GroupPath);
+            Assert.Equal("t2", groupedState.Selection.Id);
+            Assert.Equal("g1", groupedState.Selection.TimelineId);
+            var groupPlay = JsonSerializer.Deserialize<SetPlayheadResult>(
+                (await client.SendRequestAsync(AutomationProtocol.Methods.SetPlayhead, new { frame = 999 })).Data!.Value.GetRawText(),
+                AutomationProtocol.Json)!;
+            Assert.Equal((9, "g1", 10), (groupPlay.Playhead.Frame, groupPlay.Playhead.TimelineId, groupPlay.Playhead.TimelineLength));
+            var rootSelect = await client.SendRequestAsync(AutomationProtocol.Methods.SelectItems, new
+            {
+                timelineId = "root",
+                items = new[] { new { kind = "segment", id = "s1" } },
+            });
+            Assert.True(rootSelect.Ok);
+            var rootState = await StateAsync(client);
+            Assert.Equal("root", rootState.CurrentTimeline);
+            Assert.Equal("s1", rootState.Selection.Id);
+            var noopSelect = await client.SendRequestAsync(AutomationProtocol.Methods.SelectItems, new
+            {
+                timelineId = "root",
+                items = new[] { new { kind = "segment", id = "s1" } },
+            });
+            Assert.True(noopSelect.Ok);
+            var noopResult = JsonSerializer.Deserialize<SelectResult>(noopSelect.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            Assert.Equal(rootState.Revisions.ViewRevision, noopResult.Revisions.ViewRevision);
+
+            Assert.True((await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new[] { Op("main.add_blank", ("length", 5)) },
+            })).Ok);
+            var dirtyGuard = await client.SendRequestAsync(AutomationProtocol.Methods.ProjectNew, new { });
+            Assert.False(dirtyGuard.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.ProjectDirty, dirtyGuard.Error!.Code);
+            var badNew = await client.SendRequestAsync(AutomationProtocol.Methods.ProjectNew, new
+            {
+                discardUnsaved = true,
+                settings = new Dictionary<string, object?> { ["width"] = 641 },
+            });
+            Assert.False(badNew.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, badNew.Error!.Code);
+            Assert.Equal(originalPath, (await StateAsync(client)).Project.Path);
+            var newResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ProjectNew, new
+            {
+                discardUnsaved = true,
+                settings = new Dictionary<string, object?>
+                {
+                    ["width"] = 640,
+                    ["height"] = 360,
+                    ["fps"] = "25",
+                    ["pixelType"] = "yV24",
+                    ["audioRate"] = 44100,
+                    ["audioChannels"] = 1,
+                    ["resizer"] = "PointResize",
+                    ["defaultImageFrames"] = 40,
+                },
+            });
+            Assert.True(newResponse.Ok, newResponse.Error?.Message);
+            var newResult = JsonSerializer.Deserialize<ProjectActionResult>(
+                newResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            Assert.Null(newResult.Project.Path);
+            Assert.False(newResult.Project.Dirty);
+            Assert.False(newResult.Project.FormatPending);
+            Assert.Null(newResult.ScriptPath);
+            var newState = await StateAsync(client);
+            Assert.Equal((640, 360, 25.0), (newState.Settings.Width, newState.Settings.Height, newState.Settings.Fps.Value));
+            Assert.Equal(40, newState.Settings.DefaultImageFrames);
+            Assert.Empty(newState.Timelines.Single(x => x.Id == "root").Main);
+            Assert.False(newState.Undo.CanUndo);
+
+            var untitledSave = await client.SendRequestAsync(AutomationProtocol.Methods.ProjectSave);
+            Assert.False(untitledSave.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidState, untitledSave.Error!.Code);
+            string savePath = Path.Combine(_dir.FullName, "saved.avsproj");
+            var save = await client.SendRequestAsync(AutomationProtocol.Methods.ProjectSaveAs, new { path = savePath });
+            Assert.True(save.Ok, save.Error?.Message);
+            var saved = JsonSerializer.Deserialize<ProjectActionResult>(
+                save.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            Assert.Equal(Path.GetFullPath(savePath), saved.Project.Path);
+            Assert.False(saved.Project.Dirty);
+            Assert.Equal(Path.ChangeExtension(Path.GetFullPath(savePath), ".avs"), saved.ScriptPath);
+            Assert.True(File.Exists(savePath));
+            Assert.True(File.Exists(saved.ScriptPath!));
+            var existing = await client.SendRequestAsync(AutomationProtocol.Methods.ProjectSaveAs, new { path = savePath });
+            Assert.False(existing.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.TargetExists, existing.Error!.Code);
+            var overwrite = await client.SendRequestAsync(AutomationProtocol.Methods.ProjectSaveAs,
+                new { path = savePath, overwrite = true });
+            Assert.True(overwrite.Ok);
+
+            Assert.True((await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new[] { Op("main.add_blank", ("length", 5)) },
+            })).Ok);
+            var normalSave = await client.SendRequestAsync(AutomationProtocol.Methods.ProjectSave);
+            Assert.True(normalSave.Ok, normalSave.Error?.Message);
+            Assert.False((await StateAsync(client)).Project.Dirty);
+
+            var other = new Project { Settings = new ProjectSettings { Width = 480, Height = 270, Fps = Rational.Fps30 } };
+            other.Timeline.Main.Add(new Segment { Id = "m1", BlankColor = 0x000000, In = 0, Out = 9 });
+            string otherPath = Path.Combine(_dir.FullName, "other.avsproj");
+            ProjectFile.Save(other, otherPath);
+            string corruptPath = Path.Combine(_dir.FullName, "corrupt.avsproj");
+            File.WriteAllText(corruptPath, "not json");
+            Assert.True((await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new[] { Op("main.add_blank", ("length", 5)) },
+            })).Ok);
+            var dirtyOpen = await client.SendRequestAsync(AutomationProtocol.Methods.ProjectOpen,
+                new { path = otherPath });
+            Assert.False(dirtyOpen.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.ProjectDirty, dirtyOpen.Error!.Code);
+            var relativeOpen = await client.SendRequestAsync(AutomationProtocol.Methods.ProjectOpen,
+                new { path = "other.avsproj", discardUnsaved = true });
+            Assert.False(relativeOpen.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, relativeOpen.Error!.Code);
+            var missingOpen = await client.SendRequestAsync(AutomationProtocol.Methods.ProjectOpen,
+                new { path = Path.Combine(_dir.FullName, "missing.avsproj"), discardUnsaved = true });
+            Assert.False(missingOpen.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.FileNotFound, missingOpen.Error!.Code);
+            var corruptOpen = await client.SendRequestAsync(AutomationProtocol.Methods.ProjectOpen,
+                new { path = corruptPath, discardUnsaved = true });
+            Assert.False(corruptOpen.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.ProjectLoadFailed, corruptOpen.Error!.Code);
+            var open = await client.SendRequestAsync(AutomationProtocol.Methods.ProjectOpen,
+                new { path = otherPath, discardUnsaved = true });
+            Assert.True(open.Ok, open.Error?.Message);
+            var openedState = await StateAsync(client);
+            Assert.Equal(Path.GetFullPath(otherPath), openedState.Project.Path);
+            Assert.Equal(480, openedState.Settings.Width);
+            Assert.Equal("m1", openedState.Timelines.Single(x => x.Id == "root").Main.Single().Id);
+            Assert.False(openedState.Project.Dirty);
+        }
+        finally
+        {
+            Cleanup(window);
+            Tools.Settings = previousTools;
+        }
+    });
+
+    [Fact]
+    public void OperationsCoverCatalogAliasesUpdatesAndTrim() => OnStaAsync(async () =>
+    {
+        var previousTools = Tools.Settings;
+        var window = new MainWindow();
+        string folder = Path.Combine(_dir.FullName, "instances-ops");
+        try
+        {
+            SettingsOf(window).SimpleMode = false;
+            SettingsOf(window).AutosaveSeconds = 0;
+            var project = SampleProject();
+            project.Settings.DefaultImageFrames = 20;
+            project.Media.Add(new MediaItem { Id = "v1", Path = Path.Combine(_dir.FullName, "missing.mp4"), Kind = MediaKind.Video });
+            project.Media.Add(new MediaItem { Id = "aud1", Path = Path.Combine(_dir.FullName, "missing.wav"), Kind = MediaKind.Audio });
+            UseProject(window, project, Path.Combine(_dir.FullName, "ops.avsproj"));
+            Assert.True(window.StartAutomationServer(folder));
+            var info = Assert.Single(AutomationDiscoveryStore.ReadAll(folder)).Info;
+            using var client = await AutomationClient.ConnectAsync(info);
+
+            var batch1 = new object[]
+            {
+                Op("main.add_media", ("as", "clip"), ("mediaId", "v1"), ("in", 0), ("out", 9),
+                    ("index", 0), ("fit", "fill"), ("label", "Clip"), ("volume", 0.8)),
+                Op("overlay.add_media", ("as", "ov"), ("mediaId", "v1"), ("start", 2), ("length", 5),
+                    ("lane", 0), ("in", 1), ("x", 3), ("y", 4), ("width", 60), ("height", 40),
+                    ("opacity", 0.8), ("fadeIn", 1), ("fadeOut", 2), ("mode", "add"), ("mask", "colorKey"),
+                    ("keyColor", "#123456"), ("keyTolerance", 50), ("maskMediaId", "v1"), ("label", "ov")),
+                Op("overlay.add_blur", ("as", "bl"), ("start", 0), ("length", 4), ("width", 30), ("height", 20),
+                    ("x", 10), ("y", 12), ("blurStrength", 12), ("lane", 1), ("label", "blur")),
+                Op("overlay.update", ("overlayId", "$ov"), ("patch", new Dictionary<string, object?>
+                {
+                    ["start"] = 3,
+                    ["length"] = 6,
+                    ["x"] = 20,
+                    ["y"] = -5,
+                    ["opacity"] = 0.4,
+                    ["mode"] = "multiply",
+                    ["mask"] = "alpha",
+                    ["maskMediaId"] = null,
+                    ["label"] = null,
+                })),
+                Op("text.add", ("as", "tx"), ("start", 0), ("length", 10), ("text", "Line1\r\nLine2"),
+                    ("font", "Arial"), ("size", 24), ("color", "#FF0000"), ("haloColor", null),
+                    ("bold", false), ("italic", true), ("align", 8), ("opacity", 0.5),
+                    ("x", 1.5), ("y", -2.5), ("fadeIn", 1), ("fadeOut", 2)),
+                Op("text.update", ("textId", "$tx"), ("patch", new Dictionary<string, object?>
+                {
+                    ["start"] = 1,
+                    ["length"] = 8,
+                    ["text"] = "Updated",
+                    ["haloColor"] = "#00FF00",
+                    ["x"] = null,
+                    ["y"] = null,
+                    ["align"] = 5,
+                    ["color"] = "#00FF00",
+                })),
+                Op("audio.add", ("as", "au"), ("mediaId", "aud1"), ("start", 4), ("in", 2), ("length", 7),
+                    ("lane", 2), ("volume", 0.7), ("mainVolume", 0.3), ("fadeIn", 1), ("fadeOut", 2), ("label", "VO")),
+                Op("audio.update", ("audioId", "$au"), ("patch", new Dictionary<string, object?>
+                {
+                    ["start"] = 6,
+                    ["in"] = 3,
+                    ["length"] = 4,
+                    ["lane"] = 1,
+                    ["volume"] = 1.2,
+                    ["mainVolume"] = 0.5,
+                    ["fadeIn"] = 0,
+                    ["fadeOut"] = 1,
+                    ["label"] = null,
+                })),
+                Op("main.set_transition", ("segmentId", "s1"),
+                    ("transition", new Dictionary<string, object?>
+                    {
+                        ["kind"] = "dissolve",
+                        ["frames"] = 3,
+                        ["color"] = "#123456",
+                    })),
+                Op("main.move", ("segmentId", "$clip"), ("toIndex", 1)),
+            };
+            var response = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations,
+                new { operations = batch1, label = "Catalog" });
+            Assert.True(response.Ok, response.Error?.Message + " " + response.Error?.Details);
+            var result = JsonSerializer.Deserialize<ApplyOperationsResult>(
+                response.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            Assert.Equal(5, result.CreatedIds.Count);
+            string clipId = result.Operations[0].SegmentId!;
+            string ovId = result.Operations[1].OverlayId!;
+            string blId = result.Operations[2].OverlayId!;
+            string txId = result.Operations[4].TextId!;
+            string auId = result.Operations[6].AudioId!;
+
+            var state = await StateAsync(client);
+            var root = state.Timelines.Single(x => x.Id == "root");
+            Assert.Equal(3, root.Main.Count);
+            Assert.Equal(clipId, root.Main[1].Id);
+            Assert.Equal((0, 9, "fill", "Clip", 0.8), (root.Main[1].In, root.Main[1].Out, root.Main[1].Fit, root.Main[1].Label, root.Main[1].Volume));
+            Assert.Equal("dissolve", root.Main[0].TransitionOut!.Kind);
+            Assert.Equal(3, root.Main[0].TransitionOut!.Frames);
+            Assert.Equal("#123456", root.Main[0].TransitionOut!.Color);
+            var ov = root.Overlays.Single(o => o.Id == ovId);
+            Assert.Equal(("media", 3, 6, 1, 1, 20, -5, 60, 40, 0.4, 1, 2, "multiply", "alpha", null), (ov.Kind, ov.Start, ov.Length, ov.Lane, ov.In, ov.X, ov.Y, ov.Width!.Value, ov.Height!.Value, ov.Opacity, ov.FadeIn, ov.FadeOut, ov.Mode, ov.Mask, ov.Label));
+            Assert.Equal("#123456", ov.KeyColor);
+            Assert.Equal(50, ov.KeyTolerance);
+            Assert.Null(ov.MaskMediaId);
+            var blur = root.Overlays.Single(o => o.Id == blId);
+            Assert.Equal(("blur", 12), (blur.Kind, blur.BlurStrength));
+            var tx = root.Texts.Single(t => t.Id == txId);
+            Assert.Equal(("Updated", 1, 8, "#00FF00", 5, (double?)null, (double?)null), (tx.Text, tx.Start, tx.Length, tx.Color, tx.Align, tx.X, tx.Y));
+            Assert.Equal("#00FF00", tx.HaloColor);
+            var au = Assert.Single(root.Audio);
+            Assert.Equal(auId, au.Id);
+            Assert.Equal((6, 3, 4, 9, 1, 1.2, 0.5, 0, 1, (string?)null), (au.Start, au.In, au.Length, au.End, au.Lane, au.Volume, au.MainVolume, au.FadeIn, au.FadeOut, au.Label));
+
+            var batch2 = new object[]
+            {
+                Op("main.split", ("as", "sp"), ("frame", 5)),
+                Op("main.delete", ("segmentId", "$sp")),
+                Op("overlay.delete", ("overlayId", blId)),
+                Op("text.delete", ("textId", txId)),
+                Op("audio.delete", ("audioId", auId)),
+                Op("main.trim_before", ("frame", 2), ("includeOtherLanes", false)),
+            };
+            var response2 = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations,
+                new { operations = batch2, label = "Cleanup" });
+            Assert.True(response2.Ok, response2.Error?.Message + " " + response2.Error?.Details);
+            var result2 = JsonSerializer.Deserialize<ApplyOperationsResult>(
+                response2.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            Assert.Equal(2, result2.Operations[0].SplitSegmentIds.Count);
+            Assert.Contains(result2.Operations[0].SplitSegmentIds[1], result2.DeletedIds);
+            Assert.Equal(4, result2.DeletedIds.Count);
+            Assert.Contains(result2.Operations[5].Warnings, w => w.Contains("includeOtherLanes is false"));
+            Assert.NotEmpty(result2.Operations[5].ChangedIds);
+            var state2 = await StateAsync(client);
+            var root2 = state2.Timelines.Single(x => x.Id == "root");
+            Assert.Equal(3, root2.Main.Count);
+            Assert.Equal(3, root2.Main[0].Length);
+            Assert.DoesNotContain(root2.Overlays, o => o.Id == blId);
+            Assert.DoesNotContain(root2.Texts, t => t.Id == txId);
+            Assert.Empty(root2.Audio);
+            Assert.Contains(root2.Overlays, o => o.Id == ovId);
+
+            var globalTimeline = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new[]
+                {
+                    Op("project.update_settings", ("timelineId", "root"), ("patch", new Dictionary<string, object?> { ["width"] = 640 })),
+                },
+            });
+            Assert.False(globalTimeline.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, globalTimeline.Error!.Code);
+            Assert.Equal("invalidParams", globalTimeline.Error.Details!.Value.GetProperty("reason").GetString());
+
+            var settingsResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new[]
+                {
+                    Op("project.update_settings", ("patch", new Dictionary<string, object?>
+                    {
+                        ["width"] = 640,
+                        ["height"] = 360,
+                        ["resizer"] = "Spline36Resize",
+                        ["borderColor"] = "#102030",
+                        ["defaultImageFrames"] = 25,
+                    })),
+                },
+            });
+            Assert.True(settingsResponse.Ok, settingsResponse.Error?.Message + " " + settingsResponse.Error?.Details);
+            var scaled = await StateAsync(client);
+            Assert.Equal((640, 360, "Spline36Resize", "#102030", 25),
+                (scaled.Settings.Width, scaled.Settings.Height, scaled.Settings.Resizer, scaled.Settings.BorderColor, scaled.Settings.DefaultImageFrames));
+        }
+        finally
+        {
+            Cleanup(window);
+            Tools.Settings = previousTools;
+        }
+    });
+
+    [Fact]
+    public void BridgeForwardsEditingAndProjectTools() => OnStaAsync(async () =>
+    {
+        var previousTools = Tools.Settings;
+        var window = new MainWindow();
+        string folder = Path.Combine(_dir.FullName, "instances-bridge-edit");
+        try
+        {
+            SettingsOf(window).SimpleMode = false;
+            SettingsOf(window).AutosaveSeconds = 0;
+            UseProject(window, SampleProject(), Path.Combine(_dir.FullName, "bridge-edit.avsproj"));
+            Assert.True(window.StartAutomationServer(folder));
+            var bridge = new BridgeSession(folder);
+            object[] operations =
+            [
+                Op("main.add_blank", ("as", "b"), ("length", 12), ("color", "#223344")),
+                Op("text.add", ("start", 1), ("length", 6), ("text", "Bridge")),
+            ];
+            var applied = await bridge.CallToolAsync("apply_operations",
+                Args(("operations", operations), ("label", "Bridge edit")));
+            Assert.NotEqual(true, applied.IsError);
+            var appliedData = ParseEnvelope(applied).GetProperty("data");
+            Assert.Equal(2, appliedData.GetProperty("createdIds").GetArrayLength());
+            Assert.Equal("Bridge edit", appliedData.GetProperty("label").GetString());
+            string blankId = appliedData.GetProperty("createdIds")[0].GetString()!;
+
+            var selected = await bridge.CallToolAsync("select_items", Args(("items", new object[]
+            {
+                new { kind = "segment", id = blankId },
+            })));
+            Assert.NotEqual(true, selected.IsError);
+            Assert.Equal(blankId, ParseEnvelope(selected).GetProperty("data").GetProperty("selection").GetProperty("id").GetString());
+
+            var playhead = await bridge.CallToolAsync("set_playhead", Args(("frame", 7)));
+            Assert.NotEqual(true, playhead.IsError);
+            Assert.Equal(7, ParseEnvelope(playhead).GetProperty("data").GetProperty("playhead").GetProperty("frame").GetInt32());
+
+            var undo = await bridge.CallToolAsync("undo", null);
+            Assert.NotEqual(true, undo.IsError);
+            var undoData = ParseEnvelope(undo).GetProperty("data");
+            Assert.Equal("Bridge edit", undoData.GetProperty("label").GetString());
+            Assert.True(undoData.GetProperty("undo").GetProperty("canRedo").GetBoolean());
+            var redo = await bridge.CallToolAsync("redo", null);
+            Assert.NotEqual(true, redo.IsError);
+            Assert.Equal("Bridge edit", ParseEnvelope(redo).GetProperty("data").GetProperty("label").GetString());
+
+            string savePath = Path.Combine(_dir.FullName, "bridge-saved.avsproj");
+            var save = await bridge.CallToolAsync("project_save_as", Args(("path", savePath)));
+            Assert.NotEqual(true, save.IsError);
+            Assert.True(File.Exists(savePath));
+            var saveAgain = await bridge.CallToolAsync("project_save_as", Args(("path", savePath)));
+            Assert.True(saveAgain.IsError);
+            Assert.Equal(AutomationProtocol.ErrorCodes.TargetExists,
+                ParseEnvelope(saveAgain).GetProperty("error").GetProperty("code").GetString());
+
+            var badArg = await bridge.CallToolAsync("apply_operations",
+                Args(("operations", operations), ("bogus", 1)));
+            Assert.True(badArg.IsError);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams,
+                ParseEnvelope(badArg).GetProperty("error").GetProperty("code").GetString());
+            var missingOps = await bridge.CallToolAsync("apply_operations", null);
+            Assert.True(missingOps.IsError);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams,
+                ParseEnvelope(missingOps).GetProperty("error").GetProperty("code").GetString());
         }
         finally
         {
@@ -512,10 +1233,10 @@ public sealed class AutomationAppTests : IDisposable
             Assert.NotEqual(true, state.IsError);
             Assert.False(ParseEnvelope(state).GetProperty("data").GetProperty("view").GetProperty("simpleMode").GetBoolean());
 
-            var validate = await bridge.CallToolAsync("validate", Args(("timelineId", "g1")));
+            var validate = await bridge.CallToolAsync("validate_script", Args(("timelineId", "g1")));
             Assert.NotEqual(true, validate.IsError);
             Assert.Equal(10, ParseEnvelope(validate).GetProperty("data").GetProperty("frameCount").GetInt32());
-            var rejectedScope = await bridge.CallToolAsync("validate", Args(("scope", "g1")));
+            var rejectedScope = await bridge.CallToolAsync("validate_script", Args(("scope", "g1")));
             Assert.True(rejectedScope.IsError);
             Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams,
                 ParseEnvelope(rejectedScope).GetProperty("error").GetProperty("code").GetString());

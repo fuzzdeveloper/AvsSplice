@@ -1010,6 +1010,15 @@ public sealed class UndoHistory
         _coalesceKey = null;
     }
 
+    /// <summary>Drops the most recent checkpoint (used when an atomic batch fails before changing the project).</summary>
+    public bool DiscardLastCheckpoint()
+    {
+        if (_undo.Count == 0) return false;
+        _undo.RemoveAt(_undo.Count - 1);
+        _coalesceKey = null;
+        return true;
+    }
+
     private UndoStep? Swap(List<Entry> from, List<Entry> to, Project current)
     {
         if (from.Count == 0) return null;

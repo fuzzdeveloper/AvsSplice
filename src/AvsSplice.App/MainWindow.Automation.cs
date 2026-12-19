@@ -221,6 +221,7 @@ public partial class MainWindow
         string[] lines = normalized.Split('\n');
         int total = lines.Length;
         int start = Math.Clamp(offset, 0, total);
+        int effectiveLimit = limit > 0 ? limit : total;
         int count = limit > 0 ? Math.Min(limit, total - start) : total - start;
         string text = count > 0 ? string.Join("\n", lines.Skip(start).Take(count)) : "";
         return new GetScriptResult
@@ -230,7 +231,7 @@ public partial class MainWindow
             Scope = target == "root" ? "project" : "timeline",
             TimelineId = target,
             Offset = start,
-            Limit = count,
+            Limit = effectiveLimit,
             TotalLines = total,
             Truncated = start + count < total,
             Problems = ToProblemsState(g),

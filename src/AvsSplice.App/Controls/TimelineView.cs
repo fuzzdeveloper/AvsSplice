@@ -420,6 +420,62 @@ public sealed class TimelineView : FrameworkElement
         MultiSelectionChanged?.Invoke();
     }
 
+    internal void AutomationSetSelection(IReadOnlyList<TimelineSel> items, bool additive, bool clear)
+    {
+        var oldSel = _sel;
+        var oldMulti = _multi.ToList();
+        bool oldMultiMode = _multiSelect;
+        var target = new List<TimelineSel>();
+        if (additive && !clear)
+        {
+            if (_sel.Kind != TimelineItemKind.None) target.Add(_sel);
+            target.AddRange(_multi);
+        }
+        foreach (var item in items)
+        {
+            var v = Validate(item);
+            if (v.Kind == TimelineItemKind.None) continue;
+            if (!target.Contains(v)) target.Add(v);
+        }
+        _multi.Clear();
+        if (target.Count == 0)
+        {
+            _sel = TimelineSel.None;
+            _multiSelect = false;
+        }
+        else if (target.Count == 1)
+        {
+            _sel = target[0];
+            _multiSelect = false;
+        }
+        else
+        {
+            _sel = TimelineSel.None;
+            foreach (var item in target) _multi.Add(item);
+            _multiSelect = true;
+        }
+        bool changed = _sel != oldSel || _multiSelect != oldMultiMode || !_multi.SequenceEqual(oldMulti);
+        if (!changed) return;
+        InvalidateVisual();
+        UpdateAutomation();
+        SelectionChanged?.Invoke();
+        MultiSelectionChanged?.Invoke();
+    }
+
+    internal void RestoreSelection(TimelineSel selection, IEnumerable<TimelineSel> multi, bool multiMode)
+    {
+        _multi.Clear();
+        _sel = Validate(selection);
+        foreach (var item in multi)
+        {
+            var v = Validate(item);
+            if (v.Kind != TimelineItemKind.None) _multi.Add(v);
+        }
+        _multiSelect = multiMode && _multi.Count > 0;
+        InvalidateVisual();
+        UpdateAutomation();
+    }
+
     internal void AutomationDeselect(TimelineSel s)
     {
         if (_multi.Remove(s))

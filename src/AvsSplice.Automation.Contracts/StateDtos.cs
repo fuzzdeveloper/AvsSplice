@@ -349,3 +349,62 @@ public sealed class GetProjectResult
     public JsonElement Project { get; set; }
     public AutomationRevisions Revisions { get; set; } = new();
 }
+
+public sealed class OperationOutcome
+{
+    public int Index { get; set; }
+    public string Op { get; set; } = "";
+    public string? Alias { get; set; }
+    public string? TimelineId { get; set; }
+    public string? SegmentId { get; set; }
+    public string? GroupId { get; set; }
+    public string? OverlayId { get; set; }
+    public string? TextId { get; set; }
+    public string? AudioId { get; set; }
+    public List<string> SplitSegmentIds { get; set; } = [];
+    public List<string> CreatedIds { get; set; } = [];
+    public List<string> ChangedIds { get; set; } = [];
+    public List<string> DeletedIds { get; set; } = [];
+    public List<string> ChangedFields { get; set; } = [];
+    public List<string> Warnings { get; set; } = [];
+}
+
+public sealed class ApplyOperationsResult
+{
+    public AutomationRevisions Revisions { get; set; } = new();
+    public bool DryRun { get; set; }
+    public string Label { get; set; } = "";
+    public List<string> CreatedIds { get; set; } = [];
+    public List<string> ChangedIds { get; set; } = [];
+    public List<string> DeletedIds { get; set; } = [];
+    public List<OperationOutcome> Operations { get; set; } = [];
+    public List<string> Warnings { get; set; } = [];
+    public ProblemsState Problems { get; set; } = new();
+}
+
+public sealed class HistoryResult
+{
+    public string? Label { get; set; }
+    public UndoState Undo { get; set; } = new();
+    public AutomationRevisions Revisions { get; set; } = new();
+}
+
+public sealed class SelectResult
+{
+    public SelectionState Selection { get; set; } = new();
+    public AutomationRevisions Revisions { get; set; } = new();
+}
+
+public sealed class SetPlayheadResult
+{
+    public PlayheadState Playhead { get; set; } = new();
+    public AutomationRevisions Revisions { get; set; } = new();
+}
+
+public sealed class ProjectActionResult
+{
+    public ProjectStateInfo Project { get; set; } = new();
+    public string? ScriptPath { get; set; }
+    public List<string> Warnings { get; set; } = [];
+    public AutomationRevisions Revisions { get; set; } = new();
+}

@@ -184,7 +184,7 @@ extracted inspector/bin controls.
 | `MainWindow.Relink.cs` | Locate/replace, kind/path validation, batch missing-file matching and remeasurement. |
 | `MainWindow.CustomCode.cs` | Project/item code targets and undoable Apply/OK commits. |
 | `MainWindow.Export.cs` | Whole-project ExportSource snapshot, modeless dialog and single-window command gate. |
-| `Automation/AutomationServer.cs`, `Automation/AutomationService.cs`, `MainWindow.Automation.cs` | Named-pipe listener/discovery/status, UI-thread command adapter, state/capture/view implementation and modal-dialog detection. |
+| `Automation/AutomationServer.cs`, `Automation/AutomationService.cs`, `Automation/AutomationOperationExecutor.cs`, `Automation/AutomationJson.cs`, `MainWindow.Automation.cs`, `MainWindow.AutomationEditor.cs` | Named-pipe listener/discovery/status, UI-thread command adapter, state/capture/view and modal-dialog detection; `apply_operations` catalog validation/execution, atomic/dry-run batch commit, undo/redo, selection/playhead and project lifecycle/save paths. |
 | `MainWindow.Autosave.cs` | Dirty-only timer, unchanged-write suppression, startup recovery/adoption and discard lifecycle. |
 | `MainWindow.SimpleMode.cs`, `TimingInput.cs` | Mode visibility/guards, UI-only seconds/frame parsing, exact-frame preservation for unchanged rounded displays. |
 | `MainWindow.Theme.cs`, `Themes/EditorControls.xaml`, `Themes/MainWindowDark.xaml` | Dark caption and shared shell/control styles; not application-wide dialog styling. |
@@ -207,11 +207,23 @@ App owns timer, dirty state and prompts.
 
 Automation commands are serialized onto the WPF UI thread by `AutomationService`.
 `AutomationServer` only handles pipe framing/handshake/discovery and status; project access
-stays in `MainWindow.Automation.cs`. `get_state` and capture flush the 250 ms regeneration
-timer; project/view revisions increment from project replacement, `ProjectChanged`, undo
-and view interaction events. Capture returns a PNG in the session temp folder and renders
-other timelines or explicit frames through a separate host so the open preview/playhead are
-untouched. Modal dialogs are detected and reported as `blockedByDialog`, never answered.
+stays in `MainWindow.Automation.cs` and `MainWindow.AutomationEditor.cs`. `get_state`,
+capture, batch commits and undo/redo flush the 250 ms regeneration timer; project/view
+revisions increment from project replacement, `ProjectChanged`, undo and view interaction
+events. Capture returns a PNG in the session temp folder and renders other timelines or
+explicit frames through a separate host so the open preview/playhead are untouched. Modal
+dialogs are detected and reported as `blockedByDialog`, never answered.
+
+`apply_operations` executes on a cloned `Project` using `AutomationOperationExecutor`
+(strict per-operation field validation, aliases scoped to the batch, `Edits`-backed
+mutations), then commits once on success: checkpoint, swap project/view context, restore
+selection and playhead, run `ProjectChanged` and regenerate problems. Atomic failure
+leaves the live project/history unchanged; non-atomic partial failure commits completed
+operations; dry runs never commit. `undo`/`redo` use the normal history and view context;
+`select_items`/`set_playhead` update the active timeline view (no-op selection keeps view
+revision); `undo`/`redo` accept optional `ifRevision`; trim operations report affected ids;
+project new/open/save/save-as
+enforce dirty/existing/imported-script guards and write the sibling `.avs` like normal Save.
 
 ## Controls, preview and dialogs
 
@@ -287,8 +299,8 @@ Use the feature-named files rather than a global test inventory:
 - Export: ExportTests, ExportCompletenessTests, AudioExportTests, ExportRangeTests,
   Vp9TwoPassTests, VideoOnlyExportTests. Recovery/media/timeline helpers have corresponding named tests.
 - Automation: AutomationTests (framing/discovery/catalog/problem ids/bridge discovery) and
-  AutomationAppTests (STA named-pipe, MCP forwarding/image content, state, validate/script,
-  capture and view control).
+  AutomationAppTests (STA named-pipe, MCP forwarding/image content, state, validate_script/script,
+  capture/view control, apply operations, undo/redo/ifRevision, select_items/playhead and project lifecycle).
 
 Use `tests/testmedia` or synthetic fixtures. Some runtime cases return early when tools
 or optional fixtures are unavailable, so a passing suite does not prove those paths ran.

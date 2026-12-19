@@ -35,14 +35,18 @@ internal static class McpProgram
             ServerInstructions =
                 "AvsSplice is a Windows video editor. This bridge controls a live, visible editor instance. " +
                 "The app endpoint is opt-in (Options → Enable local AI automation endpoint, or launch with --automation). " +
-                "Available tools provide read-only inspection plus presentation control: list_instances, select_instance, get_state, " +
-                "get_project, describe_operations, validate, get_script, capture_frame and set_view. " +
-                "Mutation, media and export tools are not available; describe_operations only returns reference catalog data and cannot execute changes. " +
+                "Available tools cover inspection, presentation, live editing and project control: list_instances, select_instance, get_state, " +
+                "get_project, describe_operations, validate_script, get_script, capture_frame, set_view, apply_operations, undo, redo, select_items, set_playhead, " +
+                "project_new, project_open, project_save and project_save_as. " +
+                "describe_operations returns the operation catalog/schema for apply_operations; it does not execute changes. " +
+                "apply_operations edits main-track clips, overlays, text, audio, project settings and timeline fades, and supports dryRun, atomic rollback and an ifRevision guard. " +
+                "Group, motion-keyframe, custom-code, media-import and export tools are not available. " +
                 "Instance resolution: per-call instanceId, then sticky select_instance, then the sole live instance (otherwise ambiguousInstance/noInstances). " +
-                "Target timeline defaults: validate/get_script default to \"root\" (project timeline); capture_frame defaults to the active timeline (get_state.currentTimeline). " +
+                "Target timeline defaults: validate_script/get_script default to \"root\" (project timeline) and do not follow navigation; capture_frame, apply_operations and select_items default to the active timeline (get_state.currentTimeline). " +
+                "Call mutating tools sequentially and wait for each result; parallel calls have no ordering guarantee. " +
                 "Every tool result is a JSON envelope in structuredContent and text: success {ok:true,data}, error {ok:false,error:{code,message,details?}} with isError=true. " +
-                "Error codes include invalidParams, invalidState, blockedByDialog, timelineNotFound, scriptError, noFrames, captureFailed, unavailable, internalError, noInstances, ambiguousInstance, instanceNotFound and unknownTool. " +
-                "While an interactive modal dialog is open, set_view fails with blockedByDialog and is never dismissed automatically; read-only calls may still work. " +
+                "Error codes include invalidParams, invalidState, blockedByDialog, timelineNotFound, operationFailed, revisionMismatch, projectDirty, targetExists, fileNotFound, projectLoadFailed, itemNotFound, scriptError, noFrames, captureFailed, unavailable, internalError, noInstances, ambiguousInstance, instanceNotFound and unknownTool. " +
+                "While an interactive modal dialog is open, editing, history, selection, playhead and project lifecycle calls fail with blockedByDialog and are never dismissed automatically; read-only calls may still work. " +
                 "Never try to drive the editor through UI Automation or pixels.",
             Capabilities = new ServerCapabilities
             {

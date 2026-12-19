@@ -111,14 +111,14 @@ internal sealed class AutomationService
                 return _window.AutomationGetProjectJson();
             case AutomationProtocol.Methods.DescribeOperations:
             {
-                RejectUnknownParams(parameters, "category", "operation");
+                RejectUnknownParams(parameters, "category", "operation", "compact");
                 string? category = OptionalString(parameters, "category");
                 if (category != null)
                 {
                     string norm = category.Trim().ToLowerInvariant();
-                    if (norm is not ("project" or "main" or "overlay" or "text" or "audio" or "motion"))
+                    if (norm is not ("project" or "main" or "overlay" or "text" or "audio"))
                         throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
-                            $"Unknown operation category '{category}'. Use project, main, overlay, text, audio or motion.");
+                            $"Unknown operation category '{category}'. Use project, main, overlay, text or audio.");
                     category = norm;
                 }
                 string? operation = OptionalString(parameters, "operation");
@@ -129,7 +129,8 @@ internal sealed class AutomationService
                         throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
                             "operation must not be empty.");
                 }
-                var catalog = OperationCatalog.Describe(category, operation);
+                bool compact = OptionalBool(parameters, "compact") ?? false;
+                var catalog = OperationCatalog.Describe(category, operation, compact);
                 if (operation != null && catalog.Operations.Count == 0)
                     throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
                         category == null
@@ -137,7 +138,7 @@ internal sealed class AutomationService
                             : $"Operation '{operation}' was not found in category '{category}'.");
                 return ToElement(catalog);
             }
-            case AutomationProtocol.Methods.Validate:
+            case AutomationProtocol.Methods.ValidateScript:
             {
                 RejectUnknownParams(parameters, "timelineId");
                 return ToElement(_window.AutomationValidate(OptionalString(parameters, "timelineId")));
@@ -180,6 +181,73 @@ internal sealed class AutomationService
                     throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
                         "tab must be preview, script or source.");
                 return ToElement(_window.AutomationSetView(tab, simpleMode));
+            }
+            case AutomationProtocol.Methods.ApplyOperations:
+            {
+                RejectUnknownParams(parameters, "operations", "timelineId", "label", "atomic", "dryRun", "ifRevision");
+                if (!TryProperty(parameters, "operations", out var operations) || operations.ValueKind == JsonValueKind.Null)
+                    throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                        "operations is required and must be an array.");
+                string? timelineId = OptionalString(parameters, "timelineId");
+                string? label = OptionalString(parameters, "label");
+                bool atomic = OptionalBool(parameters, "atomic") ?? true;
+                bool dryRun = OptionalBool(parameters, "dryRun") ?? false;
+                long? ifRevision = OptionalLong(parameters, "ifRevision");
+                return ToElement(await _window.AutomationApplyOperationsAsync(operations.Clone(), timelineId, label,
+                    atomic, dryRun, ifRevision).ConfigureAwait(true));
+            }
+            case AutomationProtocol.Methods.Undo:
+            {
+                RejectUnknownParams(parameters, "ifRevision");
+                long? ifRevision = OptionalLong(parameters, "ifRevision");
+                return ToElement(await _window.AutomationUndoRedoAsync(redo: false, ifRevision).ConfigureAwait(true));
+            }
+            case AutomationProtocol.Methods.Redo:
+            {
+                RejectUnknownParams(parameters, "ifRevision");
+                long? ifRevision = OptionalLong(parameters, "ifRevision");
+                return ToElement(await _window.AutomationUndoRedoAsync(redo: true, ifRevision).ConfigureAwait(true));
+            }
+            case AutomationProtocol.Methods.SelectItems:
+            {
+                RejectUnknownParams(parameters, "items", "clear", "additive", "timelineId");
+                JsonElement? items = TryProperty(parameters, "items", out var itemsEl) && itemsEl.ValueKind != JsonValueKind.Null
+                    ? itemsEl.Clone() : null;
+                bool clear = OptionalBool(parameters, "clear") ?? false;
+                bool additive = OptionalBool(parameters, "additive") ?? false;
+                string? timelineId = OptionalString(parameters, "timelineId");
+                return ToElement(_window.AutomationSelect(items, clear, additive, timelineId));
+            }
+            case AutomationProtocol.Methods.SetPlayhead:
+            {
+                RejectUnknownParams(parameters, "frame");
+                int frame = RequireInt(parameters, "frame", minimum: 0);
+                return ToElement(_window.AutomationSetPlayhead(frame));
+            }
+            case AutomationProtocol.Methods.ProjectNew:
+            {
+                RejectUnknownParams(parameters, "settings", "discardUnsaved");
+                JsonElement? settings = TryProperty(parameters, "settings", out var settingsEl) && settingsEl.ValueKind != JsonValueKind.Null
+                    ? settingsEl.Clone() : null;
+                bool discardUnsaved = OptionalBool(parameters, "discardUnsaved") ?? false;
+                return ToElement(await _window.AutomationProjectNewAsync(settings, discardUnsaved).ConfigureAwait(true));
+            }
+            case AutomationProtocol.Methods.ProjectOpen:
+            {
+                RejectUnknownParams(parameters, "path", "discardUnsaved");
+                string path = RequireString(parameters, "path");
+                bool discardUnsaved = OptionalBool(parameters, "discardUnsaved") ?? false;
+                return ToElement(await _window.AutomationProjectOpenAsync(path, discardUnsaved).ConfigureAwait(true));
+            }
+            case AutomationProtocol.Methods.ProjectSave:
+                RejectUnknownParams(parameters);
+                return ToElement(_window.AutomationProjectSave());
+            case AutomationProtocol.Methods.ProjectSaveAs:
+            {
+                RejectUnknownParams(parameters, "path", "overwrite");
+                string path = RequireString(parameters, "path");
+                bool overwrite = OptionalBool(parameters, "overwrite") ?? false;
+                return ToElement(_window.AutomationProjectSaveAs(path, overwrite));
             }
             default:
                 throw new AutomationCommandException(AutomationProtocol.ErrorCodes.UnknownMethod,
@@ -244,5 +312,37 @@ internal sealed class AutomationService
         if (v.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, $"{name} must be a boolean.");
         return v.GetBoolean();
+    }
+
+    private static string RequireString(JsonElement? parameters, string name)
+    {
+        if (!TryProperty(parameters, name, out var v) || v.ValueKind == JsonValueKind.Null)
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                $"{name} is required and must be a string.");
+        if (v.ValueKind != JsonValueKind.String)
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, $"{name} must be a string.");
+        return v.GetString()!;
+    }
+
+    private static int RequireInt(JsonElement? parameters, string name, int minimum)
+    {
+        if (!TryProperty(parameters, name, out var v) || v.ValueKind == JsonValueKind.Null)
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                $"{name} is required and must be an integer.");
+        if (v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out int n))
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, $"{name} must be an integer.");
+        if (n < minimum)
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, $"{name} must be >= {minimum}.");
+        return n;
+    }
+
+    private static long? OptionalLong(JsonElement? parameters, string name)
+    {
+        if (!TryProperty(parameters, name, out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        if (v.ValueKind != JsonValueKind.Number || !v.TryGetInt64(out long n))
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, $"{name} must be an integer.");
+        if (n < 0)
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, $"{name} must be >= 0.");
+        return n;
     }
 }

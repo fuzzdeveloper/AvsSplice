@@ -43,12 +43,17 @@ through editor interfaces; the shell owns project context, undo and coordination
   MCP-agnostic; a separate stdio bridge discovers/selects instances and owns MCP tool
   schemas and image content. A status-bar indicator shows listening/attached state and
   disabling the option closes connections.
-- Current automation surface is inspection and presentation: instance list/select,
-  `get_state`, `get_project`, `describe_operations`, `validate`, `get_script`,
-  `capture_frame` and `set_view`. Editing, jobs and export remain later phases; automation
-  never uses UI Automation, pixels or dialog automation. Timeline-targeted tools use
-  `timelineId` (`root` or group id); `validate`/`get_script` default to `root`,
-  `capture_frame` defaults to the active timeline.
+- Current automation surface covers inspection/presentation (instance list/select,
+  `get_state`, `get_project`, `describe_operations`, `validate_script`, `get_script`,
+  `capture_frame`, `set_view`) and core editing/navigation: `apply_operations` over project
+  settings, timeline fades, main track, overlays, text and audio; `undo`/`redo` (with
+  optional `ifRevision`); `select_items`; `set_playhead`; and
+  `project_new`/`project_open`/`project_save`/`project_save_as`. Groups, motion keyframes,
+  custom code, media jobs and export remain later phases; automation never uses UI
+  Automation, pixels or dialog automation. Timeline-targeted tools use `timelineId`
+  (`root` or group id); `validate_script`/`get_script` default to `root` (not active),
+  `capture_frame` defaults to the active timeline. `describe_operations` documents
+  effective defaults/aliases/targeting and offers `compact` mode.
 - State exposes monotonic project/view revisions, project/settings/media/timeline layout,
   selection/playhead/view/undo/problems/jobs and any blocking dialog. Script problems carry
   structured `timelineId`/`itemId` from generation. Reads flush pending regeneration.
@@ -58,9 +63,18 @@ through editor interfaces; the shell owns project context, undo and coordination
   playhead, or frame 0 for a non-active timeline; explicit out-of-range frames fail). It
   writes a PNG into the session temp folder; the MCP bridge adds an `ImageContent` block by
   default (`maxWidth` 1280), and defaults to native width when `includeImage` is false.
-- While an interactive modal is open, `set_view` and future mutations return
-  `blockedByDialog` with dialog kind/title; the user must resolve it. Non-modal export
-  windows do not count as blocking.
+- While an interactive modal is open, `set_view` and mutations return `blockedByDialog`
+  with dialog kind/title; the user must resolve it. Non-modal export windows do not count
+  as blocking.
+- `apply_operations` runs as one undo step: batches are validated/executed on a project
+  clone, committed once (checkpoint + `ProjectChanged` + regeneration flush), and atomic
+  failure leaves the live project/history untouched. Non-atomic partial failures commit
+  only completed operations and report `partial: true`; `dryRun` never commits and returns
+  predicted ids. Per-op failures wrap as `operationFailed` with details/reason; `project.update_settings`
+  rejects `timelineId`. Project replacement requires `discardUnsaved: true` when dirty; trim
+  operations require `includeOtherLanes` and report affected ids; save-as refuses existing
+  targets unless `overwrite: true`, and the imported-source guard applies to `.avs` in both
+  saves. `dirty` is conservative after undo/redo.
 
 ## Timeline and media semantics
 
