@@ -645,7 +645,7 @@ public class EditsTests
         Assert.Equal((0, 1, 0), (t1.Lane, t2.Lane, t3.Lane));
         var a = Edits.AddAudio(p, m, 15, 90);
         Assert.Equal((0, 89), (a.In, a.Out));
-        Assert.Equal("a1", a.Id);
+        Assert.Matches(@"^a\d+$", a.Id);
         Assert.Equal(300, Edits.AddAudio(p, m, 0).Length);
 
         a.FadeIn = 10;

@@ -107,15 +107,28 @@ Current choices worth preserving, not a feature history or roadmap. Behaviour is
 - External automation is an opt-in, current-user named-pipe endpoint in App plus a separate
   stdio MCP bridge. Keeping the app endpoint MCP-agnostic lets tests and future transports
   reuse the same JSON commands; discovery files carry only the current-user session token.
-- Automation currently covers inspection/view control plus editing and navigation
-  (`apply_operations` including groups, motion keyframes and custom code; history, selection/
-  playhead, group open/close, project lifecycle); media jobs and export remain later phases.
+- Automation covers inspection/view control, editing/navigation (`apply_operations`
+  including groups, motion keyframes and custom code; history, selection/playhead, group
+  open/close, project lifecycle), media management and export. Media import/refresh/relink
+  run as cancellable jobs that embed probing/measurement, surface per-item warnings/errors
+  rather than dialogs, and report measured frames before placement; remove/audio replacement
+  are synchronous undoable edits (remove requires explicit `removeUses`). An app-session
+  in-memory job registry retains up to 100 entries (oldest terminal evicted); `get_state`
+  lists active jobs only, `job_status` handles wait-for-next-change polling, and `job_cancel`
+  is best-effort. `export_start` reuses the visible Export window and existing single-export
+  gate, preflights the snapshot script so custom-code load errors are envelope `scriptError`,
+  leaves the terminal window open for inspection, auto-closes a prior terminal window on
+  the next start, and merges a strict settings patch over clean defaults unless
+  `base: "remembered"` is requested; output extension is normalized and existing targets
+  need `overwrite: true`. Export jobs run against their snapshot across project replacement;
+  model ids are process-monotonic and never recycled (avoids stale agent references).
   State queries, frame capture and
   batch results flush pending regeneration; capture writes PNGs to the session temp folder
   and renders explicit/non-current frames via a separate host so the user's preview is
   undisturbed. Interactive dialogs are reported, never dismissed. Batches execute on a
   cloned project and commit once via `Checkpoint`/`ProjectChanged`, with atomic failures
-  leaving history untouched and `dryRun` never committing.
+  leaving history untouched and `dryRun` never committing. Global `ProjectChanged` touches
+  project revision; media jobs detect project/item changes mid-run and fail `invalidState`.
 - Script problems carry structured `TimelineId`/`ItemId` during generator emission rather
   than reverse-mapping labels/variables in the automation layer; `Group` remains the
   user-facing label for the UI.

@@ -10,8 +10,10 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using AvsSplice.App;
 using AvsSplice.App.Controls;
+using AvsSplice.App.Dialogs;
 using AvsSplice.Automation.Contracts;
 using AvsSplice.Core;
+using AvsSplice.Core.Export;
 using AvsSplice.Core.Model;
 using AvsSplice.Mcp;
 using ModelContextProtocol.Protocol;
@@ -473,6 +475,607 @@ public sealed class AutomationAppTests : IDisposable
             Tools.Settings = previousTools;
         }
     });
+
+    [Fact]
+    public void MediaJobsImportRefreshRelinkRemoveAndAudioReplacement() => OnStaAsync(async () =>
+    {
+        var previousTools = Tools.Settings;
+        var window = new MainWindow();
+        string folder = Path.Combine(_dir.FullName, "instances-media");
+        string projectPath = Path.Combine(_dir.FullName, "media.avsproj");
+        try
+        {
+            SettingsOf(window).SimpleMode = false;
+            SettingsOf(window).AutosaveSeconds = 0;
+            var project = SampleProject();
+            project.Media.Add(new MediaItem
+            {
+                Id = "aud1", Path = Path.Combine(_dir.FullName, "external-audio.wav"), Kind = MediaKind.Audio,
+                Info = new MediaInfo { HasAudio = true, AudioRate = 48000, AudioChannels = 1, DurationSeconds = 1 },
+            });
+            project.Media.Add(new MediaItem
+            {
+                Id = "img1", Path = Path.Combine(_dir.FullName, "external-image.png"), Kind = MediaKind.Image,
+            });
+            UseProject(window, project, projectPath);
+            Assert.True(window.StartAutomationServer(folder));
+            var info = Assert.Single(AutomationDiscoveryStore.ReadAll(folder)).Info;
+            using var client = await AutomationClient.ConnectAsync(info);
+            var bridge = new BridgeSession(folder);
+
+            string aPath = WriteAvsScript("a.avs", 12, audio: true);
+            string bPath = WriteAvsScript("b.avs", 6, audio: false);
+            string cPath = WriteAvsScript("c.avs", 18, audio: false);
+            string dPath = WriteAvsScript("d.avs", 8, audio: false);
+
+            async Task<ApplyOperationsResult> Apply(params Dictionary<string, object?>[] ops)
+            {
+                var response = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations,
+                    new { operations = ops });
+                Assert.True(response.Ok, response.Error?.Message + " " + response.Error?.Details);
+                return JsonSerializer.Deserialize<ApplyOperationsResult>(response.Data!.Value.GetRawText(),
+                    AutomationProtocol.Json)!;
+            }
+
+            async Task<JobState> WaitJob(string method, object parameters)
+            {
+                var response = await client.SendRequestAsync(method, parameters);
+                Assert.True(response.Ok, response.Error?.Message + " " + response.Error?.Details);
+                return JsonSerializer.Deserialize<JobState>(response.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            }
+
+            // Import two scripts in one job; the result embeds measured frame counts.
+            var importResponse = await client.SendRequestAsync(AutomationProtocol.Methods.MediaImport,
+                new { paths = new[] { "a.avs", "b.avs" }, waitSeconds = 30 });
+            Assert.True(importResponse.Ok, importResponse.Error?.Message + " " + importResponse.Error?.Details);
+            var importJob = JsonSerializer.Deserialize<JobState>(importResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            Assert.Equal("mediaImport", importJob.Kind);
+            Assert.Equal("completed", importJob.State);
+            Assert.Null(importJob.Error);
+            var imported = importJob.Result!.Value.Deserialize<MediaJobResult>(AutomationProtocol.Json)!;
+            Assert.Equal(2, imported.MediaIds.Count);
+            Assert.Equal(2, imported.Items.Count);
+            var m1 = imported.Items.Single(i => i.FileName == "a.avs");
+            var m2 = imported.Items.Single(i => i.FileName == "b.avs");
+            Assert.Equal((12, 12, true, "video"), (m1.FrameCount, m1.Frames, m1.Measured, m1.Kind));
+            Assert.True(m1.Info!.HasVideo);
+            Assert.True(m1.Info.HasAudio);
+            Assert.Equal((6, 6, true), (m2.FrameCount, m2.Frames, m2.Measured));
+            Assert.False(m2.Info!.HasAudio);
+            Assert.Null(m1.Status);
+            Assert.False(m1.StatusIsError);
+
+            var state = await StateAsync(client);
+            Assert.True(state.Project.Dirty);
+            Assert.Contains(state.Media.Items, m => m.Id == m1.MediaId && m.Path == aPath);
+            var m2State = state.Media.Items.Single(m => m.Id == m2.MediaId);
+            Assert.False(m2State.HasAudio);
+            Assert.Null(m2State.AudioRate);
+            Assert.Null(m2State.AudioChannels);
+            Assert.True(state.Media.Items.Single(m => m.Id == m1.MediaId).IsScript);
+            Assert.True(state.Media.Items.Single(m => m.Id == m1.MediaId).Exists);
+            Assert.Equal("Import media", state.Undo.UndoLabel);
+            var completedStatus = await client.SendRequestAsync(AutomationProtocol.Methods.JobStatus,
+                new { jobId = importJob.JobId, waitSeconds = 0 });
+            Assert.True(completedStatus.Ok);
+            Assert.Equal("completed", completedStatus.Data!.Value.GetProperty("state").GetString());
+            var cancelTerminal = await client.SendRequestAsync(AutomationProtocol.Methods.JobCancel,
+                new { jobId = importJob.JobId });
+            Assert.True(cancelTerminal.Ok);
+            Assert.Equal("completed", cancelTerminal.Data!.Value.GetProperty("state").GetString());
+            var unknownJob = await client.SendRequestAsync(AutomationProtocol.Methods.JobStatus, new { jobId = "j999" });
+            Assert.False(unknownJob.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.ItemNotFound, unknownJob.Error!.Code);
+            var unknownCancel = await client.SendRequestAsync(AutomationProtocol.Methods.JobCancel, new { jobId = "j999" });
+            Assert.False(unknownCancel.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.ItemNotFound, unknownCancel.Error!.Code);
+
+            // Partial import warns about missing files; importing only missing files fails the job.
+            var partial = await WaitJob(AutomationProtocol.Methods.MediaImport,
+                new { paths = new[] { "missing.avs", "a.avs" }, waitSeconds = 30 });
+            Assert.Equal("completed", partial.State);
+            var partialResult = partial.Result!.Value.Deserialize<MediaJobResult>(AutomationProtocol.Json)!;
+            Assert.Single(partialResult.MediaIds);
+            Assert.Equal(m1.MediaId, partialResult.MediaIds[0]);
+            Assert.Contains(partialResult.Warnings, w => w.Contains("missing.avs"));
+            var failedImport = await WaitJob(AutomationProtocol.Methods.MediaImport,
+                new { paths = new[] { "missing.avs" }, waitSeconds = 30 });
+            Assert.Equal("failed", failedImport.State);
+            Assert.Equal(1, failedImport.Progress);
+            Assert.Equal("Failed", failedImport.Step);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, failedImport.Error!.Code);
+            Assert.Contains("warnings", failedImport.Error.Details!.Value.GetRawText());
+
+            // Add a main and an overlay use of m2 so refresh clamping and remove uses are exercised.
+            var added = await Apply(
+                Op("main.add_media", ("as", "clip"), ("mediaId", m2.MediaId), ("in", 0), ("out", 5)),
+                Op("overlay.add_media", ("as", "ov"), ("mediaId", m2.MediaId), ("start", 1), ("length", 4)));
+            string clipId = added.Operations[0].SegmentId!;
+            string overlayId = added.Operations[1].OverlayId!;
+
+            // Refresh picks up the new script length and clamps the existing main segment.
+            long beforeRefresh = (await StateAsync(client)).Revisions.ProjectRevision;
+            WriteAvsScript("b.avs", 4, audio: false);
+            var refresh1 = await WaitJob(AutomationProtocol.Methods.MediaRefresh,
+                new { mediaId = m2.MediaId, waitSeconds = 30 });
+            Assert.Equal("completed", refresh1.State);
+            var refresh1Result = refresh1.Result!.Value.Deserialize<MediaJobResult>(AutomationProtocol.Json)!;
+            Assert.Equal(4, refresh1Result.Items.Single().FrameCount);
+            Assert.Equal(4, refresh1Result.Items.Single().Frames);
+            Assert.Contains(refresh1Result.Warnings, w => w.Contains(clipId) && w.Contains("clamped"));
+            Assert.NotNull(refresh1.Warnings);
+            Assert.Equal(refresh1Result.Warnings, refresh1.Warnings);
+            state = await StateAsync(client);
+            Assert.True(state.Revisions.ProjectRevision > beforeRefresh);
+            var refreshedClip = state.Timelines.Single(t => t.Id == "root").Main.Single(s => s.Id == clipId);
+            Assert.Equal((0, 3, 4), (refreshedClip.In, refreshedClip.Out, refreshedClip.Length));
+            Assert.Equal("Refresh media", state.Undo.UndoLabel);
+            Assert.True((await client.SendRequestAsync(AutomationProtocol.Methods.Undo)).Ok);
+            state = await StateAsync(client);
+            Assert.Equal(6, state.Media.Items.Single(m => m.Id == m2.MediaId).FrameCount);
+            Assert.Equal(6, state.Timelines.Single(t => t.Id == "root").Main.Single(s => s.Id == clipId).Length);
+            Assert.True((await client.SendRequestAsync(AutomationProtocol.Methods.Redo)).Ok);
+            state = await StateAsync(client);
+            Assert.Equal(4, state.Media.Items.Single(m => m.Id == m2.MediaId).FrameCount);
+            var redoneClip = state.Timelines.Single(t => t.Id == "root").Main.Single(s => s.Id == clipId);
+            Assert.Equal((0, 3, 4), (redoneClip.In, redoneClip.Out, redoneClip.Length));
+
+            WriteAvsScript("b.avs", 8, audio: false);
+            var refresh2 = await WaitJob(AutomationProtocol.Methods.MediaRefresh,
+                new { mediaId = m2.MediaId, waitSeconds = 30 });
+            Assert.Equal("completed", refresh2.State);
+            Assert.Equal(8, refresh2.Result!.Value.Deserialize<MediaJobResult>(AutomationProtocol.Json)!.Items.Single().FrameCount);
+            Assert.Equal(4, (await StateAsync(client)).Timelines.Single(t => t.Id == "root").Main.Single(s => s.Id == clipId).Length);
+
+            File.Delete(bPath);
+            var missingRefresh = await WaitJob(AutomationProtocol.Methods.MediaRefresh,
+                new { mediaId = m2.MediaId, waitSeconds = 30 });
+            Assert.Equal("failed", missingRefresh.State);
+            Assert.Equal(AutomationProtocol.ErrorCodes.FileNotFound, missingRefresh.Error!.Code);
+            WriteAvsScript("b.avs", 8, audio: false);
+
+            // Relink replaces the path/frame count and is undoable like a user relink.
+            var relink = await WaitJob(AutomationProtocol.Methods.MediaRelink,
+                new { mediaId = m2.MediaId, path = "c.avs", waitSeconds = 30 });
+            Assert.Equal("completed", relink.State);
+            var relinked = relink.Result!.Value.Deserialize<MediaJobResult>(AutomationProtocol.Json)!.Items.Single();
+            Assert.Equal((cPath, "c.avs", 18, 18, true), (relinked.Path, relinked.FileName, relinked.FrameCount, relinked.Frames, relinked.Measured));
+            state = await StateAsync(client);
+            Assert.Equal(cPath, state.Media.Items.Single(m => m.Id == m2.MediaId).Path);
+            Assert.Equal("Replace media", state.Undo.UndoLabel);
+            Assert.True((await client.SendRequestAsync(AutomationProtocol.Methods.Undo)).Ok);
+            state = await StateAsync(client);
+            Assert.Equal(bPath, state.Media.Items.Single(m => m.Id == m2.MediaId).Path);
+            Assert.Equal(8, state.Media.Items.Single(m => m.Id == m2.MediaId).FrameCount);
+            Assert.True((await client.SendRequestAsync(AutomationProtocol.Methods.Redo)).Ok);
+            state = await StateAsync(client);
+            Assert.Equal(cPath, state.Media.Items.Single(m => m.Id == m2.MediaId).Path);
+
+            // Relink refusals are job failures with specific codes.
+            var sameRelink = await WaitJob(AutomationProtocol.Methods.MediaRelink,
+                new { mediaId = m2.MediaId, path = "c.avs", waitSeconds = 30 });
+            Assert.Equal("failed", sameRelink.State);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidState, sameRelink.Error!.Code);
+            var missingRelink = await WaitJob(AutomationProtocol.Methods.MediaRelink,
+                new { mediaId = m2.MediaId, path = "no-such.avs", waitSeconds = 30 });
+            Assert.Equal(AutomationProtocol.ErrorCodes.FileNotFound, missingRelink.Error!.Code);
+            File.WriteAllText(Path.Combine(_dir.FullName, "library.avsi"), "function Foo() { return last }");
+            var avsiRelink = await WaitJob(AutomationProtocol.Methods.MediaRelink,
+                new { mediaId = m2.MediaId, path = "library.avsi", waitSeconds = 30 });
+            Assert.Equal("failed", avsiRelink.State);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, avsiRelink.Error!.Code);
+            Assert.Contains(".avsi", avsiRelink.Error.Message);
+            var kindRelink = await WaitJob(AutomationProtocol.Methods.MediaRelink,
+                new { mediaId = "img1", path = "c.avs", waitSeconds = 30 });
+            Assert.Equal("failed", kindRelink.State);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, kindRelink.Error!.Code);
+            Assert.Contains("image", kindRelink.Error.Message);
+            var importedD = await WaitJob(AutomationProtocol.Methods.MediaImport,
+                new { paths = new[] { "d.avs" }, waitSeconds = 30 });
+            string m3Id = importedD.Result!.Value.Deserialize<MediaJobResult>(AutomationProtocol.Json)!.MediaIds.Single();
+            var duplicateRelink = await WaitJob(AutomationProtocol.Methods.MediaRelink,
+                new { mediaId = m2.MediaId, path = "d.avs", waitSeconds = 30 });
+            Assert.Equal("failed", duplicateRelink.State);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, duplicateRelink.Error!.Code);
+            Assert.Contains("already in the project", duplicateRelink.Error.Message);
+
+            // Audio replacement is synchronous, validates both items, and no-ops without a revision bump.
+            var setReplacement = await client.SendRequestAsync(AutomationProtocol.Methods.MediaSetAudioReplacement,
+                new { mediaId = m2.MediaId, replacementId = m1.MediaId });
+            Assert.True(setReplacement.Ok, setReplacement.Error?.Message);
+            var setResult = setReplacement.Data!.Value.Deserialize<MediaAudioReplacementResult>(AutomationProtocol.Json)!;
+            Assert.Equal(m1.MediaId, setResult.AudioReplacementId);
+            long afterSet = setResult.Revisions.ProjectRevision;
+            var repeatReplacement = await client.SendRequestAsync(AutomationProtocol.Methods.MediaSetAudioReplacement,
+                new { mediaId = m2.MediaId, replacementId = m1.MediaId });
+            Assert.True(repeatReplacement.Ok);
+            Assert.Equal(afterSet, repeatReplacement.Data!.Value.Deserialize<MediaAudioReplacementResult>(AutomationProtocol.Json)!.Revisions.ProjectRevision);
+            var clearReplacement = await client.SendRequestAsync(AutomationProtocol.Methods.MediaSetAudioReplacement,
+                new { mediaId = m2.MediaId, replacementId = (string?)null });
+            Assert.True(clearReplacement.Ok);
+            Assert.Null(clearReplacement.Data!.Value.Deserialize<MediaAudioReplacementResult>(AutomationProtocol.Json)!.AudioReplacementId);
+            Assert.True(clearReplacement.Data!.Value.TryGetProperty("audioReplacementId", out var clearedProperty));
+            Assert.Equal(JsonValueKind.Null, clearedProperty.ValueKind);
+            var missingReplacementId = await client.SendRequestAsync(AutomationProtocol.Methods.MediaSetAudioReplacement,
+                new { mediaId = m2.MediaId, replacementId = "m99" });
+            Assert.False(missingReplacementId.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.ItemNotFound, missingReplacementId.Error!.Code);
+            Assert.Equal("m99", missingReplacementId.Error.Details!.Value.GetProperty("replacementId").GetString());
+            Assert.False(missingReplacementId.Error.Details!.Value.TryGetProperty("mediaId", out _));
+            var missingTargetId = await client.SendRequestAsync(AutomationProtocol.Methods.MediaSetAudioReplacement,
+                new { mediaId = "m99", replacementId = m2.MediaId });
+            Assert.False(missingTargetId.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.ItemNotFound, missingTargetId.Error!.Code);
+            Assert.Equal("m99", missingTargetId.Error.Details!.Value.GetProperty("mediaId").GetString());
+            var selfReplacement = await client.SendRequestAsync(AutomationProtocol.Methods.MediaSetAudioReplacement,
+                new { mediaId = m2.MediaId, replacementId = m2.MediaId });
+            Assert.False(selfReplacement.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, selfReplacement.Error!.Code);
+            var silentReplacement = await client.SendRequestAsync(AutomationProtocol.Methods.MediaSetAudioReplacement,
+                new { mediaId = m2.MediaId, replacementId = m3Id });
+            Assert.False(silentReplacement.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, silentReplacement.Error!.Code);
+            var audioTargetReplacement = await client.SendRequestAsync(AutomationProtocol.Methods.MediaSetAudioReplacement,
+                new { mediaId = "aud1", replacementId = m1.MediaId });
+            Assert.False(audioTargetReplacement.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, audioTargetReplacement.Error!.Code);
+
+            var replacementByAudio = await client.SendRequestAsync(AutomationProtocol.Methods.MediaSetAudioReplacement,
+                new { mediaId = m2.MediaId, replacementId = "aud1" });
+            Assert.True(replacementByAudio.Ok);
+            var removeAudioUnused = await client.SendRequestAsync(AutomationProtocol.Methods.MediaRemove,
+                new { mediaId = "aud1" });
+            Assert.False(removeAudioUnused.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidState, removeAudioUnused.Error!.Code);
+            var audioUses = removeAudioUnused.Error.Details!.Value.GetProperty("affected").EnumerateArray().ToList();
+            Assert.Contains(audioUses, u => u.GetProperty("kind").GetString() == "audioReplacement" &&
+                u.GetProperty("itemId").GetString() == m2.MediaId &&
+                (!u.TryGetProperty("timelineId", out var useTimeline) || useTimeline.ValueKind == JsonValueKind.Null));
+            var removeAudio = await client.SendRequestAsync(AutomationProtocol.Methods.MediaRemove,
+                new { mediaId = "aud1", removeUses = true });
+            Assert.True(removeAudio.Ok, removeAudio.Error?.Message);
+            var removeAudioResult = removeAudio.Data!.Value.Deserialize<MediaRemoveResult>(AutomationProtocol.Json)!;
+            Assert.True(removeAudioResult.Removed);
+            Assert.Equal(1, removeAudioResult.Uses);
+            state = await StateAsync(client);
+            Assert.DoesNotContain(state.Media.Items, m => m.Id == "aud1");
+            Assert.Null(state.Media.Items.Single(m => m.Id == m2.MediaId).AudioReplacementId);
+
+            // Removing used media needs removeUses: true; undo restores the media and its uses.
+            var refusedRemove = await client.SendRequestAsync(AutomationProtocol.Methods.MediaRemove,
+                new { mediaId = m2.MediaId });
+            Assert.False(refusedRemove.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidState, refusedRemove.Error!.Code);
+            var uses = refusedRemove.Error.Details!.Value.GetProperty("affected").EnumerateArray().ToList();
+            Assert.Contains(uses, u => u.GetProperty("kind").GetString() == "segment" &&
+                u.GetProperty("itemId").GetString() == clipId && u.GetProperty("timelineId").GetString() == "root");
+            Assert.Contains(uses, u => u.GetProperty("kind").GetString() == "overlay" &&
+                u.GetProperty("itemId").GetString() == overlayId);
+            var removed = await client.SendRequestAsync(AutomationProtocol.Methods.MediaRemove,
+                new { mediaId = m2.MediaId, removeUses = true });
+            Assert.True(removed.Ok, removed.Error?.Message);
+            var removedResult = removed.Data!.Value.Deserialize<MediaRemoveResult>(AutomationProtocol.Json)!;
+            Assert.Equal(2, removedResult.Uses);
+            Assert.True(removedResult.Removed);
+            state = await StateAsync(client);
+            Assert.DoesNotContain(state.Media.Items, m => m.Id == m2.MediaId);
+            Assert.DoesNotContain(state.Timelines.Single(t => t.Id == "root").Main, s => s.Id == clipId);
+            Assert.DoesNotContain(state.Timelines.Single(t => t.Id == "root").Overlays, o => o.Id == overlayId);
+            Assert.Equal("Remove media", state.Undo.UndoLabel);
+            Assert.True((await client.SendRequestAsync(AutomationProtocol.Methods.Undo)).Ok);
+            state = await StateAsync(client);
+            Assert.Contains(state.Media.Items, m => m.Id == m2.MediaId && m.Path == cPath);
+            Assert.Contains(state.Timelines.Single(t => t.Id == "root").Main, s => s.Id == clipId);
+            Assert.Contains(state.Timelines.Single(t => t.Id == "root").Overlays, o => o.Id == overlayId);
+
+            // Unknown/removed parameters fail consistently.
+            var badImport = await client.SendRequestAsync(AutomationProtocol.Methods.MediaImport,
+                new { paths = new[] { "a.avs" }, bogus = true });
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, badImport.Error!.Code);
+            var emptyImport = await client.SendRequestAsync(AutomationProtocol.Methods.MediaImport,
+                new { paths = Array.Empty<string>() });
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, emptyImport.Error!.Code);
+            var badWait = await client.SendRequestAsync(AutomationProtocol.Methods.JobStatus,
+                new { jobId = importJob.JobId, waitSeconds = -1 });
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, badWait.Error!.Code);
+            var missingReplacement = await client.SendRequestAsync(AutomationProtocol.Methods.MediaSetAudioReplacement,
+                new { mediaId = m2.MediaId });
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, missingReplacement.Error!.Code);
+            var badRemove = await client.SendRequestAsync(AutomationProtocol.Methods.MediaRemove,
+                new { mediaId = m2.MediaId, bogus = 1 });
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, badRemove.Error!.Code);
+
+            // The stdio bridge forwards the media/job tools with the same envelope.
+            var bridgeImport = await bridge.CallToolAsync("media_import",
+                Args(("paths", new[] { "a.avs" }), ("waitSeconds", 30)));
+            Assert.NotEqual(true, bridgeImport.IsError);
+            var bridgeImportData = ParseEnvelope(bridgeImport).GetProperty("data");
+            Assert.Equal("completed", bridgeImportData.GetProperty("state").GetString());
+            Assert.Equal("mediaImport", bridgeImportData.GetProperty("kind").GetString());
+            string bridgeJobId = bridgeImportData.GetProperty("jobId").GetString()!;
+            var bridgeStatus = await bridge.CallToolAsync("job_status", Args(("jobId", bridgeJobId), ("waitSeconds", 0)));
+            Assert.NotEqual(true, bridgeStatus.IsError);
+            Assert.Equal("completed", ParseEnvelope(bridgeStatus).GetProperty("data").GetProperty("state").GetString());
+            var bridgeRefresh = await bridge.CallToolAsync("media_refresh",
+                Args(("mediaId", m1.MediaId), ("waitSeconds", 30)));
+            Assert.NotEqual(true, bridgeRefresh.IsError);
+            Assert.Equal("mediaRefresh", ParseEnvelope(bridgeRefresh).GetProperty("data").GetProperty("kind").GetString());
+        }
+        finally
+        {
+            Cleanup(window);
+            Tools.Settings = previousTools;
+        }
+    }, 120);
+
+    [Fact]
+    public void IdsAreNotRecycledAcrossRemovalAndProjectNew() => OnStaAsync(async () =>
+    {
+        var previousTools = Tools.Settings;
+        var window = new MainWindow();
+        string folder = Path.Combine(_dir.FullName, "instances-ids");
+        string projectPath = Path.Combine(_dir.FullName, "ids.avsproj");
+        try
+        {
+            SettingsOf(window).SimpleMode = false;
+            SettingsOf(window).AutosaveSeconds = 0;
+            UseProject(window, SampleProject(), projectPath);
+            Assert.True(window.StartAutomationServer(folder));
+            var info = Assert.Single(AutomationDiscoveryStore.ReadAll(folder)).Info;
+            using var client = await AutomationClient.ConnectAsync(info);
+
+            // Deleting s1 and adding a blank in the same batch must not reuse the freed id.
+            var deleteAdd = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new[]
+                {
+                    Op("main.delete", ("segmentId", "s1")),
+                    Op("main.add_blank", ("length", 5)),
+                },
+            });
+            Assert.True(deleteAdd.Ok, deleteAdd.Error?.Message + " " + deleteAdd.Error?.Details);
+            var deleteAddResult = deleteAdd.Data!.Value.Deserialize<ApplyOperationsResult>(AutomationProtocol.Json)!;
+            Assert.Contains("s1", deleteAddResult.DeletedIds);
+            Assert.DoesNotContain("s1", deleteAddResult.CreatedIds);
+            string newSegmentId = deleteAddResult.Operations[1].SegmentId!;
+            Assert.NotEqual("s1", newSegmentId);
+
+            string script = WriteAvsScript("id-reuse.avs", 6, audio: false);
+            var firstImport = await client.SendRequestAsync(AutomationProtocol.Methods.MediaImport,
+                new { paths = new[] { script }, waitSeconds = 30 });
+            Assert.True(firstImport.Ok, firstImport.Error?.Message);
+            var firstJob = JsonSerializer.Deserialize<JobState>(firstImport.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            Assert.Equal("completed", firstJob.State);
+            string firstMediaId = firstJob.Result!.Value.Deserialize<MediaJobResult>(AutomationProtocol.Json)!.MediaIds.Single();
+
+            // Removing unused media and importing the same file adds a new item with a fresh id.
+            var remove = await client.SendRequestAsync(AutomationProtocol.Methods.MediaRemove,
+                new { mediaId = firstMediaId, removeUses = true });
+            Assert.True(remove.Ok, remove.Error?.Message);
+            var secondImport = await client.SendRequestAsync(AutomationProtocol.Methods.MediaImport,
+                new { paths = new[] { script }, waitSeconds = 30 });
+            Assert.True(secondImport.Ok, secondImport.Error?.Message);
+            string secondMediaId = JsonSerializer.Deserialize<JobState>(secondImport.Data!.Value.GetRawText(), AutomationProtocol.Json)!
+                .Result!.Value.Deserialize<MediaJobResult>(AutomationProtocol.Json)!.MediaIds.Single();
+            Assert.NotEqual(firstMediaId, secondMediaId);
+
+            // project_new discards the project but must not reset the process id counters.
+            var created = await client.SendRequestAsync(AutomationProtocol.Methods.ProjectNew,
+                new { discardUnsaved = true });
+            Assert.True(created.Ok, created.Error?.Message);
+            var thirdImport = await client.SendRequestAsync(AutomationProtocol.Methods.MediaImport,
+                new { paths = new[] { script }, waitSeconds = 30 });
+            Assert.True(thirdImport.Ok, thirdImport.Error?.Message);
+            string thirdMediaId = JsonSerializer.Deserialize<JobState>(thirdImport.Data!.Value.GetRawText(), AutomationProtocol.Json)!
+                .Result!.Value.Deserialize<MediaJobResult>(AutomationProtocol.Json)!.MediaIds.Single();
+            Assert.NotEqual(firstMediaId, thirdMediaId);
+            Assert.NotEqual(secondMediaId, thirdMediaId);
+        }
+        finally
+        {
+            Cleanup(window);
+            Tools.Settings = previousTools;
+        }
+    }, 120);
+
+    [Fact]
+    public void ExportOptionsAndExportStartJobLifecycle() => OnStaAsync(async () =>
+    {
+        var previousTools = Tools.Settings;
+        var window = new MainWindow();
+        string folder = Path.Combine(_dir.FullName, "instances-export");
+        string projectPath = Path.Combine(_dir.FullName, "export.avsproj");
+        try
+        {
+            SettingsOf(window).SimpleMode = false;
+            SettingsOf(window).AutosaveSeconds = 0;
+            string? ffmpeg = TestSourceTools.Ffmpeg();
+            string? ffprobe = TestSourceTools.Ffprobe();
+            string? qaac = TestSourceTools.Qaac();
+            Tools.Settings = new AppSettings
+            {
+                FfmpegPath = ffmpeg ?? "",
+                FfprobePath = ffprobe ?? "",
+                QaacPath = qaac ?? "",
+                Ffms2Path = TestSourceTools.Ffms2() ?? "",
+                LsmashPath = TestSourceTools.Lsmash() ?? "",
+            };
+            UseProject(window, SampleProject(), projectPath);
+            Assert.True(window.StartAutomationServer(folder));
+            var info = Assert.Single(AutomationDiscoveryStore.ReadAll(folder)).Info;
+            using var client = await AutomationClient.ConnectAsync(info);
+            var bridge = new BridgeSession(folder);
+
+            var optionsResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ExportOptions);
+            Assert.True(optionsResponse.Ok, optionsResponse.Error?.Message);
+            var options = optionsResponse.Data!.Value.Deserialize<ExportOptionsResult>(AutomationProtocol.Json)!;
+            Assert.Equal("video", options.Defaults.Type);
+            Assert.Equal("x264", options.Defaults.Video);
+            Assert.Equal("qaac", options.Defaults.Audio);
+            Assert.Equal(new[] { "video", "audioOnly", "videoOnly" }, options.Types);
+            Assert.Equal(new[] { "mp4", "mkv" }, options.Containers);
+            Assert.NotEmpty(options.Presets);
+            Assert.NotEmpty(options.Tunes);
+            Assert.Equal(14, options.Mp3Bitrates.Count);
+            Assert.Equal(5, options.VideoEncoders.Count);
+            Assert.Equal(8, options.AudioEncoders.Count);
+            var x264Option = options.VideoEncoders.Single(v => v.Encoder == "x264");
+            Assert.Equal(("libx264", 0, 51), (x264Option.Name, x264Option.MinCrf, x264Option.MaxCrf));
+            Assert.Equal(10, x264Option.Speeds.Count);
+            var wavOption = options.AudioEncoders.Single(a => a.Encoder == "wav");
+            Assert.Equal(new[] { 16, 24 }, wavOption.WavBitDepths);
+            Assert.Equal(ffmpeg, options.Tools.Ffmpeg);
+            Assert.Equal(ffprobe, options.Tools.Ffprobe);
+
+            var bridgeOptions = await bridge.CallToolAsync("export_options", Args());
+            Assert.NotEqual(true, bridgeOptions.IsError);
+            Assert.Equal("x264", ParseEnvelope(bridgeOptions).GetProperty("data")
+                .GetProperty("defaults").GetProperty("video").GetString());
+
+            // Parameter/settings validation happens before tools or project checks.
+            var badSetting = await client.SendRequestAsync(AutomationProtocol.Methods.ExportStart,
+                new { settings = new { bogus = 1 }, outputPath = "bad.mp4" });
+            Assert.False(badSetting.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, badSetting.Error!.Code);
+            var snapshotFalse = await client.SendRequestAsync(AutomationProtocol.Methods.ExportStart,
+                new { snapshot = false, outputPath = "bad.mp4" });
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, snapshotFalse.Error!.Code);
+            var badBase = await client.SendRequestAsync(AutomationProtocol.Methods.ExportStart,
+                new { @base = "current", outputPath = "bad.mp4" });
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, badBase.Error!.Code);
+            var missingOutput = await client.SendRequestAsync(AutomationProtocol.Methods.ExportStart, new { settings = new { } });
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, missingOutput.Error!.Code);
+            var badCrf = await client.SendRequestAsync(AutomationProtocol.Methods.ExportStart,
+                new { settings = new { crf = 99 }, outputPath = "bad.mp4" });
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, badCrf.Error!.Code);
+            var badRange = await client.SendRequestAsync(AutomationProtocol.Methods.ExportStart,
+                new { outputPath = "bad.mp4", range = new { start = 5, end = 4 } });
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, badRange.Error!.Code);
+            var badExportWait = await client.SendRequestAsync(AutomationProtocol.Methods.ExportStart,
+                new { outputPath = "bad.mp4", waitSeconds = -5 });
+            Assert.Equal(AutomationProtocol.ErrorCodes.InvalidParams, badExportWait.Error!.Code);
+            Assert.Null(Field(window, "_exportDialog"));
+
+            if (ffmpeg == null || !FfmpegEncoders.Supports(ffmpeg, "libx264") || !FfmpegEncoders.Supports(ffmpeg, "aac"))
+                return;
+
+            async Task<JobState> StartExport(object parameters)
+            {
+                var response = await client.SendRequestAsync(AutomationProtocol.Methods.ExportStart, parameters);
+                Assert.True(response.Ok, response.Error?.Message + " " + response.Error?.Details);
+                return JsonSerializer.Deserialize<JobState>(response.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            }
+
+            // Default base is clean defaults, not leftover UI settings; the visible window stays open.
+            var videoOnlySettings = new Dictionary<string, object?>
+            {
+                ["type"] = "videoOnly", ["video"] = "x264", ["preset"] = "ultrafast", ["crf"] = 30,
+            };
+            var export1 = await StartExport(new
+            {
+                settings = videoOnlySettings, outputPath = "out1.mp4", waitSeconds = 120,
+            });
+            Assert.Equal(("export", "completed"), (export1.Kind, export1.State));
+            Assert.Null(export1.Error);
+            var result1 = export1.Result!.Value.Deserialize<ExportJobResult>(AutomationProtocol.Json)!;
+            string out1 = Path.Combine(_dir.FullName, "out1.mp4");
+            Assert.Equal((out1, "out1.mp4"), (result1.OutputPath, result1.FileName));
+            Assert.True(File.Exists(out1));
+            Assert.True(result1.Bytes > 0);
+            Assert.Equal((0, 39, 40), (result1.StartFrame, result1.EndFrame, result1.FrameCount));
+            Assert.Equal(40 / 30.0, result1.DurationSeconds, 6);
+            Assert.Equal("videoOnly", result1.Settings.Type);
+            Assert.Equal(("ultrafast", 30), (result1.Settings.Preset, result1.Settings.Crf));
+            Assert.True(result1.ElapsedSeconds > 0);
+            var dialog1 = (ExportDialog?)Field(window, "_exportDialog");
+            Assert.NotNull(dialog1);
+            Assert.True(dialog1!.IsVisible);
+            Assert.True(dialog1.IsTerminal);
+            Assert.False(dialog1.IsRunning);
+
+            // Existing output needs overwrite: true; a completed auto-closes when a new export starts.
+            var exists = await client.SendRequestAsync(AutomationProtocol.Methods.ExportStart,
+                new { settings = videoOnlySettings, outputPath = "out1.mp4" });
+            Assert.False(exists.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.TargetExists, exists.Error!.Code);
+            var export2 = await StartExport(new
+            {
+                settings = videoOnlySettings, outputPath = "out1.mp4", overwrite = true,
+                range = new { start = 0, end = 9 }, waitSeconds = 120,
+            });
+            Assert.Equal("completed", export2.State);
+            var result2 = export2.Result!.Value.Deserialize<ExportJobResult>(AutomationProtocol.Json)!;
+            Assert.Equal((0, 9, 10), (result2.StartFrame, result2.EndFrame, result2.FrameCount));
+            Assert.Equal(10 / 30.0, result2.DurationSeconds, 6);
+            var dialog2 = (ExportDialog?)Field(window, "_exportDialog");
+            Assert.NotNull(dialog2);
+            Assert.NotSame(dialog1, dialog2);
+            Assert.False(dialog1.IsVisible);
+            Assert.True(dialog2!.IsVisible);
+            var state = await StateAsync(client);
+            Assert.Empty(state.Jobs);
+
+            // Invalid custom code is caught by loading the snapshot script before any job/window
+            // replacement, so it returns scriptError rather than a failed audio-extraction job.
+            var codeResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new[] { Op("project.update_custom_code", ("start", "BogusThing(")) },
+            });
+            Assert.True(codeResponse.Ok, codeResponse.Error?.Message);
+            var scriptErrorExport = await client.SendRequestAsync(AutomationProtocol.Methods.ExportStart, new
+            {
+                settings = videoOnlySettings, outputPath = "out3.mp4", waitSeconds = 120,
+            });
+            Assert.False(scriptErrorExport.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.ScriptError, scriptErrorExport.Error!.Code);
+            string scriptErrorText = scriptErrorExport.Error.Message + " " + scriptErrorExport.Error.Details;
+            Assert.True(scriptErrorText.Contains("BogusThing", StringComparison.OrdinalIgnoreCase) ||
+                scriptErrorText.Contains("syntax", StringComparison.OrdinalIgnoreCase), scriptErrorText);
+            Assert.False(File.Exists(Path.Combine(_dir.FullName, "out3.mp4")));
+            Assert.Same(dialog2, Field(window, "_exportDialog"));
+            Assert.True(dialog2.IsVisible);
+            var clearResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new[] { Op("project.update_custom_code", ("start", (string?)null)) },
+            });
+            Assert.True(clearResponse.Ok, clearResponse.Error?.Message);
+            var export4 = await StartExport(new
+            {
+                settings = videoOnlySettings, outputPath = "out4.mp4", waitSeconds = 120,
+            });
+            Assert.Equal("completed", export4.State);
+            Assert.True(File.Exists(Path.Combine(_dir.FullName, "out4.mp4")));
+            var dialog4 = (ExportDialog?)Field(window, "_exportDialog");
+            Assert.NotNull(dialog4);
+            Assert.NotSame(dialog2, dialog4);
+            Assert.False(dialog2.IsVisible);
+            Assert.True(dialog4!.IsVisible);
+
+            var bridgeStatus = await bridge.CallToolAsync("job_status", Args(("jobId", export4.JobId), ("waitSeconds", 0)));
+            Assert.NotEqual(true, bridgeStatus.IsError);
+            Assert.Equal("completed", ParseEnvelope(bridgeStatus).GetProperty("data").GetProperty("state").GetString());
+        }
+        finally
+        {
+            if (Field(window, "_exportDialog") is ExportDialog openDialog)
+            {
+                try { openDialog.Close(); } catch { /* already closed */ }
+            }
+            Cleanup(window);
+            Tools.Settings = previousTools;
+        }
+    }, 240);
+
+    private string WriteAvsScript(string fileName, int length, bool audio)
+    {
+        string path = Path.Combine(_dir.FullName, fileName);
+        string video = $"BlankClip(length={length}, width=160, height=90, pixel_type=\"YV12\", fps=30, color=$112233)";
+        string script = audio
+            ? $"AudioDub({video}, Tone(length=0.5, channels=1, samplerate=48000))"
+            : $"KillAudio({video})";
+        File.WriteAllText(path, script);
+        return path;
+    }
 
     private static Dictionary<string, object?> Op(string name, params (string Key, object? Value)[] fields)
     {

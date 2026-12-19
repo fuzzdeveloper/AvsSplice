@@ -35,6 +35,15 @@ public static class AutomationProtocol
         public const string ProjectOpen = "project_open";
         public const string ProjectSave = "project_save";
         public const string ProjectSaveAs = "project_save_as";
+        public const string MediaImport = "media_import";
+        public const string MediaRefresh = "media_refresh";
+        public const string MediaRelink = "media_relink";
+        public const string MediaRemove = "media_remove";
+        public const string MediaSetAudioReplacement = "media_set_audio_replacement";
+        public const string JobStatus = "job_status";
+        public const string JobCancel = "job_cancel";
+        public const string ExportOptions = "export_options";
+        public const string ExportStart = "export_start";
     }
 
     public static class ErrorCodes

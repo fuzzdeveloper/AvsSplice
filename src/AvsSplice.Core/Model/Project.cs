@@ -88,23 +88,62 @@ public sealed class Project
         return null;
     }
 
-    /// <summary>Creates a short id unique within this project ("m1", "s3", …).</summary>
+    // Ids are allocated monotonically for the running process, so removing an item or replacing
+    // a project never recycles an id that an agent or undo snapshot may still refer to. The
+    // counters are process state, not project data, so serialization stays unchanged.
+    private static readonly object IdLock = new();
+    private static readonly Dictionary<string, int> NextIds = new(StringComparer.Ordinal);
+
+    private static IEnumerable<string> EnumerateIds(Project p)
+    {
+        foreach (var m in p.Media) yield return m.Id;
+        foreach (var tl in p.AllTimelines())
+        {
+            foreach (var s in tl.Main) yield return s.Id;
+            foreach (var t in tl.Texts) yield return t.Id;
+            foreach (var a in tl.Audio) yield return a.Id;
+            foreach (var o in tl.Overlays) yield return o.Id;
+        }
+        foreach (var g in p.Groups) yield return g.Id;
+    }
+
+    private static void ReserveLocked(IEnumerable<string> ids)
+    {
+        foreach (string id in ids)
+        {
+            int cut = id.Length;
+            while (cut > 0 && char.IsDigit(id[cut - 1])) cut--;
+            if (cut == 0 || cut == id.Length || !int.TryParse(id.AsSpan(cut), out int number)) continue;
+            string prefix = id[..cut];
+            if (!NextIds.TryGetValue(prefix, out int max) || number > max) NextIds[prefix] = number;
+        }
+    }
+
+    /// <summary>
+    /// Seeds the process-wide id counters from ids already in a loaded or manually built project,
+    /// so the next id cannot reuse one that is about to be deleted from that project.
+    /// </summary>
+    internal static void ReserveExistingIds(Project project)
+    {
+        lock (IdLock) ReserveLocked(EnumerateIds(project));
+    }
+
+    /// <summary>Creates a short id ("m1", "s3", …) that is not recycled within this app session.</summary>
     public string NewId(string prefix)
     {
-        var used = new HashSet<string>(Media.Select(m => m.Id));
-        used.Add(string.Empty);
-        foreach (var tl in AllTimelines())
+        lock (IdLock)
         {
-            foreach (var s in tl.Main) used.Add(s.Id);
-            foreach (var t in tl.Texts) used.Add(t.Id);
-            foreach (var a in tl.Audio) used.Add(a.Id);
-            foreach (var o in tl.Overlays) used.Add(o.Id);
-        }
-        foreach (var g in Groups) used.Add(g.Id);
-        for (int i = 1; ; i++)
-        {
-            string id = prefix + i;
-            if (!used.Contains(id)) return id;
+            var used = new HashSet<string>(EnumerateIds(this), StringComparer.Ordinal) { string.Empty };
+            ReserveLocked(used);
+            NextIds.TryGetValue(prefix, out int next);
+            while (true)
+            {
+                next++;
+                string id = prefix + next;
+                if (used.Contains(id)) continue;
+                NextIds[prefix] = next;
+                return id;
+            }
         }
     }
 }

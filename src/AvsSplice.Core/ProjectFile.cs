@@ -43,6 +43,7 @@ public static class ProjectFile
 
     public static string Serialize(Project project, string? projectPath = null)
     {
+        Project.ReserveExistingIds(project);
         string? dir = projectPath != null ? Path.GetDirectoryName(Path.GetFullPath(projectPath)) : null;
         var original = project.Media.Select(m => m.Path).ToList();
         try
@@ -74,6 +75,7 @@ public static class ProjectFile
         if (dir != null)
             foreach (var m in project.Media)
                 if (!Path.IsPathRooted(m.Path)) m.Path = Path.GetFullPath(Path.Combine(dir, m.Path));
+        Project.ReserveExistingIds(project);
         return project;
     }
 

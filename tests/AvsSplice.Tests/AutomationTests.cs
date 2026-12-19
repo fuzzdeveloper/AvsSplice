@@ -259,6 +259,8 @@ public sealed class AutomationContractTests : IDisposable
             "apply_operations", "undo", "redo", "select_items", "set_playhead",
             "open_group", "close_group",
             "project_new", "project_open", "project_save", "project_save_as",
+            "media_import", "media_refresh", "media_relink", "media_remove", "media_set_audio_replacement",
+            "job_status", "job_cancel", "export_options", "export_start",
         ], names);
         Assert.All(AutomationTools.All(), t => Assert.Equal(JsonValueKind.Object, t.InputSchema.ValueKind));
         Assert.All(AutomationTools.All(), t =>
@@ -299,5 +301,59 @@ public sealed class AutomationContractTests : IDisposable
         Assert.Equal(JsonValueKind.Object, openProps.GetProperty("segmentId").ValueKind);
         var closeProps = AutomationTools.All().Single(t => t.Name == "close_group").InputSchema.GetProperty("properties");
         Assert.True(closeProps.TryGetProperty("all", out _));
+        var importProps = AutomationTools.All().Single(t => t.Name == "media_import").InputSchema.GetProperty("properties");
+        Assert.True(importProps.TryGetProperty("paths", out _));
+        Assert.True(importProps.TryGetProperty("waitSeconds", out _));
+        var refreshProps = AutomationTools.All().Single(t => t.Name == "media_refresh").InputSchema.GetProperty("properties");
+        Assert.True(refreshProps.TryGetProperty("mediaId", out _));
+        Assert.True(refreshProps.TryGetProperty("waitSeconds", out _));
+        var relinkProps = AutomationTools.All().Single(t => t.Name == "media_relink").InputSchema.GetProperty("properties");
+        Assert.True(relinkProps.TryGetProperty("mediaId", out _));
+        Assert.True(relinkProps.TryGetProperty("path", out _));
+        var removeProps = AutomationTools.All().Single(t => t.Name == "media_remove").InputSchema.GetProperty("properties");
+        Assert.True(removeProps.TryGetProperty("mediaId", out _));
+        Assert.True(removeProps.TryGetProperty("removeUses", out _));
+        var audioReplacementProps = AutomationTools.All().Single(t => t.Name == "media_set_audio_replacement").InputSchema.GetProperty("properties");
+        Assert.True(audioReplacementProps.TryGetProperty("replacementId", out _));
+        var jobStatusProps = AutomationTools.All().Single(t => t.Name == "job_status").InputSchema.GetProperty("properties");
+        Assert.True(jobStatusProps.TryGetProperty("jobId", out _));
+        Assert.True(jobStatusProps.TryGetProperty("waitSeconds", out _));
+        var jobCancelProps = AutomationTools.All().Single(t => t.Name == "job_cancel").InputSchema.GetProperty("properties");
+        Assert.True(jobCancelProps.TryGetProperty("jobId", out _));
+        var exportOptionsSchema = AutomationTools.All().Single(t => t.Name == "export_options").InputSchema;
+        Assert.True(exportOptionsSchema.GetProperty("properties").TryGetProperty("instanceId", out _));
+        var exportStartProps = AutomationTools.All().Single(t => t.Name == "export_start").InputSchema.GetProperty("properties");
+        foreach (string property in new[] { "settings", "base", "outputPath", "range", "snapshot", "overwrite", "waitSeconds" })
+            Assert.True(exportStartProps.TryGetProperty(property, out _), property);
+        var exportStart = AutomationTools.All().Single(t => t.Name == "export_start");
+        Assert.Contains("targetExists", exportStart.Description);
+        Assert.Contains("single-export gate", exportStart.Description);
+        Assert.Contains("default", exportStart.Description);
+    }
+
+    [Fact]
+    public void JobStateOmitsAbsentOptionalFields()
+    {
+        var queued = JsonSerializer.SerializeToElement(new JobState
+        {
+            JobId = "j1",
+            Kind = "mediaImport",
+            State = "queued",
+        }, AutomationProtocol.Json);
+        Assert.Equal("j1", queued.GetProperty("jobId").GetString());
+        Assert.False(queued.TryGetProperty("progress", out _));
+        Assert.False(queued.TryGetProperty("step", out _));
+        Assert.False(queued.TryGetProperty("warnings", out _));
+        Assert.False(queued.TryGetProperty("result", out _));
+        Assert.False(queued.TryGetProperty("error", out _));
+        var failed = JsonSerializer.SerializeToElement(new JobState
+        {
+            JobId = "j2",
+            Kind = "export",
+            State = "failed",
+            Error = new AutomationError { Code = "operationFailed", Message = "bad" },
+        }, AutomationProtocol.Json);
+        Assert.Equal("operationFailed", failed.GetProperty("error").GetProperty("code").GetString());
+        Assert.False(failed.TryGetProperty("result", out _));
     }
 }

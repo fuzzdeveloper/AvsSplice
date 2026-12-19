@@ -57,7 +57,16 @@ public sealed class BridgeSession
                 "project_open" => await ProjectOpenAsync(args, cancellationToken).ConfigureAwait(false),
                 "project_save" => await ForwardSimpleAsync(args, AutomationProtocol.Methods.ProjectSave, null, cancellationToken).ConfigureAwait(false),
                 "project_save_as" => await ProjectSaveAsAsync(args, cancellationToken).ConfigureAwait(false),
-                _ => ErrorResult("unknownTool", $"Unknown tool '{name}'. Available tools: list_instances, select_instance, get_state, get_project, describe_operations, validate_script, get_script, capture_frame, set_view, apply_operations, undo, redo, select_items, set_playhead, open_group, close_group, project_new, project_open, project_save, project_save_as."),
+                "media_import" => await MediaImportAsync(args, cancellationToken).ConfigureAwait(false),
+                "media_refresh" => await MediaRefreshAsync(args, cancellationToken).ConfigureAwait(false),
+                "media_relink" => await MediaRelinkAsync(args, cancellationToken).ConfigureAwait(false),
+                "media_remove" => await MediaRemoveAsync(args, cancellationToken).ConfigureAwait(false),
+                "media_set_audio_replacement" => await MediaSetAudioReplacementAsync(args, cancellationToken).ConfigureAwait(false),
+                "job_status" => await JobStatusAsync(args, cancellationToken).ConfigureAwait(false),
+                "job_cancel" => await JobCancelAsync(args, cancellationToken).ConfigureAwait(false),
+                "export_options" => await ForwardSimpleAsync(args, AutomationProtocol.Methods.ExportOptions, null, cancellationToken).ConfigureAwait(false),
+                "export_start" => await ExportStartAsync(args, cancellationToken).ConfigureAwait(false),
+                _ => ErrorResult("unknownTool", $"Unknown tool '{name}'. Available tools: list_instances, select_instance, get_state, get_project, describe_operations, validate_script, get_script, capture_frame, set_view, apply_operations, undo, redo, select_items, set_playhead, open_group, close_group, project_new, project_open, project_save, project_save_as, media_import, media_refresh, media_relink, media_remove, media_set_audio_replacement, job_status, job_cancel, export_options, export_start."),
             };
         }
         catch (ToolArgumentException ex)
@@ -301,6 +310,104 @@ public sealed class BridgeSession
         var payload = new Dictionary<string, object?> { ["path"] = path };
         if (overwrite != null) payload["overwrite"] = overwrite;
         return await ForwardAsync(instanceId, AutomationProtocol.Methods.ProjectSaveAs, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> MediaImportAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("paths", "waitSeconds", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        if (!args.TryGetArray("paths", out var paths))
+            throw new ToolArgumentException("paths is required and must be an array of media file paths.");
+        double? waitSeconds = args.OptionalNumber("waitSeconds", minimum: 0);
+        var payload = new Dictionary<string, object?> { ["paths"] = paths };
+        if (waitSeconds != null) payload["waitSeconds"] = waitSeconds;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.MediaImport, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> MediaRefreshAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("mediaId", "waitSeconds", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        string mediaId = args.RequireString("mediaId");
+        double? waitSeconds = args.OptionalNumber("waitSeconds", minimum: 0);
+        var payload = new Dictionary<string, object?> { ["mediaId"] = mediaId };
+        if (waitSeconds != null) payload["waitSeconds"] = waitSeconds;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.MediaRefresh, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> MediaRelinkAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("mediaId", "path", "waitSeconds", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        string mediaId = args.RequireString("mediaId");
+        string path = args.RequireString("path");
+        double? waitSeconds = args.OptionalNumber("waitSeconds", minimum: 0);
+        var payload = new Dictionary<string, object?> { ["mediaId"] = mediaId, ["path"] = path };
+        if (waitSeconds != null) payload["waitSeconds"] = waitSeconds;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.MediaRelink, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> MediaRemoveAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("mediaId", "removeUses", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        string mediaId = args.RequireString("mediaId");
+        bool? removeUses = args.OptionalBool("removeUses");
+        var payload = new Dictionary<string, object?> { ["mediaId"] = mediaId };
+        if (removeUses != null) payload["removeUses"] = removeUses;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.MediaRemove, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> MediaSetAudioReplacementAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("mediaId", "replacementId", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        string mediaId = args.RequireString("mediaId");
+        string? replacementId = args.RequireNullableString("replacementId");
+        var payload = new Dictionary<string, object?> { ["mediaId"] = mediaId, ["replacementId"] = replacementId };
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.MediaSetAudioReplacement, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> JobStatusAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("jobId", "waitSeconds", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        string jobId = args.RequireString("jobId");
+        double? waitSeconds = args.OptionalNumber("waitSeconds", minimum: 0);
+        var payload = new Dictionary<string, object?> { ["jobId"] = jobId };
+        if (waitSeconds != null) payload["waitSeconds"] = waitSeconds;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.JobStatus, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> JobCancelAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("jobId", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        string jobId = args.RequireString("jobId");
+        var payload = new Dictionary<string, object?> { ["jobId"] = jobId };
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.JobCancel, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> ExportStartAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown("settings", "base", "outputPath", "range", "snapshot", "overwrite", "waitSeconds", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        JsonElement? settings = args.OptionalRawObject("settings");
+        string? baseMode = args.OptionalString("base");
+        string? outputPath = args.OptionalString("outputPath");
+        JsonElement? range = args.OptionalRawObject("range");
+        bool? snapshot = args.OptionalBool("snapshot");
+        bool? overwrite = args.OptionalBool("overwrite");
+        double? waitSeconds = args.OptionalNumber("waitSeconds", minimum: 0);
+        var payload = new Dictionary<string, object?>();
+        if (settings != null) payload["settings"] = settings;
+        if (baseMode != null) payload["base"] = baseMode;
+        if (outputPath != null) payload["outputPath"] = outputPath;
+        if (range != null) payload["range"] = range;
+        if (snapshot != null) payload["snapshot"] = snapshot;
+        if (overwrite != null) payload["overwrite"] = overwrite;
+        if (waitSeconds != null) payload["waitSeconds"] = waitSeconds;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.ExportStart, payload, ct).ConfigureAwait(false);
     }
 
     private async Task<CallToolResult> CaptureFrameAsync(ToolArguments args, CancellationToken ct)
@@ -597,6 +704,25 @@ public sealed class BridgeSession
                 throw new ToolArgumentException($"{name} must be an integer.");
             if (n < minimum) throw new ToolArgumentException($"{name} must be >= {minimum}.");
             return n;
+        }
+
+        public double? OptionalNumber(string name, double minimum)
+        {
+            if (!TryPresent(name, out var value)) return null;
+            if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out double n) || !double.IsFinite(n))
+                throw new ToolArgumentException($"{name} must be a finite number.");
+            if (n < minimum) throw new ToolArgumentException($"{name} must be >= {minimum}.");
+            return n;
+        }
+
+        public string? RequireNullableString(string name)
+        {
+            if (!_values.TryGetValue(name, out var value))
+                throw new ToolArgumentException($"{name} is required and must be a string or null.");
+            if (value.ValueKind == JsonValueKind.Null) return null;
+            if (value.ValueKind != JsonValueKind.String)
+                throw new ToolArgumentException($"{name} must be a string or null.");
+            return value.GetString();
         }
 
         public JsonElement RequireRawArray(string name)

@@ -265,6 +265,111 @@ internal sealed class AutomationService
                 bool overwrite = OptionalBool(parameters, "overwrite") ?? false;
                 return ToElement(_window.AutomationProjectSaveAs(path, overwrite));
             }
+            case AutomationProtocol.Methods.MediaImport:
+            {
+                RejectUnknownParams(parameters, "paths", "waitSeconds");
+                if (!TryProperty(parameters, "paths", out var pathsEl) || pathsEl.ValueKind != JsonValueKind.Array)
+                    throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                        "paths is required and must be an array of media file paths.");
+                var paths = new List<string>();
+                int index = 0;
+                foreach (var item in pathsEl.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.String)
+                        throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                            $"paths[{index}] must be a string.");
+                    paths.Add(item.GetString()!);
+                    index++;
+                }
+                double waitSeconds = OptionalWaitSeconds(parameters, "waitSeconds", 15);
+                return ToElement(await _window.AutomationMediaImportAsync(paths, waitSeconds, cancellationToken)
+                    .ConfigureAwait(true));
+            }
+            case AutomationProtocol.Methods.MediaRefresh:
+            {
+                RejectUnknownParams(parameters, "mediaId", "waitSeconds");
+                string mediaId = RequireString(parameters, "mediaId");
+                double waitSeconds = OptionalWaitSeconds(parameters, "waitSeconds", 15);
+                return ToElement(await _window.AutomationMediaRefreshAsync(mediaId, waitSeconds, cancellationToken)
+                    .ConfigureAwait(true));
+            }
+            case AutomationProtocol.Methods.MediaRelink:
+            {
+                RejectUnknownParams(parameters, "mediaId", "path", "waitSeconds");
+                string mediaId = RequireString(parameters, "mediaId");
+                string path = RequireString(parameters, "path");
+                double waitSeconds = OptionalWaitSeconds(parameters, "waitSeconds", 15);
+                return ToElement(await _window.AutomationMediaRelinkAsync(mediaId, path, waitSeconds, cancellationToken)
+                    .ConfigureAwait(true));
+            }
+            case AutomationProtocol.Methods.MediaRemove:
+            {
+                RejectUnknownParams(parameters, "mediaId", "removeUses");
+                string mediaId = RequireString(parameters, "mediaId");
+                bool removeUses = OptionalBool(parameters, "removeUses") ?? false;
+                return ToElement(_window.AutomationMediaRemove(mediaId, removeUses));
+            }
+            case AutomationProtocol.Methods.MediaSetAudioReplacement:
+            {
+                RejectUnknownParams(parameters, "mediaId", "replacementId");
+                string mediaId = RequireString(parameters, "mediaId");
+                if (!TryProperty(parameters, "replacementId", out var replacementEl))
+                    throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                        "replacementId is required (use null to clear the replacement).");
+                string? replacementId;
+                if (replacementEl.ValueKind == JsonValueKind.Null)
+                    replacementId = null;
+                else if (replacementEl.ValueKind == JsonValueKind.String)
+                    replacementId = replacementEl.GetString();
+                else
+                    throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                        "replacementId must be a string or null.");
+                return ToElement(_window.AutomationMediaSetAudioReplacement(mediaId, replacementId));
+            }
+            case AutomationProtocol.Methods.JobStatus:
+            {
+                RejectUnknownParams(parameters, "jobId", "waitSeconds");
+                string jobId = RequireString(parameters, "jobId");
+                double waitSeconds = OptionalWaitSeconds(parameters, "waitSeconds", 0);
+                return ToElement(await _window.AutomationJobStatusAsync(jobId, waitSeconds, cancellationToken)
+                    .ConfigureAwait(true));
+            }
+            case AutomationProtocol.Methods.JobCancel:
+            {
+                RejectUnknownParams(parameters, "jobId");
+                string jobId = RequireString(parameters, "jobId");
+                return ToElement(await _window.AutomationJobCancelAsync(jobId).ConfigureAwait(true));
+            }
+            case AutomationProtocol.Methods.ExportOptions:
+                RejectUnknownParams(parameters);
+                return ToElement(_window.AutomationExportOptions());
+            case AutomationProtocol.Methods.ExportStart:
+            {
+                RejectUnknownParams(parameters, "settings", "base", "outputPath", "range", "snapshot", "overwrite", "waitSeconds");
+                JsonElement? settings = null;
+                if (TryProperty(parameters, "settings", out var settingsEl))
+                {
+                    if (settingsEl.ValueKind != JsonValueKind.Object)
+                        throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                            "settings must be an object.");
+                    settings = settingsEl.Clone();
+                }
+                string baseMode = OptionalString(parameters, "base") ?? "defaults";
+                string? outputPath = OptionalString(parameters, "outputPath");
+                JsonElement? range = null;
+                if (TryProperty(parameters, "range", out var rangeEl) && rangeEl.ValueKind != JsonValueKind.Null)
+                {
+                    if (rangeEl.ValueKind != JsonValueKind.Object)
+                        throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                            "range must be an object with start and end integers.");
+                    range = rangeEl.Clone();
+                }
+                bool snapshot = OptionalBool(parameters, "snapshot") ?? true;
+                bool overwrite = OptionalBool(parameters, "overwrite") ?? false;
+                double waitSeconds = OptionalWaitSeconds(parameters, "waitSeconds", 0);
+                return ToElement(await _window.AutomationExportStartAsync(settings, baseMode, outputPath,
+                    range, snapshot, overwrite, waitSeconds, cancellationToken).ConfigureAwait(true));
+            }
             default:
                 throw new AutomationCommandException(AutomationProtocol.ErrorCodes.UnknownMethod,
                     $"Unknown automation method '{method}'.", new { method });
@@ -357,6 +462,17 @@ internal sealed class AutomationService
         if (!TryProperty(parameters, name, out var v) || v.ValueKind == JsonValueKind.Null) return null;
         if (v.ValueKind != JsonValueKind.Number || !v.TryGetInt64(out long n))
             throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, $"{name} must be an integer.");
+        if (n < 0)
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, $"{name} must be >= 0.");
+        return n;
+    }
+
+    private static double OptionalWaitSeconds(JsonElement? parameters, string name, double fallback)
+    {
+        if (!TryProperty(parameters, name, out var v) || v.ValueKind == JsonValueKind.Null) return fallback;
+        if (v.ValueKind != JsonValueKind.Number || !v.TryGetDouble(out double n) || !double.IsFinite(n))
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                $"{name} must be a finite number of seconds.");
         if (n < 0)
             throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, $"{name} must be >= 0.");
         return n;

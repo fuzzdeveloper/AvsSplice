@@ -2,6 +2,7 @@
 // Copyright (C) 2026 fuzzdeveloper
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace AvsSplice.Automation.Contracts;
 
@@ -269,10 +270,15 @@ public sealed class JobState
     public string JobId { get; set; } = "";
     public string Kind { get; set; } = "";
     public string State { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Progress { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Step { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? Warnings { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? Result { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AutomationError? Error { get; set; }
 }
 

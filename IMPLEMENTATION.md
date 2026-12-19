@@ -66,7 +66,7 @@ abbreviated App/Core paths refer to `src/AvsSplice.App` / `src/AvsSplice.Core`.
 | `AvsSplice.Avs` | `Native/AvsNative.cs` dynamically binds the C API; `ScriptEnvironment.cs` evaluates/invokes; `Clip.cs` copies BGRA frames/audio. One thread per environment. |
 | `AvsSplice.FrameServer` | `Protocol.cs` pipe/shared-memory messages; `FrameServerClient.cs` serialized requests, abort/restart and script-error vs host-crash exceptions. |
 | `AvsSplice.Host` | `Program.cs` serves Open/GetFrame/GetAudio etc.; `PreviewPipeline` does preview-only RGB32/float-audio conversion. |
-| `AvsSplice.Automation.Contracts` | Automation protocol v1 framing/messages, discovery/pipe client, state/result DTOs and `describe_operations` catalog; no WPF dependency. |
+| `AvsSplice.Automation.Contracts` | Automation protocol v1 framing/messages, discovery/pipe client, state/media/export/job/result DTOs and `describe_operations` catalog; no WPF dependency. |
 | `AvsSplice.Mcp` | Stdio MCP bridge executable: discovery validation, sticky/per-call instance selection, tool schemas, forwarding and PNG `ImageContent`. |
 
 Host Open carries a working directory and preview matrix. Evaluation uses that
@@ -185,6 +185,7 @@ extracted inspector/bin controls.
 | `MainWindow.CustomCode.cs` | Project/item code targets and undoable Apply/OK commits. |
 | `MainWindow.Export.cs` | Whole-project ExportSource snapshot, modeless dialog and single-window command gate. |
 | `Automation/AutomationServer.cs`, `Automation/AutomationService.cs`, `Automation/AutomationOperationExecutor.cs`, `Automation/AutomationJson.cs`, `MainWindow.Automation.cs`, `MainWindow.AutomationEditor.cs` | Named-pipe listener/discovery/status, UI-thread command adapter, state/capture/view and modal-dialog detection; `apply_operations` catalog validation/execution, atomic/dry-run batch commit, undo/redo, selection/playhead and project lifecycle/save paths. |
+| `Automation/AutomationJobRegistry.cs`, `Automation/AutomationExport.cs`, `MainWindow.AutomationJobs.cs`, `MainWindow.AutomationMedia.cs`, `MainWindow.AutomationExport.cs` | In-memory job registry/polling/cancel; media import/refresh/relink jobs using shared `MeasureItemAsync`; remove/audio replacement; export settings validation/merge and `export_start` orchestration through the single Export window. `Dialogs/ExportDialog.xaml.cs` exposes `PrepareAutomationExport`/`StartPreparedAutomationExport` callbacks and cancel so automation reuses the visible UI path. |
 | `MainWindow.Autosave.cs` | Dirty-only timer, unchanged-write suppression, startup recovery/adoption and discard lifecycle. |
 | `MainWindow.SimpleMode.cs`, `TimingInput.cs` | Mode visibility/guards, UI-only seconds/frame parsing, exact-frame preservation for unchanged rounded displays. |
 | `MainWindow.Theme.cs`, `Themes/EditorControls.xaml`, `Themes/MainWindowDark.xaml` | Dark caption and shared shell/control styles; not application-wide dialog styling. |
@@ -207,7 +208,9 @@ App owns timer, dirty state and prompts.
 
 Automation commands are serialized onto the WPF UI thread by `AutomationService`.
 `AutomationServer` only handles pipe framing/handshake/discovery and status; project access
-stays in `MainWindow.Automation.cs` and `MainWindow.AutomationEditor.cs`. `get_state`,
+stays in `MainWindow.Automation.cs`, `MainWindow.AutomationEditor.cs`,
+`MainWindow.AutomationMedia.cs`, `MainWindow.AutomationJobs.cs` and
+`MainWindow.AutomationExport.cs`. `get_state`,
 capture, batch commits and undo/redo flush the 250 ms regeneration timer; project/view
 revisions increment from project replacement, `ProjectChanged`, undo and view interaction
 events. `get_state` converts stored item-local keyframe frames to timeline frames (the
@@ -233,6 +236,24 @@ trim/group/ungroup operations report affected ids. Group navigation
 playhead mapping, resolving `groupId` paths uniquely and preserving `viewRevision` for
 no-ops. Project new/open/save/save-as enforce dirty/existing/imported-script guards and
 write the sibling `.avs` like normal Save.
+
+Media jobs run on the UI dispatcher with a `CancellationTokenSource` and the shared
+`MeasureItemAsync` path (also used by UI import/relink/refresh), so probing/measurement,
+status, range clamping and undo/checkpoint behavior match the app; per-item failures become
+job warnings/item errors, and project/media item changes mid-run fail `invalidState`.
+Refresh snapshots main-segment ranges before mutating, records one `Refresh media`
+checkpoint only when metadata/ranges change (discarded when unchanged), and emits clamp
+warnings for changed main segments. `export_start` validates/merges settings (strict patch
+over clean defaults or explicit remembered), checks tools/encoders/plan/range/script
+problems, compiles/loads the snapshot script through `_measurer` before replacing prior
+windows so custom-code load errors return envelope `scriptError`, enforces the existing
+`_exportDialog` single-export gate, then creates/shows a real `ExportDialog` with an
+open-time `ExportSource` snapshot and callbacks that map progress/completion/failure/cancel
+into `AutomationJobRegistry` states (failed jobs set `progress=1`/`step="Failed"`). Job
+results/progress are polled via `job_status`; `get_state.jobs[]` is active-only and
+`job_cancel` uses the same cancellation cleanup. Model ids come from process-wide monotonic
+counters in `Project` (`ReserveExistingIds` seeds from loaded/manual projects in
+`ProjectFile`), so removed ids are never recycled across edits or `project_new`.
 
 ## Controls, preview and dialogs
 
@@ -310,7 +331,8 @@ Use the feature-named files rather than a global test inventory:
 - Automation: AutomationTests (framing/discovery/catalog/problem ids/bridge discovery) and
   AutomationAppTests (STA named-pipe, MCP forwarding/image content, state, validate_script/script,
   capture/view control, apply operations, undo/redo/ifRevision, select_items/playhead, groups/
-  group navigation, motion keyframes, custom code and project lifecycle).
+  group navigation, motion keyframes, custom code and project lifecycle, media
+  import/refresh/relink/remove/audio-replacement and export options/start/job polling).
 
 Use `tests/testmedia` or synthetic fixtures. Some runtime cases return early when tools
 or optional fixtures are unavailable, so a passing suite does not prove those paths ran.

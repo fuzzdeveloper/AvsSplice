@@ -49,14 +49,30 @@ through editor interfaces; the shell owns project context, undo and coordination
   settings, custom code, timeline fades, main-track clips and groups, overlays, text,
   audio and motion keyframes; `undo`/`redo` with optional `ifRevision`; `select_items`;
   `set_playhead`; `open_group`/`close_group`; `project_new`/`project_open`/`project_save`/
-  `project_save_as`). Media jobs and export remain later phases; automation never uses UI
-  Automation, pixels or dialog automation. Timeline-targeted tools use `timelineId`
+  `project_save_as`), media management (`media_import`/`media_refresh`/`media_relink`
+  jobs, `media_remove` with explicit use removal, `media_set_audio_replacement`) and
+  export (`export_options`, `export_start`, `job_status`/`job_cancel`). Media jobs embed
+  probing/measurement and report per-item warnings/errors rather than dialogs; refresh is
+  an undoable step that warns about clamped main segments. Async job tools return
+  `ok:true` with a job whose `state`/`error` report work failures; envelope errors are
+  argument/setup refusals, `job_status(waitSeconds)` waits for the next change (poll until
+  terminal), and `job_cancel` is best-effort. `export_start` always exports the root
+  timeline, preflights the snapshot script so custom-code compile errors are envelope
+  `scriptError`, uses the visible Export window and its single-export gate, starts from
+  clean defaults unless `base: "remembered"` is requested, and keeps the terminal window
+  open for inspection while auto-closing a previous terminal one on the next start. A
+  running export continues against its snapshot across project replacement. Automation never
+  uses UI Automation, pixels or dialog automation. Timeline-targeted tools use `timelineId`
   (`root` or group id); `validate_script`/`get_script` default to `root` (not active),
   `capture_frame` defaults to the active timeline. `describe_operations` documents
   effective defaults/aliases/targeting and offers `compact` mode.
 - State exposes monotonic project/view revisions, project/settings/media/timeline layout,
-  selection/playhead/view/undo/problems/jobs and any blocking dialog. Script problems carry
-  structured `timelineId`/`itemId` from generation. Reads flush pending regeneration.
+  selection/playhead/view/undo/problems/active jobs (progress 0..1, opaque step) and any
+  modal blocking dialog (`{ kind, title }`). Model ids are process-monotonic and never
+  recycled after removal or project replacement. Script problems carry structured
+  `timelineId`/`itemId` from generation. Reads flush pending regeneration. Media edits
+  made through jobs remain normal undoable project edits where applicable, and job results
+  report measured `frameCount`/`frames`/`measured` before clips are placed.
 - `capture_frame` returns the presented preview frame when the active timeline is captured
   without an explicit frame; otherwise it renders through a separate host without moving
   the playhead or changing the open preview (omitted frame falls back to the active

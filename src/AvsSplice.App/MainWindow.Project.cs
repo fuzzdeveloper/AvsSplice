@@ -636,8 +636,19 @@ public partial class MainWindow
     /// <summary>Gets the exact frame count by opening the normalized source (also indexes ordinary files).</summary>
     private async Task MeasureAsync(MediaItem item, bool preserveRanges = false)
     {
+        try { await MeasureItemAsync(item, preserveRanges, CancellationToken.None); }
+        catch (OperationCanceledException) { /* superseded or cancelled */ }
+    }
+
+    /// <summary>
+    /// Shared measurement body for UI and automation imports/relinks/refreshes. Returns the outcome
+    /// and never turns a failure into an exception; cancellation is rethrown after clearing status.
+    /// </summary>
+    private async Task<MediaMeasureOutcome> MeasureItemAsync(MediaItem item, bool preserveRanges, CancellationToken ct)
+    {
         // Images have no length; audio-only files have no picture to open (ffprobe's duration is used).
-        if (item.Kind is MediaKind.Image or MediaKind.Audio) return;
+        if (item.Kind is MediaKind.Image or MediaKind.Audio)
+            return new MediaMeasureOutcome(item.IsMeasured(_project.Settings.Fps), null);
         var fps = _project.Settings.Fps;
         var loader = _project.Settings.SourceLoader;
         var request = Guid.NewGuid();
@@ -649,10 +660,14 @@ public partial class MainWindow
         RefreshBin();
         try
         {
+            ct.ThrowIfCancellationRequested();
             var g = ScriptGenerator.GenerateMediaPreview(_project, item, options: GeneratorOptions());
-            await File.WriteAllTextAsync(path, g.Text);
-            var info = await _measurer.MeasureAsync(path);
-            if (!IsCurrent()) return;
+            await File.WriteAllTextAsync(path, g.Text, ct);
+            ct.ThrowIfCancellationRequested();
+            var info = await _measurer.MeasureAsync(path, ct);
+            ct.ThrowIfCancellationRequested();
+            if (!IsCurrent())
+                return new MediaMeasureOutcome(item.IsMeasured(_project.Settings.Fps), null);
             _mediaStatus.Remove(item.Id);
             item.FrameCount = info.FrameCount;
             item.FrameCountFps = fps;
@@ -661,12 +676,25 @@ public partial class MainWindow
             if (!preserveRanges) ClampSegmentsToMedia(item, info.FrameCount);
             RefreshAll();
             ScheduleRegenerate();
+            return new MediaMeasureOutcome(true, null);
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsCurrent())
+            {
+                _mediaStatus.Remove(item.Id);
+                RefreshBin();
+            }
+            throw;
         }
         catch (Exception ex)
         {
-            if (!IsCurrent()) return;
-            _mediaStatus[item.Id] = ("Can't load: " + FirstLine(ex.Message), true);
+            if (!IsCurrent())
+                return new MediaMeasureOutcome(item.IsMeasured(_project.Settings.Fps), null);
+            string error = FirstLine(ex.Message);
+            _mediaStatus[item.Id] = ("Can't load: " + error, true);
             RefreshBin();
+            return new MediaMeasureOutcome(false, error);
         }
         finally
         {

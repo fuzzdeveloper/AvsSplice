@@ -13,6 +13,19 @@ namespace AvsSplice.App.Dialogs;
 /// <summary>The timeline to export (script generated on demand).</summary>
 internal sealed record ExportSource(Func<(string? ScriptPath, string? Error)> PrepareScript, double DurationSeconds, string DefaultOutput, int FrameCount);
 
+internal sealed record AutomationExportPreparation(ExportSettings Settings, ExportRange? Range, string ScriptPath,
+    string? RangeScriptPath, IReadOnlyList<ExportStep> Steps, double DurationSeconds);
+
+internal sealed record AutomationExportCompletion(string Outcome, string OutputPath, long Bytes,
+    int StartFrame, int EndFrame, int FrameCount, double DurationSeconds, double ElapsedSeconds,
+    string? ErrorMessage, string? Log, string? ErrorCode = null);
+
+internal sealed class AutomationExportCallbacks
+{
+    public Action<double, string>? Progress { get; init; }
+    public Action<AutomationExportCompletion>? Completed { get; init; }
+}
+
 public partial class ExportDialog : Window
 {
     private readonly AppSettings _settings;
@@ -24,9 +37,10 @@ public partial class ExportDialog : Window
     private bool _finished;       // a successful export ends this window: close it to export again
     private string? _outputPath;
     private readonly Stopwatch _clock = new();
-    private readonly ExportSettings _draft;
+    private ExportSettings _draft;
     private bool _ready;
     private bool _loadingControls;
+    private bool _runStarted;
 
     internal ExportDialog(AppSettings settings, ExportSource timeline, string tempDir)
     {
@@ -374,6 +388,92 @@ public partial class ExportDialog : Window
         if (dlg.ShowDialog(this) == true) OutputBox.Text = dlg.FileName;
     }
 
+    internal bool IsRunning => _cts != null;
+    internal bool IsTerminal => _runStarted && _cts == null;
+
+    internal void CancelAutomationExport() => _cts?.Cancel();
+
+    internal void ConfigureAutomationSettings(ExportSettings s, ExportRange? range)
+    {
+        _ready = false;
+        try
+        {
+            _draft = s.Clone();
+            TypeBox.SelectedIndex = _draft.Type switch { ExportType.VideoOnly => 1, ExportType.AudioOnly => 2, _ => 0 };
+            var videoItem = VideoBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => i.Tag is VideoEncoder v && v == _draft.Video);
+            if (videoItem != null) VideoBox.SelectedItem = videoItem;
+            var audioItem = AudioBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => i.Tag is AudioEncoder a && a == _draft.Audio);
+            if (audioItem != null) AudioBox.SelectedItem = audioItem;
+            if (_draft.Audio == AudioEncoder.Wav)
+            {
+                var wavItem = WavBitsBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (int)i.Tag == _draft.WavBits);
+                if (wavItem != null) WavBitsBox.SelectedItem = wavItem;
+            }
+            ContainerBox.SelectedIndex = _draft.Container == VideoContainer.Mkv ? 1 : 0;
+            TuneBox.SelectedItem = _draft.Tune.Length == 0 ? "(no tune)" : _draft.Tune;
+            ExtraBox.Text = _draft.ExtraArguments;
+            Vp9TwoPassBox.IsChecked = _draft.Vp9TwoPass;
+            OutputBox.Text = _draft.OutputPath;
+            QaacBox.Text = _draft.QaacTvbr.ToString(CultureInfo.InvariantCulture);
+            AacBox.Text = _draft.AacBitrateKbps.ToString(CultureInfo.InvariantCulture);
+            FdkBox.Text = _draft.FdkVbr.ToString(CultureInfo.InvariantCulture);
+            OpusBox.Text = _draft.OpusBitrateKbps.ToString(CultureInfo.InvariantCulture);
+            VorbisBox.Text = _draft.VorbisQuality.ToString(CultureInfo.InvariantCulture);
+            Mp3Box.Text = _draft.Mp3BitrateKbps.ToString(CultureInfo.InvariantCulture);
+            if (range is { } selected)
+            {
+                EntireVideoBox.IsChecked = false;
+                StartFrameBox.Text = selected.StartFrame.ToString(CultureInfo.InvariantCulture);
+                EndFrameBox.Text = selected.EndFrame.ToString(CultureInfo.InvariantCulture);
+            }
+            else EntireVideoBox.IsChecked = true;
+            LoadVideoControls();
+            UpdateTypeControls();
+            UpdateContainer();
+            UpdateAudioControls();
+            UpdateRangeControls();
+            UpdateRangeHint();
+        }
+        finally { _ready = true; }
+    }
+
+    internal AutomationExportPreparation PrepareAutomationExport(ExportSettings s, ExportRange? range)
+    {
+        string? script = null;
+        string? rangeScript = null;
+        try
+        {
+            var (prepared, error) = _timeline.PrepareScript();
+            if (prepared == null) throw new InvalidOperationException(error ?? "Nothing to export.");
+            script = prepared;
+            string ffmpeg = Tools.Ffmpeg ?? throw new InvalidOperationException("ffmpeg.exe was not found. Set it in File → Options.");
+            Directory.CreateDirectory(Path.GetDirectoryName(s.OutputPath)!);
+            string inputScript = script;
+            if (range is { } selected)
+            {
+                rangeScript = Path.Combine(Path.GetDirectoryName(script)!,
+                    $".avssplice-export-range-{Environment.ProcessId}-{Guid.NewGuid():N}.avs");
+                File.WriteAllText(rangeScript, selected.Script(script));
+                inputScript = rangeScript;
+            }
+            var steps = ExportPlan.Build(s, inputScript, _tempDir, ffmpeg, Tools.Qaac);
+            double duration = range?.DurationSeconds(_timeline.FrameCount, _timeline.DurationSeconds) ?? _timeline.DurationSeconds;
+            return new AutomationExportPreparation(s.Clone(), range, script, rangeScript, steps, duration);
+        }
+        catch
+        {
+            if (script != null) TryDelete(script);
+            if (rangeScript != null) TryDelete(rangeScript);
+            throw;
+        }
+    }
+
+    internal void StartPreparedAutomationExport(AutomationExportPreparation prep, AutomationExportCallbacks callbacks)
+    {
+        _ = RunPreparedExportAsync(prep.Settings, prep.Range, prep.ScriptPath, prep.RangeScriptPath,
+            prep.Steps, prep.DurationSeconds, callbacks);
+    }
+
     private async void OnExport(object sender, RoutedEventArgs e)
     {
         ErrorText.Text = "";
@@ -432,14 +532,29 @@ public partial class ExportDialog : Window
             return;
         }
 
+        await RunPreparedExportAsync(s, range, script, rangeScript, steps, duration, null);
+    }
+
+    private async Task RunPreparedExportAsync(ExportSettings s, ExportRange? range, string script, string? rangeScript,
+        IReadOnlyList<ExportStep> steps, double duration, AutomationExportCallbacks? callbacks)
+    {
+        _runStarted = true;
         SetRunning(true);
         _cts = new CancellationTokenSource();
         _clock.Restart();
         LogBox.Clear();
         AppendLog($"Range: frames {range?.StartFrame ?? 0}..{range?.EndFrame ?? (_timeline.FrameCount - 1)} (inclusive); {DescribeRange(range?.FrameCount ?? _timeline.FrameCount, duration)}");
         var runner = new ExportRunner();
-        runner.Progress += (f, step) => Dispatcher.BeginInvoke(() => ShowProgress(f, step));
+        runner.Progress += (f, step) => Dispatcher.BeginInvoke(() =>
+        {
+            ShowProgress(f, step);
+            callbacks?.Progress?.Invoke(f, step);
+        });
         runner.LogLine += line => Dispatcher.BeginInvoke(() => AppendLog(line));
+        string outcome = "failed";
+        string? errorMessage = null;
+        string? errorCode = null;
+        string? logText = null;
         try
         {
             await runner.RunAsync(steps, duration, _cts.Token);
@@ -448,30 +563,74 @@ public partial class ExportDialog : Window
             StepText.Text = $"Finished in {FormatSpan(_clock.Elapsed)} – {Path.GetFileName(s.OutputPath)} ({new FileInfo(s.OutputPath).Length / 1048576.0:0.0} MB)";
             EtaText.Text = "Close this window to export again.";
             DonePanel.Visibility = Visibility.Visible;
+            outcome = "completed";
         }
         catch (OperationCanceledException)
         {
             StepText.Text = "Cancelled.";
             TryDelete(s.OutputPath);
+            outcome = "cancelled";
         }
         catch (ExportFailedException ex)
         {
-            StepText.Text = "Export failed.";
-            ErrorText.Text = ex.Message + "\n" + LastLines(ex.Log, 6);
+            string? scriptError = FindScriptErrorLine(ex.Log);
+            if (scriptError != null)
+            {
+                StepText.Text = "Export failed (AviSynth script error).";
+                ErrorText.Text = scriptError + "\n" + LastLines(ex.Log, 6);
+                errorMessage = scriptError;
+                errorCode = "scriptError";
+            }
+            else
+            {
+                StepText.Text = "Export failed.";
+                ErrorText.Text = ex.Message + "\n" + LastLines(ex.Log, 6);
+                errorMessage = ex.Message;
+            }
             LogExpander.IsExpanded = true;
             TryDelete(s.OutputPath);
+            outcome = "failed";
+            logText = ex.Log;
+        }
+        catch (Exception ex)
+        {
+            StepText.Text = "Export failed.";
+            ErrorText.Text = ex.Message;
+            TryDelete(s.OutputPath);
+            outcome = "failed";
+            errorMessage = ex.Message;
         }
         finally
         {
             TryDelete(script);
             if (rangeScript != null) TryDelete(rangeScript);
             foreach (var f in ExportPlan.TempFiles(_tempDir, steps)) TryDelete(f);
-            _cts.Dispose();
+            _cts?.Dispose();
             _cts = null;
             SetRunning(false);
+            if (callbacks?.Completed != null)
+            {
+                long bytes = 0;
+                try { if (File.Exists(s.OutputPath)) bytes = new FileInfo(s.OutputPath).Length; } catch { /* ignore */ }
+                callbacks.Completed(new AutomationExportCompletion(
+                    outcome, s.OutputPath, bytes,
+                    range?.StartFrame ?? 0,
+                    range?.EndFrame ?? (_timeline.FrameCount - 1),
+                    range?.FrameCount ?? _timeline.FrameCount,
+                    duration, _clock.Elapsed.TotalSeconds, errorMessage, logText, errorCode));
+            }
             // Closing waits for this cleanup: another export reuses the same temp file names.
             if (_closeWhenDone) Close();
         }
+    }
+
+    private static string? FindScriptErrorLine(string? log)
+    {
+        if (string.IsNullOrEmpty(log)) return null;
+        foreach (string line in log.Split('\n'))
+            if (line.Contains("Script error:", StringComparison.OrdinalIgnoreCase))
+                return line.Trim();
+        return null;
     }
 
     private ExportSettings ReadContainerSettings()

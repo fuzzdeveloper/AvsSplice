@@ -45,8 +45,8 @@ public static class AutomationTools
             "dirty is conservative: it is true after edits, undo or redo since the last open/new/save and is not recomputed by comparing content to the save point. " +
             "Frame coordinates in timelines[] (items, keyframes[].frame) are timeline frames, the same base used by motion.* and item Start/End from get_state; get_project returns the raw stored model where keyframe frames are item-local (timeline frame - item Start). " +
             "timelines[] includes root and group timelines; addressable timelineId values are \"root\" or a reachable group definition id. Group clips in main[] have isGroup=true, mediaId=\"\", groupId set, and in/out/sourceLength in the group content's local frames; those in/out/sourceLength are not parent-timeline coordinates (use start/end/length for timeline placement). Blank clips have isBlank=true and blankColor. " +
-            "media.items[] fields: frameCount is the exact measured intrinsic video frame count (null for audio/images or when unmeasured); frames is the projected clip length in project frames at settings.fps (exact if measured at that fps, otherwise estimated; null for images); measured is true when frames is exact (or always true for images); bitDepth is the probed video bit depth and stays 8 as a placeholder for audio-only files; status/statusIsError are the latest probe/load status text and whether it is an error; audioReplacementId is the replacement media id or null. " +
-            "selection is { kind: segment|overlay|text|audio|none, index, id, timelineId, multi[] }; empty selection is kind=\"none\", index=-1, id=null, multi=[]; multi entries use the same shape and primary fields describe the primary selection (or none for multi-only). view.previewMode is \"timeline\" or \"source\". jobs entries (empty until media/export jobs exist) use { jobId, kind, state, progress?, step?, warnings?, result?, error? }. problems entries are { severity, message, description, kind, variable?, group?, timelineId?, itemId? }: message is plain text, description is the script-style prefix including a group label/variable when present, group is the optional group label (not group id), and timelineId/itemId are canonical ids. " +
+            "media.items[] fields: id/path/fileName/kind are the bin item identity; exists reports whether the file currently exists on disk (live File.Exists); isScript is true for a video bin item whose path is an .avs script; container, durationSeconds, hasVideo, hasAudio, width, height, fps, pixelFormat, bitDepth, isVariableFrameRate, audioRate and audioChannels are probe info (video-only fields are null unless hasVideo is true; audio fields are null unless hasAudio is true; durationSeconds is null when not probed/zero); frameCount is the exact measured intrinsic video frame count (null for audio/images or when unmeasured); frames is the projected clip length in project frames at settings.fps (exact if measured at that fps, otherwise estimated; null for images); measured is true when frames is exact (or always true for images); bitDepth is the probed video bit depth and stays 8 as a placeholder for audio-only files; status/statusIsError are the latest probe/load status text and whether it is an error (get_state has no item error field; job result items additionally carry error? when measurement/status failed and their info uses the same null rules); audioReplacementId is the replacement media id or null. " +
+            "selection is { kind: segment|overlay|text|audio|none, index, id, timelineId, multi[] }; empty selection is kind=\"none\", index=-1, id=null, multi=[]; multi entries use the same shape and primary fields describe the primary selection (or none for multi-only). view.previewMode is \"timeline\" or \"source\". jobs[] lists currently active (queued/running) jobs only; query completed/failed/cancelled jobs with job_status. Each active job uses { jobId, kind, state, progress?, step?, warnings?, result?, error? } (progress is 0..1; terminal jobs use progress 1 and step Done/Failed/Cancelled; active jobs omit result/error; get_state does not list retained terminal jobs). blockingDialog is null unless a modal dialog currently blocks the main window, in which case it is { kind, title } where kind is wpfDialog, nativeDialog, window or modal and title is the dialog caption (no message/button list is exposed; non-modal windows such as Export are not blocking dialogs and no tool can dismiss a blocking dialog). problems entries are { severity, message, description, kind, variable?, group?, timelineId?, itemId? }: message is plain text, description is the script-style prefix including a group label/variable when present, group is the optional group label (not group id), and timelineId/itemId are canonical ids. " +
             "revisions = { projectRevision, viewRevision }: projectRevision bumps on project/history changes, viewRevision on navigation/selection/playhead/view changes (unchanged by no-op view calls). " +
             "Returns { revisions, project, settings, media, timelines, currentTimeline, groupPath, selection, playhead, view, undo, problems, jobs, blockingDialog }.",
             Schema(new Dictionary<string, object?>
@@ -363,6 +363,7 @@ public static class AutomationTools
         Tool("project_new",
             "Replace the live project with a new empty project and clear undo history. If the current project has unsaved changes it fails with projectDirty unless discardUnsaved=true. " +
             "Optional settings is a ProjectSettings patch (width, height, fps, pixelType, previewInYv24, sourceLoader, audioRate, audioChannels, fit, borderColor, resizer, defaultImageFrames); omitted uses built-in app defaults (Tools.DefaultProjectSettings: built-in width/height/fps/etc plus the remembered source-loader preference when that plugin is available), NOT the current project's settings. " +
+            "The jobs registry is app-session-wide, not per project: a running export continues against its composition snapshot after project replacement and remains listed by get_state.jobs/job_status/job_cancel; active media jobs fail with invalidState because their project/item no longer exists. " +
             "Returns { project, scriptPath, warnings, revisions }; formatPending is false for the new project. Fails with invalidParams, projectDirty or blockedByDialog.",
             Schema(new Dictionary<string, object?>
             {
@@ -380,6 +381,7 @@ public static class AutomationTools
             })),
         Tool("project_open",
             "Open an .avsproj file by absolute path. If the current project has unsaved changes it fails with projectDirty unless discardUnsaved=true. " +
+            "A running export continues against its old composition snapshot after project replacement (app-session-wide jobs registry); active media jobs fail with invalidState. " +
             "Returns { project, scriptPath, warnings, revisions }; warnings list missing media files; background media measurement continues visibly through state. " +
             "Fails with invalidParams, fileNotFound, projectLoadFailed, projectDirty or blockedByDialog.",
             Schema(new Dictionary<string, object?>
@@ -422,6 +424,171 @@ public static class AutomationTools
                 },
                 ["instanceId"] = InstanceId(),
             }, ["path"])),
+        Tool("media_import",
+            "Import one or more media files into the media bin by path, matching the normal Import media behaviour. Asynchronous job tool: a normal call returns ok:true with a job object { jobId, kind:mediaImport, state, progress?, step?, warnings?, result?, error? }; inspect job.state and, when failed, job.error.code. Envelope errors (ok:false) are only argument/setup failures (invalidParams, blockedByDialog, revisionMismatch, itemNotFound) or invalidState when the project is replaced while the job runs; per-path/import failures are job states. Optional waitSeconds (default 15) waits up to that many seconds for completion; 0 returns immediately and callers must poll job_status until state is terminal. " +
+            "Relative paths resolve against the project folder, or the app working folder when untitled. Paths already in the bin are reused without adding a duplicate (normalized absolute path compared case-insensitively); re-importing an unmeasured existing item also measures it. Empty/whitespace paths or an empty paths array fail invalidParams; a directory path is treated as a missing file (warning, omitted). An .avsi script library is refused with a warning (not added). An .avs script is executed through AviSynth as a video item (isScript:true, kind video, container AviSynth, exact measured frame count; import returns its video frames and audio if present); this project's own generated script is refused. " +
+            "When formatPending is true, the first successfully probed/added item whose kind is video (including an .avs script; missing/audio/image entries and probe failures are skipped) sets the project format via the app's match-first-clip rule (project width/height rounded down to even, fps when valid and not VFR, audio rate for 44.1/48 kHz and channels for mono/stereo; pixel type unchanged) and clears formatPending; an ordinary fresh project from project_new has formatPending:false. " +
+            "The job runs ffprobe and MediaMeasurer so a completed result has { mediaIds, items, warnings } where items are { mediaId, path, fileName, kind, frameCount, frames, measured, status?, statusIsError, error?, info? } and info is { container, durationSeconds, hasVideo, hasAudio, videoCodec, audioCodec, width, height, fps, pixelFormat, bitDepth, isVariableFrameRate, hasAlpha, isFullRange, colorMatrix, audioRate, audioChannels } with null for fields not applicable to the kind. Per-path refusals or failures become warnings and item status/error fields instead of dialogs: missing files are omitted from items (not added to the bin), while a file ffprobe can parse but AviSynth cannot load/measure is still added with its guessed kind (e.g. video for a text file), measured:false, statusIsError:true, status/error describing the failure and a warning; mixed valid+missing completes with the valid items. If no item could be added/returned the job fails with state failed, error.code operationFailed, error.message naming the first warning and error.details.warnings listing all warnings. LSMASHSource/FFMS-style index files (e.g. .lwi) may be created beside media during probing/measurement and are not removed by media_remove. " +
+            "Use get_state for bin state after completion; ok:true on the tool call does not mean the job succeeded.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["paths"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "array",
+                    ["items"] = new Dictionary<string, object?> { ["type"] = "string" },
+                    ["minItems"] = 1,
+                    ["description"] = "Media file paths to import (absolute or relative to the project folder).",
+                },
+                ["waitSeconds"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "number",
+                    ["minimum"] = 0,
+                    ["description"] = "Seconds to wait for the job to finish before returning its state. Default 15; 0 returns immediately.",
+                },
+                ["instanceId"] = InstanceId(),
+            }, ["paths"])),
+        Tool("media_refresh",
+            "Asynchronous job tool: re-probe and re-measure an existing media item at its current path, matching Reload media info. Returns ok:true with job kind mediaRefresh (default waitSeconds 15; 0 returns immediately); inspect job.state and job.error.code when failed. " +
+            "When the file's probe/metadata or timing changed (or it was unmeasured), the refresh is one undoable step labeled \"Refresh media\" (normal undo/redo restores the previous media metadata/ranges); when nothing changed no undo entry is added and revisions are unchanged. Range-preserving when timing is unchanged; when timing/frame count changed, main-track segments using the item on any timeline are clamped to the new length (Out becomes max(In, frameCount - 1), same rule as measuring). Clamped segments are reported in the job result's warnings array and top-level job warnings as \"<file>: clamped segment <segmentId> on timeline <timelineId>: out <old> -> <new> (frameCount <n>).\"; overlays/text/audio/group items are not range-clamped by this operation. " +
+            "The job performs ffprobe/MediaMeasurer inside the job, so a completed result has exact frameCount/frames/measured where measurable (waitSeconds only controls how long the call waits; with 0 poll job_status until terminal); if measurement fails the job still completes with warnings and the item's measured=false/status/error fields. Job result is { mediaIds, items[], warnings } in the same shape as media_import. Missing or unreadable files fail the job (state failed) with fileNotFound or operationFailed and update the item's status; envelope failures before job creation are itemNotFound, invalidParams or blockedByDialog.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["mediaId"] = new Dictionary<string, object?> { ["type"] = "string", ["description"] = "Media bin id from get_state.media.items[].id." },
+                ["waitSeconds"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "number",
+                    ["minimum"] = 0,
+                    ["description"] = "Seconds to wait for the job to finish before returning its state. Default 15; 0 returns immediately.",
+                },
+                ["instanceId"] = InstanceId(),
+            }, ["mediaId"])),
+        Tool("media_relink",
+            "Asynchronous job tool: point mediaId at path while preserving the media id and every reference to it, matching Locate/Replace file. Returns ok:true with job kind mediaRelink (default waitSeconds 15; 0 returns immediately); inspect job.state and job.error.code when failed. Relative paths resolve against the project folder, or the app working folder when untitled (same rule as media_import). " +
+            "Unlike media_import (which reuses an existing bin path), relink refuses a path already used by another bin item. Refusals are returned as a failed job (never a dialog), with these job.error.code values: missing file -> fileNotFound; same current file -> invalidState (use media_refresh); different media kind, path already used by another bin item, .avsi script library, this project's own generated script, or unreadable/unloadable replacement media -> operationFailed; project or media item changed while the job ran -> invalidState. A replacement .avs script must return a video clip with frames and is measured like other script media. " +
+            "On success the item keeps its id/references, old probe metadata is replaced with the new file's info (info fields use the same shape as media_import items[].info) and the job result is { mediaIds, items[], warnings } with updated probe info and measured frame count (result.warnings for measurement warnings). Envelope failures before job creation are itemNotFound, invalidParams or blockedByDialog.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["mediaId"] = new Dictionary<string, object?> { ["type"] = "string", ["description"] = "Media bin id to relink." },
+                ["path"] = new Dictionary<string, object?> { ["type"] = "string", ["description"] = "New file path (absolute or relative to the project folder)." },
+                ["waitSeconds"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "number",
+                    ["minimum"] = 0,
+                    ["description"] = "Seconds to wait for the job to finish before returning its state. Default 15; 0 returns immediately.",
+                },
+                ["instanceId"] = InstanceId(),
+            }, ["mediaId", "path"])),
+        Tool("media_remove",
+            "Synchronously remove a media item from the bin. First reports all uses across root/group timelines and audio replacements: if used, fails with invalidState and details { mediaId, uses, affected } unless removeUses=true. uses is an integer count of affected entries (not a list); affected is repeated in the success result. Each affected entry is { timelineId?, kind, itemId } where kind is segment, audio, overlay, overlayMask or audioReplacement. For timeline kinds (segment/audio/overlay/overlayMask), timelineId is \"root\" or a group id and itemId is the timeline item id. For audioReplacement, timelineId is omitted and itemId is the media bin id of the video media item whose audioReplacementId points at the removed item (one entry per such media item, regardless of how many timeline uses that video has). " +
+            "On success removes the item and all its uses as one undoable step labeled \"Remove media\" and returns { mediaId, uses, affected, removed: true, revisions }. Timeline ripple: main-track segments using the item are removed from all timelines and the remaining main segments close up (later main segments shift left; transitions belonging to removed segments disappear with them and transitions on remaining segments are unchanged; group definitions no longer referenced by any group clip are pruned, while a group whose contents become empty keeps its group clip and yields an empty-group problem); audio clips, overlays and text items on other lanes keep their absolute frames (audio/text positions are not shifted). Overlays removed with the media disappear; an overlay using the media only as a mask clears its mask (kind becomes None, maskMediaId null); video media items using the removed item as audio replacement have audioReplacementId cleared to null. Never shows a dialog. Fails with itemNotFound, invalidParams or blockedByDialog.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["mediaId"] = new Dictionary<string, object?> { ["type"] = "string", ["description"] = "Media bin id to remove." },
+                ["removeUses"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "Allow removing timeline/overlay/audio uses of the media. Default false.",
+                },
+                ["instanceId"] = InstanceId(),
+            }, ["mediaId"])),
+        Tool("media_set_audio_replacement",
+            "Synchronously set mediaId's replacement audio source (target must be a video media-bin item) to replacementId, or clear it with replacementId=null so the video uses its own/silent audio. replacementId is required (explicit null clears). Returns { mediaId, audioReplacementId, revisions }; audioReplacementId is always present in the result and is null when cleared. A no-op make/clear preserves revisions; a change is one undo step labeled \"Replace audio\". " +
+            "Replacement may be an audio item or any video/script media item that can provide audio (kind audio, or kind video whose probed info has audio); a video with no audio track is refused with invalidParams (details.replacementId); non-video target, self-reference and unknown/missing replacement are invalidParams/itemNotFound with details keyed by the offending field (mediaId or replacementId). " +
+            "Audio replacement changes generated audio only: the video clip's frame count/length is preserved; the script uses AudioDub(video, replacement) (replacement audio is converted to project audio format and not looped or stretched; AudioDub applies its own shorter/longer stream handling). For a script replacement, audio is sourced with KillVideo().ConvertAudioToFloat(). When probed replacement and source durations differ by more than 1 second, generator warnings (kind audio, variable of the replacement audio, timelineId/itemId on each timeline use) are emitted and appear in get_state.problems/get_script; capture/render still works. Fails with itemNotFound, invalidParams or blockedByDialog.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["mediaId"] = new Dictionary<string, object?> { ["type"] = "string", ["description"] = "Video media bin id whose audio is replaced." },
+                ["replacementId"] = new Dictionary<string, object?>
+                {
+                    ["type"] = new[] { "string", "null" },
+                    ["description"] = "Media bin id providing the replacement audio, or null to clear. Required field.",
+                },
+                ["instanceId"] = InstanceId(),
+            }, ["mediaId", "replacementId"])),
+        Tool("job_status",
+            "Return a job's state { jobId, kind, state: queued|running|completed|failed|cancelled, progress?, step?, warnings?, result?, error? }. Job kinds are mediaImport, mediaRefresh, mediaRelink and export. Absent optional fields are omitted from JSON. progress is a number in 0..1; step is opaque free-form UI stage text that changes as the job proceeds. Terminal jobs have progress 1 and step Done (completed), Failed (failed) or Cancelled (cancelled). warnings is a string array when present. " +
+            "waitSeconds semantics: 0/omitted returns the current state immediately; >0 waits up to that many seconds for the next job change (progress/state change) OR the deadline, NOT necessarily completion, and returns the state then. Callers waiting for completion must loop: call job_status with waitSeconds > 0 and re-poll while state is queued/running. " +
+            "Job ids are process-wide sequential strings j1, j2, … in an in-memory app-session registry (not persisted, not reset or scoped per project): up to 100 entries are retained and the oldest terminal jobs are evicted; active jobs remain queryable across project_new/project_open. get_state.jobs[] lists active jobs only and omits their result/error; job_status is the authoritative shape. Unknown or evicted ids fail itemNotFound. Fails with itemNotFound or invalidParams.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["jobId"] = new Dictionary<string, object?> { ["type"] = "string", ["description"] = "Job id returned by a job-creating tool." },
+                ["waitSeconds"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "number",
+                    ["minimum"] = 0,
+                    ["description"] = "Seconds to wait for a job state change. Default 0.",
+                },
+                ["instanceId"] = InstanceId(),
+            }, ["jobId"])),
+        Tool("job_cancel",
+            "Best-effort request to cancel a queued or running job using the same cancellation and cleanup path as the UI (media probing/measurement stops; an export kills its ffmpeg/qaac processes and deletes partial output and temporary files). Waits up to 5 seconds for a terminal state and returns the resulting job state. A job that finishes during the call may return state completed (or failed) instead of cancelled, so callers must branch on the returned state and verify/clean up output themselves; a normal successful cancel returns state cancelled. Cancelling an already terminal job returns its current state unchanged. Fails with itemNotFound, invalidParams, blockedByDialog or internalError.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["jobId"] = new Dictionary<string, object?> { ["type"] = "string", ["description"] = "Job id to cancel." },
+                ["instanceId"] = InstanceId(),
+            }, ["jobId"])),
+        Tool("export_options",
+            "Return read-only export metadata for this editor. defaults is clean built-in ExportSettings; remembered is the user's remembered last UI export choices (outputPath empty); both use the literal export_start.settings schema (26 flat keys: outputPath, type, mp3BitrateKbps, wavBits, video, container, extraArguments, x265Crf, x265Preset, vp9Crf, vp9Speed, vp9TwoPass, svtAv1Crf, svtAv1Preset, aomAv1Crf, aomAv1Speed, opusBitrateKbps, vorbisQuality, crf, preset, tune, audio, fdkVbr, qaacTvbr, aacBitrateKbps), and export_start.settings patches use the same strict field names. " +
+            "Field applicability: generic crf (0..51), preset and tune apply only to video \"x264\"; \"x265\" uses x265Crf (0..51) and x265Preset; \"vp9\" uses vp9Crf (0..63), vp9Speed (0..8) and vp9TwoPass; \"svtAv1\" uses svtAv1Crf (0..63) and svtAv1Preset (0..13); \"aomAv1\" uses aomAv1Crf (0..63) and aomAv1Speed (0..8). Audio: \"qaac\" uses qaacTvbr (0..127) with aacBitrateKbps (32..512), \"fdk\" uses fdkVbr (1..5), \"opus\" uses opusBitrateKbps (6..512), \"vorbis\" uses vorbisQuality (-1..10), \"mp3\" uses one of mp3Bitrates, \"wav\" uses wavBits (16 or 24). All fields accept their current values/type and are validated even when not selected; outputPath is a path string (empty in defaults/remembered), extraArguments is passed to ffmpeg and parsed/validated. " +
+            "tools values are absolute executable paths when found (ffmpeg, ffprobe, qaac; unavailable keys are omitted). videoEncoders [{ encoder, name, available, minCrf, maxCrf, speeds }] and audioEncoders [{ encoder, name, available, wavBitDepths? }] list encoder ids usable as settings.video/settings.audio (encoder is the id like x264/x265/vp9/svtAv1/aomAv1 or qaac/fdk/opus/vorbis/mp3/wav; name is the underlying library/encoder such as libx264). availability reflects the installed ffmpeg build and qaac; minCrf/maxCrf/speeds/wavBitDepths list allowed values. containers [mp4, mkv], types [video, audioOnly, videoOnly], presets, tunes and mp3Bitrates are the accepted enum/value sets. VP9, Vorbis, FLAC and PCM/WAV exports always use the MKV container. Does not start an export or modify settings.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["instanceId"] = InstanceId(),
+            })),
+        Tool("export_start",
+            "Start an export as an async job in a visible, non-modal Export window using the app's single-export gate, ExportPlan and ExportRunner. Always exports the root project timeline composition (no timelineId argument; an open group timeline does not change the target). Optional range is inclusive { start, end } in root project frames and must be within 0..frameCount-1 with end>=start; omitted exports the whole root timeline. " +
+            "settings is a strict patch merged onto base: base=\"defaults\" (default) starts from clean built-in ExportSettings so leftover UI choices never affect the export; base=\"remembered\" starts from the editor's remembered choices. Use export_options for exact field names, enum values, ranges and encoder-specific field mapping (generic crf/preset/tune apply only to x264). outputPath (or settings.outputPath) is required; relative output paths resolve against the project working directory (project folder, or app working folder when untitled); missing parent directories are created automatically; a directory path fails invalidParams; the extension is normalized by REPLACING whatever extension was supplied with the chosen format's extension (silently, no warning), and result.settings.outputPath is the resolved absolute normalized path. Temporary .avssplice-export-*.avs snapshot scripts are written in the project folder/base folder and removed on completion/failure/cancel. " +
+            "snapshot=true is the default and only supported value, capturing the composition when export_start is called (like the Export dialog); snapshot:false fails invalidParams. overwrite=true allows replacing an existing output file; otherwise targetExists is returned. Before closing any previous terminal Export window or creating a job/window, the snapshot script is compiled/loaded through the preview host so AviSynth syntax/parse errors in custom code return envelope scriptError (not a failed audio-extraction job). " +
+            "Gate/refusals: fails with invalidState while another export job is running (details.jobId) or while a non-terminal Export window is open (e.g. a UI-opened window that has not finished; details.exportWindowOpen=true). A prior completed/failed/cancelled Export window is terminal and is closed automatically before starting; note get_state.jobs lists active jobs only and get_state.blockingDialog is null for non-modal Export windows. Also refused with scriptError/noFrames when the snapshot has generator errors or is empty (envelope errors with details/problems), invalidState when ffmpeg/qaac or a required encoder is unavailable, blockedByDialog while a modal dialog is open. Envelope errors also include invalidParams for bad settings/range/outputPath. " +
+            "A normal call returns ok:true with the job (kind export; optional waitSeconds default 0 starts and returns immediately; >0 waits up to that long for completion). Inspect job.state and job.error.code: runtime export failures are job state failed with error.code operationFailed (or scriptError when an AviSynth script error is detected in the output log) and error.details { outputPath, log }; cancellation is state cancelled and deletes the partial output. Progress/progress step in the job matches the Export window (0..1, opaque step). The window remains open on terminal completion/failure/cancellation for inspection; starting a new export auto-closes it. A running export is an app-session-wide job and continues against its old snapshot if the project is replaced by project_new/project_open. A completed job result is { outputPath, fileName, bytes, startFrame, endFrame, frameCount, durationSeconds, elapsedSeconds, settings }. Cancel with job_cancel.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["settings"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "object",
+                    ["description"] = "Strict ExportSettings patch (fields listed in export_options: outputPath, type, mp3BitrateKbps, wavBits, video, container, extraArguments, x265Crf, x265Preset, vp9Crf, vp9Speed, vp9TwoPass, svtAv1Crf, svtAv1Preset, aomAv1Crf, aomAv1Speed, opusBitrateKbps, vorbisQuality, crf, preset, tune, audio, fdkVbr, qaacTvbr, aacBitrateKbps). Unknown fields and out-of-range values fail invalidParams. Omitted fields come from base.",
+                },
+                ["base"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "string",
+                    ["enum"] = new[] { "defaults", "remembered" },
+                    ["description"] = "Base settings before applying settings patch. Default \"defaults\" (clean built-in defaults).",
+                },
+                ["outputPath"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "string",
+                    ["description"] = "Destination file path override (absolute or relative to project working directory). Extension is replaced with the chosen format's extension; missing parent directories are created automatically; a directory path fails invalidParams.",
+                },
+                ["range"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "object",
+                    ["properties"] = new Dictionary<string, object?>
+                    {
+                        ["start"] = new Dictionary<string, object?> { ["type"] = "integer", ["minimum"] = 0 },
+                        ["end"] = new Dictionary<string, object?> { ["type"] = "integer", ["minimum"] = 0 },
+                    },
+                    ["required"] = new[] { "start", "end" },
+                    ["additionalProperties"] = false,
+                    ["description"] = "Inclusive frame range; end must be >= start and within the timeline.",
+                },
+                ["snapshot"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "Capture the composition snapshot at call time. Default true and only supported value.",
+                },
+                ["overwrite"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "Allow replacing an existing output file. Default false (targetExists).",
+                },
+                ["waitSeconds"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "number",
+                    ["minimum"] = 0,
+                    ["description"] = "Seconds to wait for completion before returning the job state. Default 0.",
+                },
+                ["instanceId"] = InstanceId(),
+            })),
     ];
 
     private static Tool Tool(string name, string description, JsonElement schema) => new()

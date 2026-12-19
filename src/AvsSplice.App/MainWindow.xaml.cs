@@ -570,6 +570,7 @@ public partial class MainWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        _automationJobs.CancelAll();
         StopAutomationServer();
         _autosaveTimer.Stop();
         _settings.Save();
