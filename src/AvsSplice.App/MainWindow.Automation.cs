@@ -10,6 +10,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using AvsSplice.App.Automation;
 using AvsSplice.App.Controls;
 using AvsSplice.Automation.Contracts;
@@ -22,7 +23,9 @@ namespace AvsSplice.App;
 
 public partial class MainWindow
 {
+    private const long AutomationIndicatorLingerMs = 5000;
     private AutomationServer? _automationServer;
+    private DispatcherTimer? _automationIndicatorTimer;
     private bool _automationCliFlag;
     private long _projectRevision;
     private long _viewRevision;
@@ -107,20 +110,50 @@ public partial class MainWindow
         if (AutomationStatus == null) return;
         if (_automationServer is not { } server)
         {
+            StopAutomationIndicatorTimer();
             AutomationStatus.Visibility = Visibility.Collapsed;
             AutomationStatus.Text = "";
             AutomationStatus.ToolTip = null;
             return;
         }
-        int clients = server.ClientCount;
+
+        long now = Environment.TickCount64;
+        bool connected = server.ClientCount > 0;
+        long remainingMs = connected
+            ? 0
+            : AutomationIndicatorLingerMs - (now - server.LastClientActivityTick);
+        bool active = connected || remainingMs > 0;
+        if (active && !connected)
+            ScheduleAutomationIndicatorTimer(remainingMs);
+        else
+            StopAutomationIndicatorTimer();
+
         AutomationStatus.Visibility = Visibility.Visible;
-        AutomationStatus.Text = clients > 0
-            ? $"AI control: attached ({clients})"
-            : "AI control: listening";
-        AutomationStatus.Foreground = clients > 0
+        AutomationStatus.Text = active ? "MCP: active" : "MCP: listening";
+        AutomationStatus.Foreground = active
             ? new SolidColorBrush(Color.FromRgb(0x8B, 0xC3, 0x4A))
             : new SolidColorBrush(Color.FromRgb(0xF7, 0xB6, 0x4B));
-        AutomationStatus.ToolTip = "Local AI automation endpoint is enabled (File → Options). A connected client has full control of the editor.";
+        AutomationStatus.ToolTip = "Local MCP automation endpoint is enabled (File → Options). While active, an MCP client has full control of the editor.";
+    }
+
+    private void ScheduleAutomationIndicatorTimer(long delayMs)
+    {
+        if (_automationIndicatorTimer == null)
+        {
+            _automationIndicatorTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher);
+            _automationIndicatorTimer.Tick += OnAutomationIndicatorTimerTick;
+        }
+        _automationIndicatorTimer.Stop();
+        _automationIndicatorTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1, delayMs) + 10);
+        _automationIndicatorTimer.Start();
+    }
+
+    private void StopAutomationIndicatorTimer() => _automationIndicatorTimer?.Stop();
+
+    private void OnAutomationIndicatorTimerTick(object? sender, EventArgs e)
+    {
+        _automationIndicatorTimer?.Stop();
+        UpdateAutomationIndicator();
     }
 
     private void UpdateAutomationDiscovery() => _automationServer?.UpdateProject(_projectPath, ProjectTitle);

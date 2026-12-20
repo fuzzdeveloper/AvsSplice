@@ -35,8 +35,8 @@ internal sealed class AppSettings
 
     /// <summary>
     /// Opt-in local automation endpoint for AI harnesses. Off by default; enabling it lets a
-    /// connected local client inspect the live editor and render frames (running the project's
-    /// trusted custom code; later phases add editing, files and export).
+    /// connected local client inspect and edit the live editor, manage files/media and run
+    /// exports using the project's trusted custom code and configured tools.
     /// </summary>
     public bool AutomationEnabled { get; set; }
 

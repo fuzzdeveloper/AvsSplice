@@ -105,7 +105,9 @@ Current choices worth preserving, not a feature history or roadmap. Behaviour is
   resolve chroma placement, which costs a GOP decode per overlay on long-GOP media. Pixel
   difference is chroma rounding.
 - External automation is an opt-in, current-user named-pipe endpoint in App plus a separate
-  stdio MCP bridge. Keeping the app endpoint MCP-agnostic lets tests and future transports
+  stdio MCP bridge. The status-bar indicator is binary (`MCP: listening` / `MCP: active`)
+  with a 5-second linger after client activity, since per-call connections make client
+  counts meaningless. Keeping the app endpoint MCP-agnostic lets tests and future transports
   reuse the same JSON commands; discovery files carry only the current-user session token.
 - Automation covers inspection/view control, editing/navigation (`apply_operations`
   including groups, motion keyframes and custom code; history, selection/playhead, group

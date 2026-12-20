@@ -553,7 +553,7 @@ public sealed class BridgeSession
         if (live.Count == 1) return live[0];
         if (live.Count == 0)
             throw new BridgeTargetException(live, "noInstances",
-                "No live AvsSplice instance with the automation endpoint is available. Start AvsSplice with --automation or enable Options → Enable local AI automation endpoint.");
+                "No live AvsSplice instance with the automation endpoint is available. Start AvsSplice with --automation or enable Options → Enable MCP endpoint.");
         throw new BridgeTargetException(live, "ambiguousInstance",
             "Several live AvsSplice instances are available. Pass instanceId or call select_instance first.");
     }

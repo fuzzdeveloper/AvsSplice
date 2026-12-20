@@ -107,13 +107,15 @@
 
         <!-- Status bar -->
         <Border DockPanel.Dock="Bottom" Background="#FF2D2D30" Padding="8,3">
-            <DockPanel>
-                <TextBlock x:Name="StatusRight" DockPanel.Dock="Right" Foreground="#FFDDDDDD" />
-                <TextBlock x:Name="AutomationStatus" DockPanel.Dock="Right" Margin="0,0,14,0"
+            <Grid>
+                <DockPanel>
+                    <TextBlock x:Name="StatusRight" DockPanel.Dock="Right" Foreground="#FFDDDDDD" />
+                    <TextBlock x:Name="StatusText" Foreground="#FFDDDDDD" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+                <TextBlock x:Name="AutomationStatus" HorizontalAlignment="Center" VerticalAlignment="Center"
                            Foreground="#FFF7B64B" FontWeight="SemiBold" Visibility="Collapsed"
                            AutomationProperties.AutomationId="AutomationStatus" />
-                <TextBlock x:Name="StatusText" Foreground="#FFDDDDDD" TextTrimming="CharacterEllipsis" />
-            </DockPanel>
+            </Grid>
         </Border>
 
         <Grid>

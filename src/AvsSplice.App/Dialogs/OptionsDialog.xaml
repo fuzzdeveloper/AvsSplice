@@ -19,9 +19,9 @@
             <TextBlock Text="seconds while there are unsaved changes (0 = off)" VerticalAlignment="Center" Margin="6,0,0,0" />
         </StackPanel>
         <CheckBox x:Name="AutomationEnabledBox" Margin="0,14,0,0"
-                  Content="Enable local AI automation endpoint (named pipe, current user only)" />
+                  Content="Enable MCP endpoint (named pipe, current user only)" />
         <TextBlock TextWrapping="Wrap" Margin="22,4,0,0"
-                   Text="Off by default. While enabled, a connected local client has full control of the editor: it can read the project state, render preview frames and run the project's trusted custom AviSynth code (arbitrary commands, not sandboxed); later phases add editing, import/open/save, export and ffmpeg arguments. A status indicator is shown in the status bar." />
+                   Text="Off by default. While enabled, a connected local client has full control of the editor: it can read and edit the project, capture preview frames, import media, open and save projects, export with extra ffmpeg arguments, and run the project's trusted custom AviSynth code (arbitrary commands, not sandboxed). A status indicator is shown in the status bar." />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
             <Button Content="OK" IsDefault="True" Width="80" Margin="0,0,8,0" Click="OnOk" />
             <Button Content="Cancel" IsCancel="True" Width="80" />

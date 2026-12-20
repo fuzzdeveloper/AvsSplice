@@ -117,6 +117,41 @@ public sealed class AutomationAppTests : IDisposable
     }
 
     [Fact]
+    public void AutomationIndicatorShowsActiveAndLingersAfterClientDisconnect() => OnStaAsync(async () =>
+    {
+        var window = new MainWindow();
+        string folder = Path.Combine(_dir.FullName, "instances");
+        try
+        {
+            SettingsOf(window).SimpleMode = false;
+            SettingsOf(window).AutosaveSeconds = 0;
+            Assert.True(window.StartAutomationServer(folder));
+            var status = (TextBlock)window.FindName("AutomationStatus");
+            Assert.Equal("MCP: listening", status.Text);
+
+            var info = Assert.Single(AutomationDiscoveryStore.ReadAll(folder)).Info;
+            var client = await AutomationClient.ConnectAsync(info);
+            for (int i = 0; i < 200 && status.Text != "MCP: active"; i++) await Task.Delay(10);
+            Assert.Equal("MCP: active", status.Text);
+
+            client.Dispose();
+            var server = Field(window, "_automationServer")!;
+            for (int i = 0; i < 200 && (int)server.GetType().GetProperty("ClientCount")!.GetValue(server)! > 0; i++)
+                await Task.Delay(10);
+            var update = typeof(MainWindow).GetMethod("UpdateAutomationIndicator",
+                BindingFlags.Instance | BindingFlags.NonPublic)!;
+            update.Invoke(window, null);
+            Assert.Equal("MCP: active", status.Text);
+
+            server.GetType().GetField("_lastClientActivityTick",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(server, Environment.TickCount64 - 6000);
+            update.Invoke(window, null);
+            Assert.Equal("MCP: listening", status.Text);
+        }
+        finally { Cleanup(window); }
+    });
+
+    [Fact]
     public void ReadOnlySurfaceWorksOverNamedPipe() => OnStaAsync(async () =>
     {
         var previousTools = Tools.Settings;

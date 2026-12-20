@@ -41,8 +41,9 @@ through editor interfaces; the shell owns project context, undo and coordination
 - Opt-in per-instance named-pipe endpoint (Options toggle or `--automation`), current-user
   only, with a per-session token handshake and discovery record under app data. The app is
   MCP-agnostic; a separate stdio bridge discovers/selects instances and owns MCP tool
-  schemas and image content. A status-bar indicator shows listening/attached state and
-  disabling the option closes connections.
+  schemas and image content. A status-bar indicator shows "MCP: listening" or "MCP: active"
+  (active lingers 5 seconds after the last client connection/activity); disabling the
+  option closes connections.
 - Current automation surface covers inspection/presentation (instance list/select,
   `get_state`, `get_project`, `describe_operations`, `validate_script`, `get_script`,
   `capture_frame`, `set_view`), editing/navigation (`apply_operations` over project

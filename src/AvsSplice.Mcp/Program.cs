@@ -34,7 +34,7 @@ internal static class McpProgram
             },
             ServerInstructions =
                 "AvsSplice is a Windows video editor. This bridge controls a live, visible editor instance. " +
-                "The app endpoint is opt-in (Options → Enable local AI automation endpoint, or launch with --automation). " +
+                "The app endpoint is opt-in (Options → Enable MCP endpoint, or launch with --automation). " +
                 "Available tools cover inspection, presentation, live editing, project control, media and export: list_instances, select_instance, get_state, " +
                 "get_project, describe_operations, validate_script, get_script, capture_frame, set_view, apply_operations, undo, redo, select_items, set_playhead, " +
                 "open_group, close_group, project_new, project_open, project_save, project_save_as, media_import, media_refresh, media_relink, media_remove, " +

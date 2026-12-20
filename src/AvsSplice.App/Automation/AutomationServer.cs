@@ -35,6 +35,7 @@ internal sealed class AutomationServer : IDisposable
     private string _projectTitle;
     private bool _started;
     private bool _disposed;
+    private long _lastClientActivityTick;
 
     public AutomationServer(AutomationService service, string? projectPath, string projectTitle,
         string? instancesFolder = null, string? instanceId = null, string? pipeName = null, string? token = null)
@@ -54,6 +55,7 @@ internal sealed class AutomationServer : IDisposable
     public string InstancesFolder => _instancesFolder;
     public bool IsListening { get; private set; }
     public int ClientCount { get { lock (_lock) return _authenticated.Count; } }
+    public long LastClientActivityTick => Interlocked.Read(ref _lastClientActivityTick);
 
     public event Action? StatusChanged;
 
@@ -214,6 +216,7 @@ internal sealed class AutomationServer : IDisposable
                         {
                             authenticated = true;
                             lock (_lock) _authenticated.Add(stream);
+                            Interlocked.Exchange(ref _lastClientActivityTick, Environment.TickCount64);
                             StatusChanged?.Invoke();
                         }
                         await SendAsync(stream, response);
@@ -239,7 +242,11 @@ internal sealed class AutomationServer : IDisposable
                 if (_authenticated.Remove(stream)) wasAuth = true;
             }
             try { stream.Dispose(); } catch { /* ignore */ }
-            if (wasAuth) StatusChanged?.Invoke();
+            if (wasAuth)
+            {
+                Interlocked.Exchange(ref _lastClientActivityTick, Environment.TickCount64);
+                StatusChanged?.Invoke();
+            }
         }
     }
 
