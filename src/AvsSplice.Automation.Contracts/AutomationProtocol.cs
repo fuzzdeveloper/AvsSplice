@@ -44,6 +44,8 @@ public static class AutomationProtocol
         public const string JobCancel = "job_cancel";
         public const string ExportOptions = "export_options";
         public const string ExportStart = "export_start";
+        public const string AnalyzeBeats = "analyze_beats";
+        public const string GetAudioEnvelope = "get_audio_envelope";
     }
 
     public static class ErrorCodes

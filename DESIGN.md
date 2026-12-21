@@ -46,7 +46,10 @@ through editor interfaces; the shell owns project context, undo and coordination
   option closes connections.
 - Current automation surface covers inspection/presentation (instance list/select,
   `get_state`, `get_project`, `describe_operations`, `validate_script`, `get_script`,
-  `capture_frame`, `set_view`), editing/navigation (`apply_operations` over project
+  `capture_frame`, `set_view`), audio analysis (`analyze_beats` for tempo/beats/bars,
+  multi-band onsets and energy sections; `get_audio_envelope` for bounded peak/RMS
+  buckets and silence intervals, targeting a media item, rendered timeline/group mix or
+  isolated timeline clip mapped into project frames), editing/navigation (`apply_operations` over project
   settings, custom code, timeline fades, main-track clips and groups, overlays, text,
   audio and motion keyframes; `undo`/`redo` with optional `ifRevision`; `select_items`;
   `set_playhead`; `open_group`/`close_group`; `project_new`/`project_open`/`project_save`/

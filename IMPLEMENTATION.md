@@ -90,6 +90,7 @@ not pipe payloads. Native text bounds/canvas measurement is in-process, outside 
 | `Edits.Clipboard.cs` | `TimelineClip`, single-item copy/paste/duplicate, media resolution, fresh group ids/labels and cross-fps rescaling. |
 | `Media/MediaProber.cs` | ffprobe JSON parsing, kind/VFR/range/alpha/audio metadata. |
 | `Media/Waveform.cs` | Peak envelope and ffmpeg extraction. |
+| `Media/AudioAnalysis.cs` | Streaming STFT spectral-flux feature extraction (`ffmpeg` PCM), Ellis DP beat/bar/onset/section analyzer, bounded peak/RMS/silence envelope and timeline clip-mapping helpers. |
 | `Import/AvsImporter.cs` | Symbolic AviSynth+ importer (`AvsLexer`/`AvsParser`/`AvsInterpreter`/`AvsNormalizer`/`AvsProjectBuilder`) turning `.avs` scripts into native editable `Project`s with diagnostics. |
 | `Autosave.cs` | Recovery serialization with absolute media paths, atomic writes, read/discard/prune. |
 
@@ -185,7 +186,7 @@ extracted inspector/bin controls.
 | `MainWindow.CustomCode.cs` | Project/item code targets and undoable Apply/OK commits. |
 | `MainWindow.Export.cs` | Whole-project ExportSource snapshot, modeless dialog and single-window command gate. |
 | `Automation/AutomationServer.cs`, `Automation/AutomationService.cs`, `Automation/AutomationOperationExecutor.cs`, `Automation/AutomationJson.cs`, `MainWindow.Automation.cs`, `MainWindow.AutomationEditor.cs` | Named-pipe listener/discovery/status, UI-thread command adapter, state/capture/view and modal-dialog detection; `apply_operations` catalog validation/execution, atomic/dry-run batch commit, undo/redo, selection/playhead and project lifecycle/save paths. |
-| `Automation/AutomationJobRegistry.cs`, `Automation/AutomationExport.cs`, `MainWindow.AutomationJobs.cs`, `MainWindow.AutomationMedia.cs`, `MainWindow.AutomationExport.cs` | In-memory job registry/polling/cancel; media import/refresh/relink jobs using shared `MeasureItemAsync`; remove/audio replacement; export settings validation/merge and `export_start` orchestration through the single Export window. `Dialogs/ExportDialog.xaml.cs` exposes `PrepareAutomationExport`/`StartPreparedAutomationExport` callbacks and cancel so automation reuses the visible UI path. |
+| `Automation/AutomationJobRegistry.cs`, `Automation/AutomationExport.cs`, `MainWindow.AutomationJobs.cs`, `MainWindow.AutomationMedia.cs`, `MainWindow.AutomationExport.cs`, `MainWindow.AutomationAudio.cs` | In-memory job registry/polling/cancel; media import/refresh/relink jobs using shared `MeasureItemAsync`; remove/audio replacement; export settings validation/merge and `export_start` orchestration through the single Export window; audio beat/onset/section and envelope analysis (`analyze_beats`, `get_audio_envelope`). `Dialogs/ExportDialog.xaml.cs` exposes `PrepareAutomationExport`/`StartPreparedAutomationExport` callbacks and cancel so automation reuses the visible UI path. |
 | `MainWindow.Autosave.cs` | Dirty-only timer, unchanged-write suppression, startup recovery/adoption and discard lifecycle. |
 | `MainWindow.SimpleMode.cs`, `TimingInput.cs` | Mode visibility/guards, UI-only seconds/frame parsing, exact-frame preservation for unchanged rounded displays. |
 | `MainWindow.Theme.cs`, `Themes/EditorControls.xaml`, `Themes/MainWindowDark.xaml` | Dark caption and shared shell/control styles; not application-wide dialog styling. |
@@ -209,8 +210,8 @@ App owns timer, dirty state and prompts.
 Automation commands are serialized onto the WPF UI thread by `AutomationService`.
 `AutomationServer` only handles pipe framing/handshake/discovery and status; project access
 stays in `MainWindow.Automation.cs`, `MainWindow.AutomationEditor.cs`,
-`MainWindow.AutomationMedia.cs`, `MainWindow.AutomationJobs.cs` and
-`MainWindow.AutomationExport.cs`. `get_state`,
+`MainWindow.AutomationMedia.cs`, `MainWindow.AutomationJobs.cs`,
+`MainWindow.AutomationExport.cs` and `MainWindow.AutomationAudio.cs`. `get_state`,
 capture, batch commits and undo/redo flush the 250 ms regeneration timer; project/view
 revisions increment from project replacement, `ProjectChanged`, undo and view interaction
 events. `get_state` converts stored item-local keyframe frames to timeline frames (the
@@ -270,7 +271,7 @@ counters in `Project` (`ReserveExistingIds` seeds from loaded/manual projects in
 | `Preview/PreviewEngine.cs`, `Preview/AudioOutput.cs` | Background host open/fetch, latest-wins scrub, decode-ahead playback, pooled frames and WASAPI audio clock. |
 | `Preview/MediaMeasurer.cs` | Separate host for exact normalized frame counts/indexing. |
 | `Preview/TextBoundsMeasurer.cs`, `Preview/PreviewResize.cs`, `Preview/PreviewSnap.cs` | Actual Subtitle selection bounds/default anchors; pure resize and frame-edge/centre snap geometry. |
-| `Preview/WaveformCache.cs` | Async media/group peak cache; group script hash includes project working directory. |
+| `Preview/WaveformCache.cs`, `Preview/AudioAnalysisCache.cs` | Async media/group peak cache and bounded audio-feature cache for beat/envelope analysis; script hashes include project working directory. |
 | `Dialogs/ProjectSettingsDialog.xaml(.cs)`, `OptionsDialog.xaml(.cs)`, `ModeChoiceDialog.xaml(.cs)` | Format/loader/default duration, tool paths/autosave and initial mode. |
 | `Dialogs/CustomCodeDialog.xaml(.cs)` | Plain-text drafts, project Start/End switching, Apply/OK/Cancel. |
 | `Dialogs/AvsImportReportDialog.xaml(.cs)` | Summary and warning report shown after `File → Import .avs as project…`. |

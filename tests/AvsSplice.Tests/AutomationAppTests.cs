@@ -2734,6 +2734,189 @@ public sealed class AutomationAppTests : IDisposable
         }
     });
 
+    [Fact]
+    public void McpBridgeAnalyzeBeatsAndAudioEnvelopeCoverMediaItemAndTimelineMix() => OnStaAsync(async () =>
+    {
+        if (string.IsNullOrEmpty(Tools.Ffmpeg) || !File.Exists(Tools.Ffmpeg)) return;
+
+        string wavPath = Path.Combine(_dir.FullName, "beat120.wav");
+        WriteBeatWav(wavPath, bpm: 120.0, durationSeconds: 6.0);
+
+        var window = new MainWindow();
+        string folder = Path.Combine(_dir.FullName, "instances-audio");
+        try
+        {
+            SettingsOf(window).SimpleMode = false;
+            SettingsOf(window).AutosaveSeconds = 0;
+
+            var project = new Project();
+            project.Settings.Fps = new Rational(30, 1);
+            project.Settings.SourceLoader = Tools.DefaultSourceLoader(Tools.Ffms2 != null, Tools.Lsmash != null);
+            var audioMedia = new MediaItem
+            {
+                Id = "m1",
+                Path = wavPath,
+                Kind = MediaKind.Audio,
+                Info = new MediaInfo { HasAudio = true, DurationSeconds = 6.0, AudioRate = 44100, AudioChannels = 1 },
+            };
+            project.Media.Add(audioMedia);
+            // 6 seconds (180 frames) of blank video on main track.
+            project.Timeline.Main.Add(new Segment { Id = "s1", BlankColor = 0x101010, In = 0, Out = 179 });
+            // Audio clip starts at timeline frame 60 (2 s), uses source frames [15..134] (4 s -> timeline frames 60..179).
+            project.Timeline.Audio.Add(new AudioClip
+            {
+                Id = "a1",
+                MediaId = "m1",
+                Start = 60,
+                In = 15,
+                Out = 134,
+                Lane = 0,
+                Volume = 1.0,
+            });
+            project.Timeline.Texts.Add(new TextItem { Id = "t1", Text = "Beat", Start = 60, Length = 30 });
+
+            UseProject(window, project, Path.Combine(_dir.FullName, "beats.avsproj"));
+            Assert.True(window.StartAutomationServer(folder));
+            var bridge = new BridgeSession(folder);
+
+            // 1. Analyze media bin item directly.
+            var mediaBeats = ParseEnvelope(await bridge.CallToolAsync("analyze_beats", Args(
+                ("mediaId", "m1"),
+                ("includeOnsets", true),
+                ("onsetBand", "low"),
+                ("includeSections", true))));
+            Assert.True(mediaBeats.GetProperty("ok").GetBoolean());
+            var mediaData = mediaBeats.GetProperty("data");
+            Assert.Equal("media", mediaData.GetProperty("target").GetProperty("kind").GetString());
+            Assert.True(mediaData.GetProperty("hasSignal").GetBoolean());
+            Assert.InRange(mediaData.GetProperty("bpm").GetDouble(), 117.0, 123.0);
+            Assert.True(mediaData.GetProperty("beats").GetArrayLength() >= 10);
+            Assert.True(mediaData.GetProperty("onsets").GetArrayLength() >= 8);
+            Assert.True(mediaData.GetProperty("sections").GetArrayLength() >= 1);
+
+            // 2. Analyze specific AudioClip on timeline -> beats mapped into timeline frames [60..179].
+            var clipBeats = ParseEnvelope(await bridge.CallToolAsync("analyze_beats", Args(
+                ("timelineId", "root"),
+                ("itemId", "a1"))));
+            Assert.True(clipBeats.GetProperty("ok").GetBoolean());
+            var clipData = clipBeats.GetProperty("data");
+            Assert.Equal("audio", clipData.GetProperty("target").GetProperty("kind").GetString());
+            Assert.Equal("a1", clipData.GetProperty("target").GetProperty("itemId").GetString());
+            Assert.Equal(60, clipData.GetProperty("rangeStartFrame").GetInt32());
+            Assert.Equal(179, clipData.GetProperty("rangeEndFrame").GetInt32());
+            var clipBeatFrames = clipData.GetProperty("beats").EnumerateArray()
+                .Select(b => b.GetProperty("frame").GetInt32()).ToList();
+            Assert.True(clipBeatFrames.Count >= 6);
+            Assert.All(clipBeatFrames, f => Assert.InRange(f, 60, 179));
+
+            // 3. Envelope on media item and on audio clip.
+            var envRes = ParseEnvelope(await bridge.CallToolAsync("get_audio_envelope", Args(
+                ("mediaId", "m1"),
+                ("startFrame", 0),
+                ("endFrame", 89),
+                ("maxBuckets", 30))));
+            Assert.True(envRes.GetProperty("ok").GetBoolean());
+            var envData = envRes.GetProperty("data");
+            Assert.True(envData.GetProperty("hasSignal").GetBoolean());
+            Assert.True(envData.GetProperty("buckets").GetArrayLength() <= 30);
+            Assert.True(envData.GetProperty("overallPeak").GetDouble() > 0.3);
+
+            // 4. Whole-timeline mix envelope & beats (only if AviSynth + source plugin are available for ffmpeg -f avisynth).
+            if (StartupRequirements.AvisynthAvailable() && (Tools.Ffms2 ?? Tools.Lsmash) != null)
+            {
+                var mixEnv = ParseEnvelope(await bridge.CallToolAsync("get_audio_envelope", Args(
+                    ("timelineId", "root"),
+                    ("maxBuckets", 60),
+                    ("silenceThresholdDb", -40.0),
+                    ("minSilenceSeconds", 0.5))));
+                Assert.True(mixEnv.GetProperty("ok").GetBoolean());
+                var mixEnvData = mixEnv.GetProperty("data");
+                Assert.Equal("timeline", mixEnvData.GetProperty("target").GetProperty("kind").GetString());
+                Assert.True(mixEnvData.GetProperty("hasSignal").GetBoolean());
+                // Leading 60 frames (2 s) before the audio clip starts at frame 60 must be detected as silence.
+                var silences = mixEnvData.GetProperty("silences").EnumerateArray().ToList();
+                Assert.Contains(silences, s => s.GetProperty("startFrame").GetInt32() <= 2 && s.GetProperty("endFrame").GetInt32() >= 55);
+
+                var mixBeats = ParseEnvelope(await bridge.CallToolAsync("analyze_beats", Args(
+                    ("timelineId", "root"))));
+                Assert.True(mixBeats.GetProperty("ok").GetBoolean());
+                Assert.InRange(mixBeats.GetProperty("data").GetProperty("bpm").GetDouble(), 116.0, 124.0);
+            }
+
+            // 5. Validation & error cases.
+            var conflict = await bridge.CallToolAsync("analyze_beats", Args(("mediaId", "m1"), ("timelineId", "root")));
+            Assert.True(conflict.IsError);
+            Assert.Equal("invalidParams", ParseEnvelope(conflict).GetProperty("error").GetProperty("code").GetString());
+
+            var missingMedia = await bridge.CallToolAsync("analyze_beats", Args(("mediaId", "m999")));
+            Assert.True(missingMedia.IsError);
+            Assert.Equal("itemNotFound", ParseEnvelope(missingMedia).GetProperty("error").GetProperty("code").GetString());
+
+            var missingTimeline = await bridge.CallToolAsync("analyze_beats", Args(("timelineId", "g999")));
+            Assert.True(missingTimeline.IsError);
+            Assert.Equal("timelineNotFound", ParseEnvelope(missingTimeline).GetProperty("error").GetProperty("code").GetString());
+
+            var missingItem = await bridge.CallToolAsync("analyze_beats", Args(("timelineId", "root"), ("itemId", "a999")));
+            Assert.True(missingItem.IsError);
+            Assert.Equal("itemNotFound", ParseEnvelope(missingItem).GetProperty("error").GetProperty("code").GetString());
+
+            var textItem = await bridge.CallToolAsync("analyze_beats", Args(("timelineId", "root"), ("itemId", "t1")));
+            Assert.True(textItem.IsError);
+            Assert.Equal("invalidParams", ParseEnvelope(textItem).GetProperty("error").GetProperty("code").GetString());
+
+            var badRange = await bridge.CallToolAsync("get_audio_envelope", Args(("mediaId", "m1"), ("startFrame", 50), ("endFrame", 10)));
+            Assert.True(badRange.IsError);
+            Assert.Equal("invalidParams", ParseEnvelope(badRange).GetProperty("error").GetProperty("code").GetString());
+
+            var badBpm = await bridge.CallToolAsync("analyze_beats", Args(("mediaId", "m1"), ("minBpm", 150), ("maxBpm", 100)));
+            Assert.True(badBpm.IsError);
+            Assert.Equal("invalidParams", ParseEnvelope(badBpm).GetProperty("error").GetProperty("code").GetString());
+        }
+        finally
+        {
+            Cleanup(window);
+        }
+    });
+
+    private static void WriteBeatWav(string path, double bpm, double durationSeconds)
+    {
+        const int sampleRate = 44100;
+        int totalSamples = (int)Math.Round(durationSeconds * sampleRate);
+        var pcm = new short[totalSamples];
+        double period = 60.0 / bpm;
+        for (double t = 0.0; t < durationSeconds - 0.05; t += period)
+        {
+            int start = (int)Math.Round(t * sampleRate);
+            int len = Math.Min((int)(0.09 * sampleRate), totalSamples - start);
+            for (int i = 0; i < len; i++)
+            {
+                double dt = (double)i / sampleRate;
+                double env = Math.Exp(-dt * 32.0);
+                double freq = 55.0 + 90.0 * Math.Exp(-dt * 35.0);
+                double s = 0.85 * env * Math.Sin(2.0 * Math.PI * freq * dt);
+                if (i < 200) s += 0.35 * (1.0 - i / 200.0) * Math.Sin(2.0 * Math.PI * 1800.0 * dt);
+                pcm[start + i] = (short)Math.Clamp((int)Math.Round(s * 32767.0), short.MinValue, short.MaxValue);
+            }
+        }
+        using var fs = File.Create(path);
+        using var bw = new BinaryWriter(fs);
+        int dataBytes = pcm.Length * 2;
+        bw.Write("RIFF"u8);
+        bw.Write(36 + dataBytes);
+        bw.Write("WAVE"u8);
+        bw.Write("fmt "u8);
+        bw.Write(16);
+        bw.Write((short)1); // PCM
+        bw.Write((short)1); // mono
+        bw.Write(sampleRate);
+        bw.Write(sampleRate * 2);
+        bw.Write((short)2);
+        bw.Write((short)16);
+        bw.Write("data"u8);
+        bw.Write(dataBytes);
+        foreach (short sample in pcm) bw.Write(sample);
+    }
+
     private static (string Id, int Start, int End, int Length, int BlankColor) SegmentTuple(SegmentState s) =>
         (s.Id, s.Start, s.End, s.Length, Convert.ToInt32(s.BlankColor!.TrimStart('#'), 16));
 

@@ -35,10 +35,11 @@ internal static class McpProgram
             ServerInstructions =
                 "AvsSplice is a Windows video editor. This bridge controls a live, visible editor instance. " +
                 "The app endpoint is opt-in (Options → Enable MCP endpoint, or launch with --automation). " +
-                "Available tools cover inspection, presentation, live editing, project control, media and export: list_instances, select_instance, get_state, " +
+                "Available tools cover inspection, presentation, audio analysis, live editing, project control, media and export: list_instances, select_instance, get_state, " +
                 "get_project, describe_operations, validate_script, get_script, capture_frame, set_view, apply_operations, undo, redo, select_items, set_playhead, " +
                 "open_group, close_group, project_new, project_open, project_save, project_save_as, media_import, media_refresh, media_relink, media_remove, " +
-                "media_set_audio_replacement, job_status, job_cancel, export_options and export_start. " +
+                "media_set_audio_replacement, job_status, job_cancel, export_options, export_start, analyze_beats and get_audio_envelope. " +
+                "analyze_beats detects BPM, beat/bar frames, optional band-filtered onsets and energy sections for a media item, timeline mix or individual audio/main clip (mapped directly to project frames for beat-synced editing); get_audio_envelope returns bounded peak/RMS loudness buckets and silence intervals. " +
                 "describe_operations returns the operation catalog/schema for apply_operations; it does not execute changes (use compact:true to list, or operation:\"<name>\" for one full schema without repeating shared conventions). " +
                 "apply_operations edits main-track clips, groups (create/ungroup), overlays, text, audio, motion keyframes, custom code, project settings and timeline fades, and supports dryRun, atomic rollback and an ifRevision guard. " +
                 "open_group and close_group navigate group timelines. media_import/media_refresh/media_relink are asynchronous job tools (default waitSeconds 15); media_remove/media_set_audio_replacement are synchronous. export_options lists export settings/tools/encoders; export_start starts an export job in the visible Export window (always the root project timeline) using the single-export gate (default waitSeconds 0); job_status/job_cancel manage all jobs. " +

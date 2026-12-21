@@ -273,6 +273,7 @@ public sealed class AutomationContractTests : IDisposable
             "project_new", "project_open", "project_save", "project_save_as",
             "media_import", "media_refresh", "media_relink", "media_remove", "media_set_audio_replacement",
             "job_status", "job_cancel", "export_options", "export_start",
+            "analyze_beats", "get_audio_envelope",
         ], names);
         Assert.All(AutomationTools.All(), t => Assert.Equal(JsonValueKind.Object, t.InputSchema.ValueKind));
         Assert.All(AutomationTools.All(), t =>
@@ -342,6 +343,23 @@ public sealed class AutomationContractTests : IDisposable
         Assert.Contains("targetExists", exportStart.Description);
         Assert.Contains("single-export gate", exportStart.Description);
         Assert.Contains("default", exportStart.Description);
+
+        var analyzeBeatsProps = AutomationTools.All().Single(t => t.Name == "analyze_beats").InputSchema.GetProperty("properties");
+        foreach (string property in new[]
+        {
+            "mediaId", "timelineId", "itemId", "startFrame", "endFrame",
+            "minBpm", "maxBpm", "bpmHint", "beatsPerBar", "downbeatOffset",
+            "includeOnsets", "onsetBand", "minOnsetStrength", "includeSections", "instanceId",
+        })
+            Assert.True(analyzeBeatsProps.TryGetProperty(property, out _), property);
+
+        var envelopeProps = AutomationTools.All().Single(t => t.Name == "get_audio_envelope").InputSchema.GetProperty("properties");
+        foreach (string property in new[]
+        {
+            "mediaId", "timelineId", "itemId", "startFrame", "endFrame",
+            "bucketFrames", "maxBuckets", "silenceThresholdDb", "minSilenceSeconds", "instanceId",
+        })
+            Assert.True(envelopeProps.TryGetProperty(property, out _), property);
 
         var getState = AutomationTools.All().Single(t => t.Name == "get_state");
         Assert.Contains("project.path is null while the project is untitled", getState.Description);

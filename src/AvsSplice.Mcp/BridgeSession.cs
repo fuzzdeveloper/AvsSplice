@@ -66,7 +66,9 @@ public sealed class BridgeSession
                 "job_cancel" => await JobCancelAsync(args, cancellationToken).ConfigureAwait(false),
                 "export_options" => await ForwardSimpleAsync(args, AutomationProtocol.Methods.ExportOptions, null, cancellationToken).ConfigureAwait(false),
                 "export_start" => await ExportStartAsync(args, cancellationToken).ConfigureAwait(false),
-                _ => ErrorResult("unknownTool", $"Unknown tool '{name}'. Available tools: list_instances, select_instance, get_state, get_project, describe_operations, validate_script, get_script, capture_frame, set_view, apply_operations, undo, redo, select_items, set_playhead, open_group, close_group, project_new, project_open, project_save, project_save_as, media_import, media_refresh, media_relink, media_remove, media_set_audio_replacement, job_status, job_cancel, export_options, export_start."),
+                "analyze_beats" => await AnalyzeBeatsAsync(args, cancellationToken).ConfigureAwait(false),
+                "get_audio_envelope" => await GetAudioEnvelopeAsync(args, cancellationToken).ConfigureAwait(false),
+                _ => ErrorResult("unknownTool", $"Unknown tool '{name}'. Available tools: list_instances, select_instance, get_state, get_project, describe_operations, validate_script, get_script, capture_frame, set_view, apply_operations, undo, redo, select_items, set_playhead, open_group, close_group, project_new, project_open, project_save, project_save_as, media_import, media_refresh, media_relink, media_remove, media_set_audio_replacement, job_status, job_cancel, export_options, export_start, analyze_beats, get_audio_envelope."),
             };
         }
         catch (ToolArgumentException ex)
@@ -412,6 +414,50 @@ public sealed class BridgeSession
         if (overwrite != null) payload["overwrite"] = overwrite;
         if (waitSeconds != null) payload["waitSeconds"] = waitSeconds;
         return await ForwardAsync(instanceId, AutomationProtocol.Methods.ExportStart, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> AnalyzeBeatsAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown(
+            "mediaId", "timelineId", "itemId", "startFrame", "endFrame",
+            "minBpm", "maxBpm", "bpmHint", "beatsPerBar", "downbeatOffset",
+            "includeOnsets", "onsetBand", "minOnsetStrength", "includeSections", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        var payload = new Dictionary<string, object?>();
+        if (args.OptionalString("mediaId") is { } mediaId) payload["mediaId"] = mediaId;
+        if (args.OptionalString("timelineId") is { } timelineId) payload["timelineId"] = timelineId;
+        if (args.OptionalString("itemId") is { } itemId) payload["itemId"] = itemId;
+        if (args.OptionalInt("startFrame", minimum: 0) is { } startFrame) payload["startFrame"] = startFrame;
+        if (args.OptionalInt("endFrame", minimum: 0) is { } endFrame) payload["endFrame"] = endFrame;
+        if (args.OptionalNumber("minBpm", minimum: 30) is { } minBpm) payload["minBpm"] = minBpm;
+        if (args.OptionalNumber("maxBpm", minimum: 31) is { } maxBpm) payload["maxBpm"] = maxBpm;
+        if (args.OptionalNumber("bpmHint", minimum: 30) is { } bpmHint) payload["bpmHint"] = bpmHint;
+        if (args.OptionalInt("beatsPerBar", minimum: 1) is { } beatsPerBar) payload["beatsPerBar"] = beatsPerBar;
+        if (args.OptionalInt("downbeatOffset", minimum: 0) is { } downbeatOffset) payload["downbeatOffset"] = downbeatOffset;
+        if (args.OptionalBool("includeOnsets") is { } includeOnsets) payload["includeOnsets"] = includeOnsets;
+        if (args.OptionalString("onsetBand") is { } onsetBand) payload["onsetBand"] = onsetBand;
+        if (args.OptionalNumber("minOnsetStrength", minimum: 0.01) is { } minOnsetStrength) payload["minOnsetStrength"] = minOnsetStrength;
+        if (args.OptionalBool("includeSections") is { } includeSections) payload["includeSections"] = includeSections;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.AnalyzeBeats, payload, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CallToolResult> GetAudioEnvelopeAsync(ToolArguments args, CancellationToken ct)
+    {
+        args.RejectUnknown(
+            "mediaId", "timelineId", "itemId", "startFrame", "endFrame",
+            "bucketFrames", "maxBuckets", "silenceThresholdDb", "minSilenceSeconds", "instanceId");
+        string? instanceId = args.OptionalString("instanceId");
+        var payload = new Dictionary<string, object?>();
+        if (args.OptionalString("mediaId") is { } mediaId) payload["mediaId"] = mediaId;
+        if (args.OptionalString("timelineId") is { } timelineId) payload["timelineId"] = timelineId;
+        if (args.OptionalString("itemId") is { } itemId) payload["itemId"] = itemId;
+        if (args.OptionalInt("startFrame", minimum: 0) is { } startFrame) payload["startFrame"] = startFrame;
+        if (args.OptionalInt("endFrame", minimum: 0) is { } endFrame) payload["endFrame"] = endFrame;
+        if (args.OptionalInt("bucketFrames", minimum: 1) is { } bucketFrames) payload["bucketFrames"] = bucketFrames;
+        if (args.OptionalInt("maxBuckets", minimum: 1) is { } maxBuckets) payload["maxBuckets"] = maxBuckets;
+        if (args.OptionalNumber("silenceThresholdDb", minimum: -96) is { } silenceThresholdDb) payload["silenceThresholdDb"] = silenceThresholdDb;
+        if (args.OptionalNumber("minSilenceSeconds", minimum: 0.02) is { } minSilenceSeconds) payload["minSilenceSeconds"] = minSilenceSeconds;
+        return await ForwardAsync(instanceId, AutomationProtocol.Methods.GetAudioEnvelope, payload, ct).ConfigureAwait(false);
     }
 
     private async Task<CallToolResult> CaptureFrameAsync(ToolArguments args, CancellationToken ct)

@@ -4,6 +4,7 @@
 using System.Text.Json;
 using System.Windows.Threading;
 using AvsSplice.Automation.Contracts;
+using AvsSplice.Core.Media;
 
 namespace AvsSplice.App.Automation;
 
@@ -372,6 +373,90 @@ internal sealed class AutomationService
                 return ToElement(await _window.AutomationExportStartAsync(settings, baseMode, outputPath,
                     range, snapshot, overwrite, waitSeconds, cancellationToken).ConfigureAwait(true));
             }
+            case AutomationProtocol.Methods.AnalyzeBeats:
+            {
+                RejectUnknownParams(parameters,
+                    "mediaId", "timelineId", "itemId", "startFrame", "endFrame",
+                    "minBpm", "maxBpm", "bpmHint", "beatsPerBar", "downbeatOffset",
+                    "includeOnsets", "onsetBand", "minOnsetStrength", "includeSections");
+                string? mediaId = OptionalString(parameters, "mediaId");
+                string? timelineId = OptionalString(parameters, "timelineId");
+                string? itemId = OptionalString(parameters, "itemId");
+                int? startFrame = OptionalNullableInt(parameters, "startFrame", minimum: 0);
+                int? endFrame = OptionalNullableInt(parameters, "endFrame", minimum: 0);
+                double minBpm = OptionalDouble(parameters, "minBpm", 60.0, minimum: 30.0, maximum: 290.0);
+                double maxBpm = OptionalDouble(parameters, "maxBpm", 180.0, minimum: 31.0, maximum: 300.0);
+                if (maxBpm <= minBpm)
+                    throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                        $"maxBpm ({maxBpm}) must be greater than minBpm ({minBpm}).");
+                double? bpmHint = OptionalNullableDouble(parameters, "bpmHint", minimum: 30.0, maximum: 300.0);
+                int beatsPerBar = OptionalInt(parameters, "beatsPerBar", 4, minimum: 1);
+                if (beatsPerBar > 16)
+                    throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                        "beatsPerBar must be between 1 and 16.");
+                int? downbeatOffset = OptionalNullableInt(parameters, "downbeatOffset", minimum: 0);
+                if (downbeatOffset is int dbo && dbo >= beatsPerBar)
+                    throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                        $"downbeatOffset ({dbo}) must be < beatsPerBar ({beatsPerBar}).");
+                bool includeOnsets = OptionalBool(parameters, "includeOnsets") ?? false;
+                string? onsetBandStr = OptionalString(parameters, "onsetBand");
+                OnsetBand onsetBand = (onsetBandStr?.Trim().ToLowerInvariant()) switch
+                {
+                    null or "all" => OnsetBand.All,
+                    "low" => OnsetBand.Low,
+                    "mid" => OnsetBand.Mid,
+                    "high" => OnsetBand.High,
+                    _ => throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                        $"Unknown onsetBand '{onsetBandStr}'. Use all, low, mid or high."),
+                };
+                double minOnsetStrength = OptionalDouble(parameters, "minOnsetStrength", 0.30, minimum: 0.01, maximum: 1.0);
+                bool includeSections = OptionalBool(parameters, "includeSections") ?? false;
+
+                var options = new BeatAnalysisOptions
+                {
+                    MinBpm = minBpm,
+                    MaxBpm = maxBpm,
+                    BpmHint = bpmHint,
+                    BeatsPerBar = beatsPerBar,
+                    DownbeatOffset = downbeatOffset,
+                    IncludeOnsets = includeOnsets,
+                    OnsetBand = onsetBand,
+                    MinOnsetStrength = minOnsetStrength,
+                    IncludeSections = includeSections,
+                };
+                return ToElement(await _window.AutomationAnalyzeBeatsAsync(
+                    mediaId, timelineId, itemId, startFrame, endFrame, options, cancellationToken)
+                    .ConfigureAwait(true));
+            }
+            case AutomationProtocol.Methods.GetAudioEnvelope:
+            {
+                RejectUnknownParams(parameters,
+                    "mediaId", "timelineId", "itemId", "startFrame", "endFrame",
+                    "bucketFrames", "maxBuckets", "silenceThresholdDb", "minSilenceSeconds");
+                string? mediaId = OptionalString(parameters, "mediaId");
+                string? timelineId = OptionalString(parameters, "timelineId");
+                string? itemId = OptionalString(parameters, "itemId");
+                int? startFrame = OptionalNullableInt(parameters, "startFrame", minimum: 0);
+                int? endFrame = OptionalNullableInt(parameters, "endFrame", minimum: 0);
+                int? bucketFrames = OptionalNullableInt(parameters, "bucketFrames", minimum: 1);
+                int maxBuckets = OptionalInt(parameters, "maxBuckets", 200, minimum: 1);
+                if (maxBuckets > 1000)
+                    throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                        "maxBuckets must be between 1 and 1000.");
+                double silenceThresholdDb = OptionalDouble(parameters, "silenceThresholdDb", -45.0, minimum: -96.0, maximum: 0.0);
+                double minSilenceSeconds = OptionalDouble(parameters, "minSilenceSeconds", 0.25, minimum: 0.02, maximum: 600.0);
+
+                var options = new EnvelopeOptions
+                {
+                    BucketFrames = bucketFrames,
+                    MaxBuckets = maxBuckets,
+                    SilenceThresholdDb = silenceThresholdDb,
+                    MinSilenceSeconds = minSilenceSeconds,
+                };
+                return ToElement(await _window.AutomationGetAudioEnvelopeAsync(
+                    mediaId, timelineId, itemId, startFrame, endFrame, options, cancellationToken)
+                    .ConfigureAwait(true));
+            }
             default:
                 throw new AutomationCommandException(AutomationProtocol.ErrorCodes.UnknownMethod,
                     $"Unknown automation method '{method}'.", new { method });
@@ -477,6 +562,30 @@ internal sealed class AutomationService
                 $"{name} must be a finite number of seconds.");
         if (n < 0)
             throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, $"{name} must be >= 0.");
+        return n;
+    }
+
+    private static int? OptionalNullableInt(JsonElement? parameters, string name, int minimum)
+    {
+        if (!TryProperty(parameters, name, out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        if (v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out int n))
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, $"{name} must be an integer.");
+        if (n < minimum)
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, $"{name} must be >= {minimum}.");
+        return n;
+    }
+
+    private static double OptionalDouble(JsonElement? parameters, string name, double fallback, double minimum, double maximum) =>
+        OptionalNullableDouble(parameters, name, minimum, maximum) ?? fallback;
+
+    private static double? OptionalNullableDouble(JsonElement? parameters, string name, double minimum, double maximum)
+    {
+        if (!TryProperty(parameters, name, out var v) || v.ValueKind == JsonValueKind.Null) return null;
+        if (v.ValueKind != JsonValueKind.Number || !v.TryGetDouble(out double n) || !double.IsFinite(n))
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams, $"{name} must be a finite number.");
+        if (n < minimum || n > maximum)
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                $"{name} must be between {minimum} and {maximum}.");
         return n;
     }
 }

@@ -604,6 +604,168 @@ public static class AutomationTools
                 },
                 ["instanceId"] = InstanceId(),
             })),
+        Tool("analyze_beats",
+            "Analyze audio rhythm using multi-band spectral flux and dynamic-programming beat tracking to return exact project frame coordinates for syncing edits to musical beats. " +
+            "Works reliably even on heavily compressed/limited music where raw amplitude waveforms look flat. Results are cached per file or generated timeline script so re-querying ranges or parameters does not re-run ffmpeg. " +
+            "Target selection (mutually exclusive): pass mediaId to analyze a media bin item (respects audioReplacementId; returns source-relative frames at settings.fps), OR pass timelineId (\"root\" or a group id; omitted defaults to the active timeline) with optional itemId. " +
+            "When itemId is omitted, analyzes the rendered audio mix of timelineId via AviSynth; when itemId names an audio clip or main-track segment on that timeline, analyzes that clip's audio in isolation and maps beats directly into timeline frames (accounting for clip Start, In/Out trim, Speed and Loops; effective BPM scales with Speed). Overlay/text itemIds and image mediaIds fail invalidParams; silent clips/videos return hasSignal=false with empty beats. " +
+            "Returns { target, fps, durationSeconds, totalFrames, rangeStartFrame, rangeEndFrame, hasSignal, bpm, bpmConfidence, alternateBpms, beatsPerBar, beats[], onsets?, sections?, revisions }. " +
+            "Each beat is { index, bar, beatInBar, frame, time, strength, isDownbeat }: bar is 1-based (0 for pickup beats before the first bar), beatInBar is 1..beatsPerBar, frame is the exact integer project frame at settings.fps (avoids cumulative rounding drift across long tracks), and strength is 0..1. " +
+            "Editing alignment note: hard cuts, overlays, text and motion keyframes align directly on beat.frame; in AvsSplice dissolves overlap neighbouring main segments, so centre a dissolve around beat.frame if you want its midpoint on the beat. " +
+            "Fails with invalidParams, itemNotFound, timelineNotFound, fileNotFound, scriptError, noFrames, invalidState (missing ffmpeg) or operationFailed.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["mediaId"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "string",
+                    ["description"] = "Media bin id to analyze in source-relative project frames (cannot be combined with timelineId or itemId).",
+                },
+                ["timelineId"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "string",
+                    ["description"] = "\"root\" or a group id; omitted (when mediaId is omitted) defaults to the active timeline.",
+                },
+                ["itemId"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "string",
+                    ["description"] = "Optional audio clip id or main-track segment id inside timelineId to analyze in isolation with results mapped to timeline frames.",
+                },
+                ["startFrame"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "integer",
+                    ["minimum"] = 0,
+                    ["description"] = "Optional inclusive start frame filter (source-relative for mediaId, timeline frames for timelineId/itemId).",
+                },
+                ["endFrame"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "integer",
+                    ["minimum"] = 0,
+                    ["description"] = "Optional inclusive end frame filter (must be >= startFrame).",
+                },
+                ["minBpm"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "number",
+                    ["minimum"] = 30,
+                    ["maximum"] = 290,
+                    ["description"] = "Minimum tempo search bound in BPM. Default 60.",
+                },
+                ["maxBpm"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "number",
+                    ["minimum"] = 31,
+                    ["maximum"] = 300,
+                    ["description"] = "Maximum tempo search bound in BPM (must be > minBpm). Default 180.",
+                },
+                ["bpmHint"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "number",
+                    ["minimum"] = 30,
+                    ["maximum"] = 300,
+                    ["description"] = "Optional expected BPM to bias tempo tracking and disambiguate half-time vs double-time (e.g. 70 vs 140 BPM).",
+                },
+                ["beatsPerBar"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "integer",
+                    ["minimum"] = 1,
+                    ["maximum"] = 16,
+                    ["description"] = "Beats per musical bar for downbeat grouping (1..16). Default 4.",
+                },
+                ["downbeatOffset"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "integer",
+                    ["minimum"] = 0,
+                    ["description"] = "Optional explicit beat index offset (0..beatsPerBar-1) to override automatic bar-1 downbeat detection.",
+                },
+                ["includeOnsets"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "Include detected transient onsets (for off-beat hits, snare fills, claps or SFX impacts). Default false.",
+                },
+                ["onsetBand"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "string",
+                    ["enum"] = new[] { "all", "low", "mid", "high" },
+                    ["description"] = "Frequency band for onsets when includeOnsets=true: all (broadband), low (kick/bass ~22-150 Hz), mid (snare/vocals ~170-2500 Hz), high (hi-hats/percussion ~2500-10000 Hz). Default \"all\".",
+                },
+                ["minOnsetStrength"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "number",
+                    ["minimum"] = 0.01,
+                    ["maximum"] = 1.0,
+                    ["description"] = "Minimum normalized onset strength (0.01..1.0) when includeOnsets=true. Default 0.30.",
+                },
+                ["includeSections"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "Include coarse energy/novelty section boundaries (intro, verse, drop/chorus, breakdown, outro) snapped to beats. Default false.",
+                },
+                ["instanceId"] = InstanceId(),
+            })),
+        Tool("get_audio_envelope",
+            "Return a bounded peak/RMS loudness envelope and detected silence intervals in project frame coordinates for a media bin item, a timeline/group audio mix, or a single audio/main clip. " +
+            "Shares the same target rules and feature cache as analyze_beats: pass mediaId (source-relative frames) OR timelineId (default active timeline) with optional itemId (timeline frames, accounting for Start, In/Out, Speed and Loops). " +
+            "Buckets are automatically bounded to at most maxBuckets (default 200, max 1000) so long tracks never flood context; pass startFrame/endFrame and bucketFrames=1 to inspect a short window at exact per-frame resolution. " +
+            "Returns { target, fps, durationSeconds, totalFrames, rangeStartFrame, rangeEndFrame, hasSignal, bucketFrames, overallPeak, overallRmsDb, buckets[{ startFrame, endFrame, startTime, peak, rms, rmsDb }], silences[{ startFrame, endFrame, startTime, endTime, durationSeconds }], revisions }. " +
+            "Useful for cutting dialogue pauses, finding exact music fade-in/out frames, verifying audio ducking levels, or spotting isolated impacts. " +
+            "Fails with invalidParams, itemNotFound, timelineNotFound, fileNotFound, scriptError, noFrames, invalidState (missing ffmpeg) or operationFailed.",
+            Schema(new Dictionary<string, object?>
+            {
+                ["mediaId"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "string",
+                    ["description"] = "Media bin id to inspect in source-relative project frames (cannot be combined with timelineId or itemId).",
+                },
+                ["timelineId"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "string",
+                    ["description"] = "\"root\" or a group id; omitted (when mediaId is omitted) defaults to the active timeline.",
+                },
+                ["itemId"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "string",
+                    ["description"] = "Optional audio clip id or main-track segment id inside timelineId to inspect in timeline frame coordinates.",
+                },
+                ["startFrame"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "integer",
+                    ["minimum"] = 0,
+                    ["description"] = "Optional inclusive start frame.",
+                },
+                ["endFrame"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "integer",
+                    ["minimum"] = 0,
+                    ["description"] = "Optional inclusive end frame (must be >= startFrame).",
+                },
+                ["bucketFrames"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "integer",
+                    ["minimum"] = 1,
+                    ["description"] = "Optional desired bucket width in project frames (>= 1); automatically widened if needed to stay within maxBuckets.",
+                },
+                ["maxBuckets"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "integer",
+                    ["minimum"] = 1,
+                    ["maximum"] = 1000,
+                    ["description"] = "Maximum number of envelope buckets to return (1..1000). Default 200.",
+                },
+                ["silenceThresholdDb"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "number",
+                    ["minimum"] = -96,
+                    ["maximum"] = 0,
+                    ["description"] = "RMS loudness threshold in dBFS below which audio counts as silent (-96..0). Default -45.",
+                },
+                ["minSilenceSeconds"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "number",
+                    ["minimum"] = 0.02,
+                    ["maximum"] = 600,
+                    ["description"] = "Minimum continuous silent duration in seconds to report in silences[]. Default 0.25.",
+                },
+                ["instanceId"] = InstanceId(),
+            })),
     ];
 
     private static Tool Tool(string name, string description, JsonElement schema) => new()

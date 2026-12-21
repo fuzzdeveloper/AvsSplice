@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     private readonly AppSettings _settings = AppSettings.Load();
     private readonly MediaMeasurer _measurer = new();
     private readonly WaveformCache _waveforms;
+    private readonly AudioAnalysisCache _audioAnalysis;
     private readonly DispatcherTimer _regenTimer;
     private readonly string _tempDir = Path.Combine(TempDirs.Root, Environment.ProcessId.ToString());
 
@@ -53,6 +54,7 @@ public partial class MainWindow : Window
             () => GeneratorOptions(),
             () => Dispatcher.BeginInvoke(Timeline.InvalidateVisual),
             () => ProjectWorkingDirectory);
+        _audioAnalysis = new AudioAnalysisCache(_tempDir, () => Tools.Ffmpeg);
         Timeline.SetWaveformProviders(_waveforms.GetMediaWaveform, _waveforms.GetGroupWaveform);
 
         if (Enum.TryParse<PreviewMatrix>(_settings.PreviewMatrix, out var m)) Preview.Matrix = m;
@@ -485,6 +487,7 @@ public partial class MainWindow : Window
             SyncAutomationServer();
             _openTimelineScript = null;
             _waveforms.Clear();
+            _audioAnalysis.Clear();
             _waveforms.SyncTimeline(_project, CurrentTimeline);
             _ = RegenerateTimeline();
         }
@@ -578,6 +581,7 @@ public partial class MainWindow : Window
         _textBounds.Dispose();
         _measurer.Dispose();
         _waveforms.Dispose();
+        _audioAnalysis.Dispose();
         try { Directory.Delete(_tempDir, true); } catch { /* ignore */ }
     }
 }
