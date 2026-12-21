@@ -59,7 +59,8 @@ public static class OperationCatalog
         "text.add", "audio.add",
     };
 
-    public static OperationCatalogResult Describe(string? category = null, string? operation = null, bool compact = false)
+    public static OperationCatalogResult Describe(string? category = null, string? operation = null, bool compact = false,
+        bool? includeCommon = null)
     {
         var ops = All();
         if (!string.IsNullOrWhiteSpace(category))
@@ -84,11 +85,13 @@ public static class OperationCatalog
                 Notes = null!,
             }).ToList();
         }
+        // Single-operation queries default to omitting the identical shared conventions block.
+        bool withCommon = includeCommon ?? string.IsNullOrWhiteSpace(operation);
         return new OperationCatalogResult
         {
             ProtocolVersion = AutomationProtocol.Version,
             Compact = compact,
-            Common = compact ? null! : BuildCommon(),
+            Common = compact || !withCommon ? null! : BuildCommon(),
             Operations = ops,
         };
     }
@@ -114,6 +117,7 @@ public static class OperationCatalog
         ["fps"] = "Accepts { \"num\": 30000, \"den\": 1001 }, \"30000/1001\", or an integer (30).",
         ["colors"] = "Accept \"#RRGGBB\" (integer 0xRRGGBB also accepted); returned as \"#RRGGBB\".",
         ["audioMapping"] = "audio.add/update accept in + length and map Out = In + length - 1 (inclusive).",
+        ["audioLevels"] = "Each clip's own gain is its volume field (main.add_media.volume for a main segment; audio.add/update.volume for an audio clip). An audio clip's mainVolume is unrelated to that clip's gain: it sets the main track's own audio level while the audio clip plays (ducking/replacement; 1 unchanged, 0.2 quieter, 0 replaces/mutes; overlapping clips use the lowest level). There is no separate global main-track volume field.",
         ["mainMove"] = "main.move toIndex is the final index after removing the item from its old position.",
     };
 
@@ -327,8 +331,8 @@ public static class OperationCatalog
             F("in", "integer", @default: 0, desc: "First source frame >= 0 and within media."),
             F("length", "integer", desc: "Timeline frames >= 1; omitted uses available source frames from in; clamped to available source."),
             F("lane", "integer", desc: "Requested audio lane >= 0; default 0; placed on first free lane at or above this value."),
-            F("volume", "number", @default: 1.0, desc: "Clip volume >= 0."),
-            F("mainVolume", "number", @default: 1.0, desc: "Main-track volume >= 0 (no-op on root unless main audio exists)."),
+            F("volume", "number", @default: 1.0, desc: "Gain applied to this audio clip's own signal >= 0 (1 = unchanged, 0.5 = half, 2 = double). This is the clip gain, not main-track level; main-track clip gain is main.add_media.volume."),
+            F("mainVolume", "number", @default: 1.0, desc: "Level applied to the main track's own audio while this audio clip plays >= 0 (1 = unchanged, 0.2 = ducked, 0 = replace/mute main audio; overlapping clips use the lowest level). This is a ducking/replacement property of this audio clip, not this clip's gain (use volume) and not a global main-track volume; main-track clip gain is main.add_media.volume. Has no audible effect only when the timeline has no main audio."),
             F("fadeIn", "integer", @default: 0, desc: "Fade-in frames >= 0."),
             F("fadeOut", "integer", @default: 0, desc: "Fade-out frames >= 0."),
             F("label", "string", nullable: true, desc: "Optional label; null/omitted means none."),
@@ -340,8 +344,8 @@ public static class OperationCatalog
             F("in", "integer", desc: "First source frame >= 0."),
             F("length", "integer", desc: "Timeline frames >= 1; maps Out = In + length - 1."),
             F("lane", "integer", desc: "Audio lane >= 0."),
-            F("volume", "number", desc: "Clip volume >= 0."),
-            F("mainVolume", "number", desc: "Main-track volume >= 0."),
+            F("volume", "number", desc: "Gain applied to this audio clip's own signal >= 0; omit to leave unchanged. This is the clip gain, not main-track level (see main.add_media.volume)."),
+            F("mainVolume", "number", desc: "Level applied to the main track's own audio while this audio clip plays >= 0 (ducking/replacement; overlapping clips use the lowest level). This is not this clip's gain (use volume) and not a global main-track volume; main-track clip gain is main.add_media.volume."),
             F("fadeIn", "integer", desc: "Fade-in frames >= 0."),
             F("fadeOut", "integer", desc: "Fade-out frames >= 0."),
             F("label", "string", nullable: true, desc: "Clip label; null clears."),

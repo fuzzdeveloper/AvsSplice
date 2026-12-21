@@ -66,14 +66,20 @@ through editor interfaces; the shell owns project context, undo and coordination
   uses UI Automation, pixels or dialog automation. Timeline-targeted tools use `timelineId`
   (`root` or group id); `validate_script`/`get_script` default to `root` (not active),
   `capture_frame` defaults to the active timeline. `describe_operations` documents
-  effective defaults/aliases/targeting and offers `compact` mode.
+  effective defaults/aliases/targeting and offers `compact` mode; single-operation queries
+  omit the identical shared `common` conventions block unless `includeCommon: true` overrides it.
 - State exposes monotonic project/view revisions, project/settings/media/timeline layout,
   selection/playhead/view/undo/problems/active jobs (progress 0..1, opaque step) and any
-  modal blocking dialog (`{ kind, title }`). Model ids are process-monotonic and never
-  recycled after removal or project replacement. Script problems carry structured
-  `timelineId`/`itemId` from generation. Reads flush pending regeneration. Media edits
-  made through jobs remain normal undoable project edits where applicable, and job results
-  report measured `frameCount`/`frames`/`measured` before clips are placed.
+  modal blocking dialog (`{ kind, title }`). `project.path` is null until the project exists
+  as an `.avsproj` on disk; relative media/export paths resolve from that project folder,
+  falling back for untitled projects to the first bin media item's folder (else the app
+  process current directory). Model ids are process-monotonic and never recycled after
+  removal or project replacement. Script problems carry structured `timelineId`/`itemId`
+  from generation. Reads flush pending regeneration. Media edits made through jobs remain
+  normal undoable project edits where applicable, and job results report measured
+  `frameCount`/`frames`/`measured` before clips are placed; `frameCount`/`frames` are
+  project-frame lengths of the normalized source at `settings.fps` (not source-native-fps
+  counts), with `measured` indicating whether `frames` is exact.
 - `capture_frame` returns the presented preview frame when the active timeline is captured
   without an explicit frame; otherwise it renders through a separate host without moving
   the playhead or changing the open preview (omitted frame falls back to the active
@@ -91,7 +97,8 @@ through editor interfaces; the shell owns project context, undo and coordination
   and `project.update_custom_code` reject `timelineId`. Group navigation delegates to the
   app's group path/view rules; group creation/ungroup and motion operations use `Edits`
   helpers and report affected ids/structured refusals. Project replacement requires
-  `discardUnsaved: true` when dirty; trim operations require `includeOtherLanes` and report
+  `discardUnsaved: true` when dirty; `project_new` exposes the match-first-clip
+  pending-format mode via `matchFirstClip`; trim operations require `includeOtherLanes` and report
   affected ids; save-as refuses existing
   targets unless `overwrite: true`, and the imported-source guard applies to `.avs` in both
   saves. `dirty` is conservative after undo/redo.

@@ -279,7 +279,24 @@ public sealed class AutomationAppTests : IDisposable
             var catalogOne = JsonSerializer.Deserialize<OperationCatalogResult>(
                 catalogOneResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
             Assert.Equal("main.add_media", Assert.Single(catalogOne.Operations).Name);
-            Assert.True(catalogOne.Common.ContainsKey("envelope"));
+            Assert.Empty(catalogOne.Common);
+            Assert.False(catalogOneResponse.Data!.Value.TryGetProperty("common", out _));
+            var catalogOneWithCommon = JsonSerializer.Deserialize<OperationCatalogResult>(
+                (await client.SendRequestAsync(AutomationProtocol.Methods.DescribeOperations,
+                    new { operation = "main.add_media", includeCommon = true })).Data!.Value.GetRawText(),
+                AutomationProtocol.Json)!;
+            Assert.True(catalogOneWithCommon.Common.ContainsKey("envelope"));
+            var noCommonResponse = await client.SendRequestAsync(AutomationProtocol.Methods.DescribeOperations,
+                new { operation = "overlay.add_media" });
+            Assert.True(noCommonResponse.Ok);
+            var noCommonJson = noCommonResponse.Data!.Value;
+            Assert.False(noCommonJson.TryGetProperty("common", out _));
+            var noCommon = JsonSerializer.Deserialize<OperationCatalogResult>(
+                noCommonJson.GetRawText(), AutomationProtocol.Json)!;
+            var noCommonOp = Assert.Single(noCommon.Operations);
+            Assert.Equal("overlay.add_media", noCommonOp.Name);
+            Assert.NotEmpty(noCommonOp.Fields);
+            Assert.Contains(noCommonOp.Fields, f => f.Name == "width");
             var compactCatalog = JsonSerializer.Deserialize<OperationCatalogResult>(
                 (await client.SendRequestAsync(AutomationProtocol.Methods.DescribeOperations,
                     new { category = "text", compact = true })).Data!.Value.GetRawText(),
@@ -1496,6 +1513,26 @@ public sealed class AutomationAppTests : IDisposable
             Assert.Equal((640, 360, 25.0), (newState.Settings.Width, newState.Settings.Height, newState.Settings.Fps.Value));
             Assert.Equal(40, newState.Settings.DefaultImageFrames);
             Assert.Empty(newState.Timelines.Single(x => x.Id == "root").Main);
+            var pendingResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ProjectNew,
+                new { matchFirstClip = true });
+            Assert.True(pendingResponse.Ok, pendingResponse.Error?.Message);
+            var pendingResult = JsonSerializer.Deserialize<ProjectActionResult>(
+                pendingResponse.Data!.Value.GetRawText(), AutomationProtocol.Json)!;
+            Assert.True(pendingResult.Project.FormatPending);
+            Assert.True((await StateAsync(client)).Project.FormatPending);
+            var blockedAdd = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new[] { Op("main.add_blank", ("length", 5)) },
+            });
+            Assert.False(blockedAdd.Ok);
+            Assert.Equal(AutomationProtocol.ErrorCodes.OperationFailed, blockedAdd.Error!.Code);
+            Assert.Equal("formatPending", blockedAdd.Error.Details!.Value.GetProperty("reason").GetString());
+            var decideResponse = await client.SendRequestAsync(AutomationProtocol.Methods.ApplyOperations, new
+            {
+                operations = new[] { Op("project.update_settings", ("patch", new Dictionary<string, object?> { ["width"] = 640 })) },
+            });
+            Assert.True(decideResponse.Ok, decideResponse.Error?.Message);
+            Assert.False((await StateAsync(client)).Project.FormatPending);
             Assert.False(newState.Undo.CanUndo);
 
             var untitledSave = await client.SendRequestAsync(AutomationProtocol.Methods.ProjectSave);

@@ -147,15 +147,17 @@ public sealed class BridgeSession
 
     private async Task<CallToolResult> DescribeOperationsAsync(ToolArguments args, CancellationToken ct)
     {
-        args.RejectUnknown("category", "operation", "compact", "instanceId");
+        args.RejectUnknown("category", "operation", "compact", "includeCommon", "instanceId");
         string? instanceId = args.OptionalString("instanceId");
         string? category = args.OptionalString("category");
         string? operation = args.OptionalString("operation");
         bool? compact = args.OptionalBool("compact");
+        bool? includeCommon = args.OptionalBool("includeCommon");
         var payload = new Dictionary<string, object?>();
         if (category != null) payload["category"] = category;
         if (operation != null) payload["operation"] = operation;
         if (compact != null) payload["compact"] = compact;
+        if (includeCommon != null) payload["includeCommon"] = includeCommon;
         return await ForwardAsync(instanceId, AutomationProtocol.Methods.DescribeOperations, payload, ct).ConfigureAwait(false);
     }
 
@@ -280,13 +282,15 @@ public sealed class BridgeSession
 
     private async Task<CallToolResult> ProjectNewAsync(ToolArguments args, CancellationToken ct)
     {
-        args.RejectUnknown("settings", "discardUnsaved", "instanceId");
+        args.RejectUnknown("settings", "discardUnsaved", "matchFirstClip", "instanceId");
         string? instanceId = args.OptionalString("instanceId");
         JsonElement? settings = args.OptionalRawObject("settings");
         bool? discardUnsaved = args.OptionalBool("discardUnsaved");
+        bool? matchFirstClip = args.OptionalBool("matchFirstClip");
         var payload = new Dictionary<string, object?>();
         if (settings != null) payload["settings"] = settings;
         if (discardUnsaved != null) payload["discardUnsaved"] = discardUnsaved;
+        if (matchFirstClip != null) payload["matchFirstClip"] = matchFirstClip;
         return await ForwardAsync(instanceId, AutomationProtocol.Methods.ProjectNew, payload, ct).ConfigureAwait(false);
     }
 

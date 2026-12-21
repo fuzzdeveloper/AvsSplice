@@ -564,7 +564,8 @@ public partial class MainWindow
 
     // ---- project lifecycle -------------------------------------------------------------
 
-    internal async Task<ProjectActionResult> AutomationProjectNewAsync(JsonElement? settingsPatch, bool discardUnsaved)
+    internal async Task<ProjectActionResult> AutomationProjectNewAsync(JsonElement? settingsPatch, bool discardUnsaved,
+        bool matchFirstClip = false)
     {
         EnsureAutomationNoDialog();
         if (_dirty && !discardUnsaved)
@@ -590,8 +591,8 @@ public partial class MainWindow
         if (!SimpleMode) RememberSourceLoader(settings.SourceLoader);
         _regenTimer.Stop();
         SetProject(new Project { Settings = settings }, null);
-        SetMatchFirstClip(false);
-        SetStatus("New project.");
+        SetMatchFirstClip(matchFirstClip);
+        SetStatus(matchFirstClip ? "New project – its format will match the first video you add." : "New project.");
         await FlushPendingRegenerationAsync(false).ConfigureAwait(true);
         return new ProjectActionResult
         {

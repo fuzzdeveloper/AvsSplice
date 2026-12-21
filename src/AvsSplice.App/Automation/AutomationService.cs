@@ -111,7 +111,7 @@ internal sealed class AutomationService
                 return _window.AutomationGetProjectJson();
             case AutomationProtocol.Methods.DescribeOperations:
             {
-                RejectUnknownParams(parameters, "category", "operation", "compact");
+                RejectUnknownParams(parameters, "category", "operation", "compact", "includeCommon");
                 string? category = OptionalString(parameters, "category");
                 if (category != null)
                 {
@@ -130,7 +130,8 @@ internal sealed class AutomationService
                             "operation must not be empty.");
                 }
                 bool compact = OptionalBool(parameters, "compact") ?? false;
-                var catalog = OperationCatalog.Describe(category, operation, compact);
+                bool? includeCommon = OptionalBool(parameters, "includeCommon");
+                var catalog = OperationCatalog.Describe(category, operation, compact, includeCommon);
                 if (operation != null && catalog.Operations.Count == 0)
                     throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
                         category == null
@@ -242,11 +243,12 @@ internal sealed class AutomationService
             }
             case AutomationProtocol.Methods.ProjectNew:
             {
-                RejectUnknownParams(parameters, "settings", "discardUnsaved");
+                RejectUnknownParams(parameters, "settings", "discardUnsaved", "matchFirstClip");
                 JsonElement? settings = TryProperty(parameters, "settings", out var settingsEl) && settingsEl.ValueKind != JsonValueKind.Null
                     ? settingsEl.Clone() : null;
                 bool discardUnsaved = OptionalBool(parameters, "discardUnsaved") ?? false;
-                return ToElement(await _window.AutomationProjectNewAsync(settings, discardUnsaved).ConfigureAwait(true));
+                bool matchFirstClip = OptionalBool(parameters, "matchFirstClip") ?? false;
+                return ToElement(await _window.AutomationProjectNewAsync(settings, discardUnsaved, matchFirstClip).ConfigureAwait(true));
             }
             case AutomationProtocol.Methods.ProjectOpen:
             {

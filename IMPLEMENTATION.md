@@ -228,14 +228,17 @@ success: checkpoint, swap project/view context, restore selection and playhead, 
 unchanged; non-atomic partial failure commits completed operations; dry runs never commit.
 Per-operation failures always include a `reason` (`invalidParams` for validation/reference
 errors, `invalidState` for unmet preconditions); `describe_operations(compact: true)` omits
-`common`/`fields`/`notes` JSON properties. `undo`/`redo` use the normal history and view
+`common`/`fields`/`notes` JSON properties. Full single-operation queries also omit `common`
+by default (it is identical every time); `includeCommon` explicitly overrides that for
+single-operation or category/all queries. `undo`/`redo` use the normal history and view
 context (including group path); `select_items`/`set_playhead` update the active timeline
 view (no-op view calls keep view revision); `undo`/`redo` accept optional `ifRevision`;
 trim/group/ungroup operations report affected ids. Group navigation
 (`open_group`/`close_group`) reuses `EnterGroup`/`CloseToLevel` and `GroupNavigation`
 playhead mapping, resolving `groupId` paths uniquely and preserving `viewRevision` for
 no-ops. Project new/open/save/save-as enforce dirty/existing/imported-script guards and
-write the sibling `.avs` like normal Save.
+write the sibling `.avs` like normal Save; `project_new` exposes the UI's match-first-clip
+pending-format mode via `matchFirstClip`.
 
 Media jobs run on the UI dispatcher with a `CancellationTokenSource` and the shared
 `MeasureItemAsync` path (also used by UI import/relink/refresh), so probing/measurement,

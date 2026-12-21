@@ -129,12 +129,24 @@ public sealed class AutomationContractTests : IDisposable
         Assert.All(text.Operations, o => Assert.Equal("text", o.Category));
         var single = OperationCatalog.Describe(operation: "main.add_media");
         Assert.Equal("main.add_media", Assert.Single(single.Operations).Name);
-        Assert.True(single.Common.ContainsKey("envelope"));
+        Assert.Null(single.Common);
+        var singleJson = JsonSerializer.SerializeToElement(single, AutomationProtocol.Json);
+        Assert.False(singleJson.TryGetProperty("common", out _));
+        Assert.True(singleJson.GetProperty("operations")[0].TryGetProperty("fields", out _));
+        var singleWithCommon = OperationCatalog.Describe(operation: "main.add_media", includeCommon: true);
+        Assert.True(singleWithCommon.Common.ContainsKey("envelope"));
+        Assert.True(singleWithCommon.Common.ContainsKey("audioLevels"));
+        var categoryNoCommon = OperationCatalog.Describe("main", includeCommon: false);
+        Assert.Null(categoryNoCommon.Common);
+        Assert.NotEmpty(categoryNoCommon.Operations);
+        var audioAdd = all.Operations.Single(o => o.Name == "audio.add");
+        Assert.Contains("clip", audioAdd.Fields.Single(f => f.Name == "volume").Description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("main track", audioAdd.Fields.Single(f => f.Name == "mainVolume").Description, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(OperationCatalog.Describe("text", "main.add_media").Operations);
-        Assert.True(single.Common.ContainsKey("customCode"));
-        Assert.True(single.Common.ContainsKey("keyframes"));
-        Assert.True(single.Common.ContainsKey("outcome"));
-        Assert.True(single.Common.ContainsKey("categories"));
+        Assert.True(singleWithCommon.Common.ContainsKey("customCode"));
+        Assert.True(singleWithCommon.Common.ContainsKey("keyframes"));
+        Assert.True(singleWithCommon.Common.ContainsKey("outcome"));
+        Assert.True(singleWithCommon.Common.ContainsKey("categories"));
         var compact = OperationCatalog.Describe(compact: true);
         Assert.True(compact.Compact);
         Assert.Null(compact.Common);
@@ -286,6 +298,7 @@ public sealed class AutomationContractTests : IDisposable
         Assert.True(describeProperties.TryGetProperty("operation", out _));
         Assert.True(describeProperties.TryGetProperty("category", out _));
         Assert.True(describeProperties.TryGetProperty("compact", out _));
+        Assert.True(describeProperties.TryGetProperty("includeCommon", out _));
         var undoProperties = AutomationTools.All().Single(t => t.Name == "undo")
             .InputSchema.GetProperty("properties");
         Assert.True(undoProperties.TryGetProperty("ifRevision", out _));
@@ -329,6 +342,23 @@ public sealed class AutomationContractTests : IDisposable
         Assert.Contains("targetExists", exportStart.Description);
         Assert.Contains("single-export gate", exportStart.Description);
         Assert.Contains("default", exportStart.Description);
+
+        var getState = AutomationTools.All().Single(t => t.Name == "get_state");
+        Assert.Contains("project.path is null while the project is untitled", getState.Description);
+        Assert.Contains("first media-bin item's folder", getState.Description);
+        Assert.Contains("NOT the source file's native-fps frame count", getState.Description);
+        Assert.Contains("source probe duration in seconds", getState.Description);
+        Assert.DoesNotContain("intrinsic video frame count", getState.Description);
+        var mediaImport = AutomationTools.All().Single(t => t.Name == "media_import");
+        Assert.Contains("ok:true is only envelope success", mediaImport.Description);
+        Assert.Contains("state failed or cancelled", mediaImport.Description);
+        Assert.Contains("first media-bin item's folder", mediaImport.Description);
+        Assert.Contains("not the source file's native-fps frame count", mediaImport.Description);
+        var mediaRelink = AutomationTools.All().Single(t => t.Name == "media_relink");
+        Assert.Contains("first media-bin item's folder", mediaRelink.Description);
+        Assert.Contains("ok:true/isError do not indicate work success", mediaRelink.Description);
+        Assert.Contains("never the MCP client's working directory", exportStart.Description);
+        Assert.Contains("ok:true/isError do not mean the export succeeded", exportStart.Description);
     }
 
     [Fact]
