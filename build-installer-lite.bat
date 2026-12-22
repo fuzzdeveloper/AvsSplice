@@ -3,9 +3,9 @@ setlocal EnableExtensions
 
 rem Lite variant of build-installer-full.bat: framework-dependent publish with no
 rem installer-extras (no FFmpeg, LSMASH, AviSynth+ or VC++ redistributables).
-rem The only shipped third-party files are the app's NuGet dependencies (NAudio)
-rem and the .NET assemblies the runtime provides, so the target machine needs the
-rem .NET 10 Desktop Runtime installed.
+rem The only shipped third-party files are the app's NuGet dependencies (NAudio
+rem and the MCP SDK assemblies) and the .NET assemblies the runtime provides, so
+rem the target machine needs the .NET 10 Desktop Runtime installed.
 
 if "%~1"=="" goto :usage
 set "VERSION=%~1"
@@ -40,8 +40,8 @@ if errorlevel 1 goto :fail
 
 rem License and third-party notices must travel with the binaries. The shared
 rem notices file splits its sections by installer variant, so only its "all
-rem installer versions" section applies here (NAudio is the only bundled
-rem dependency).
+rem installer versions" section applies here (NAudio and the MCP SDK are the
+rem only bundled dependencies).
 echo Adding license files...
 copy /y "%ROOT%LICENSE.txt" "%PUBLISH%\LICENSE.txt" >nul
 if errorlevel 1 goto :fail

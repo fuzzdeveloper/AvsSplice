@@ -2531,6 +2531,15 @@ public sealed class AutomationAppTests : IDisposable
             var box = (CheckBox)dialog.FindName("AutomationEnabledBox");
             Assert.NotNull(box);
             Assert.True(box.IsChecked);
+            var save = (Button)dialog.FindName("SaveMcpConfigButton");
+            Assert.NotNull(save);
+            Assert.Equal(Visibility.Visible, save.Visibility);
+            Assert.True(save.IsEnabled);
+            box.IsChecked = false;
+            Assert.Equal(Visibility.Visible, save.Visibility);
+            Assert.False(save.IsEnabled);
+            box.IsChecked = true;
+            Assert.True(save.IsEnabled);
         }
         finally
         {
@@ -2538,6 +2547,18 @@ public sealed class AutomationAppTests : IDisposable
         }
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public void OptionsDialogBuildsMcpConfigJson()
+    {
+        const string exe = @"C:\Program Files\AvsSplice\AvsSplice.Mcp.exe";
+        using var doc = System.Text.Json.JsonDocument.Parse(
+            AvsSplice.App.Dialogs.OptionsDialog.BuildMcpConfigJson(exe));
+        var command = doc.RootElement.GetProperty("mcpServers").GetProperty("avssplice").GetProperty("command").GetString();
+        Assert.Equal(exe, command);
+        Assert.Contains("\\", doc.RootElement.GetProperty("mcpServers").GetProperty("avssplice")
+            .GetProperty("command").GetRawText());
+    }
 
     [Fact]
     public void BridgeForwardsStateScriptsAndImages() => OnStaAsync(async () =>

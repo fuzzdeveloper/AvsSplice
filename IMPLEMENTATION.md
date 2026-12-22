@@ -44,7 +44,9 @@ abbreviated App/Core paths refer to `src/AvsSplice.App` / `src/AvsSplice.Core`.
 - `build-installer-full.bat <version>` publishes self-contained x64 Release to
   `artifacts/publish` and compiles `installer/AvsSplice.iss` with Inno Setup 7 or 6.5+,
   producing `AvsSplice-full-<version>-setup.exe`. It supports a recursive publish overlay;
-  read the batch file for packaging inputs. Installer is per-user and registers `.avsproj`
+  read the batch file for packaging inputs. Both installers publish `AvsSplice.App`, whose
+  project references copy `AvsSplice.Host.exe` and `AvsSplice.Mcp.exe` (with the MCP
+  bridge's SDK dependencies) into the publish directory. Installer is per-user and registers `.avsproj`
   as an available handler without forcing the Windows default. `installer-extras` is
   overlaid flat into `{app}`: ffmpeg resolves `avisynth.dll` through the loader's
   exe-directory rule, so a `tools` subfolder would silently break export and group

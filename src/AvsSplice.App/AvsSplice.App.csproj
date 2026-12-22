@@ -16,6 +16,8 @@
     <ProjectReference Include="..\AvsSplice.Avs\AvsSplice.Avs.csproj" />
     <!-- The host runs out-of-process; reference it so its exe is copied alongside the app. -->
     <ProjectReference Include="..\AvsSplice.Host\AvsSplice.Host.csproj" />
+    <!-- The MCP bridge is a stdio executable launched by external clients; ship it too. -->
+    <ProjectReference Include="..\AvsSplice.Mcp\AvsSplice.Mcp.csproj" />
     <ProjectReference Include="..\AvsSplice.Core\AvsSplice.Core.csproj" />
   </ItemGroup>
 </Project>

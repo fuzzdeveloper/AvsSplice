@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -26,6 +27,53 @@ public partial class OptionsDialog : Window
         AddRow("ImageSeq.dll", settings.ImageSeqPath, v => settings.ImageSeqPath = v, "ImageSeq.dll|ImageSeq.dll", () => Detect(s => s.ImageSeqPath = "", () => Tools.ImageSeq) ?? "(plugin autoload)");
         AutosaveSecondsBox.Text = settings.AutosaveSeconds.ToString(CultureInfo.InvariantCulture);
         AutomationEnabledBox.IsChecked = effectiveAutomation || settings.AutomationEnabled;
+        UpdateSaveMcpButton();
+    }
+
+    private void OnAutomationEnabledChanged(object sender, RoutedEventArgs e) => UpdateSaveMcpButton();
+
+    private void UpdateSaveMcpButton() =>
+        SaveMcpConfigButton.IsEnabled = AutomationEnabledBox.IsChecked == true;
+
+    internal static string BuildMcpConfigJson(string mcpExePath)
+    {
+        var config = new Dictionary<string, object>
+        {
+            ["mcpServers"] = new Dictionary<string, object>
+            {
+                ["avssplice"] = new Dictionary<string, string> { ["command"] = mcpExePath },
+            },
+        };
+        return JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine;
+    }
+
+    private void OnSaveMcpConfig(object sender, RoutedEventArgs e)
+    {
+        string mcpExe = Path.Combine(AppContext.BaseDirectory, "AvsSplice.Mcp.exe");
+        if (!File.Exists(mcpExe))
+        {
+            MessageBox.Show(this, $"Bundled MCP bridge not found:\n{mcpExe}", "Save mcp.json",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Save MCP configuration",
+            Filter = "MCP configuration (*.json)|*.json|All files|*.*",
+            DefaultExt = ".json",
+            FileName = "mcp.json",
+            OverwritePrompt = true,
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            File.WriteAllText(dlg.FileName, BuildMcpConfigJson(mcpExe));
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Could not save {Path.GetFileName(dlg.FileName)}:\n{ex.Message}", "Save mcp.json",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     /// <summary>What auto-detection would find if the setting were cleared.</summary>
