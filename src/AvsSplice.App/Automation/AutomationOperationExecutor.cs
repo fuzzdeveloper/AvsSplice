@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 fuzzdeveloper
 
+using System.IO;
 using System.Text.Json;
 using AvsSplice.Automation.Contracts;
 using AvsSplice.Core;
+using AvsSplice.Core.Media;
 using AvsSplice.Core.Model;
 
 namespace AvsSplice.App.Automation;
@@ -14,6 +16,7 @@ internal sealed class OperationExecutionContext
     public required string DefaultTimelineId { get; init; }
     public required string ActiveTimelineId { get; init; }
     public required int Playhead { get; init; }
+    public string? FfmpegPath { get; init; }
     public required bool FormatPending { get; set; }
     public int? NewPlayhead { get; set; }
     public bool ClearSelection { get; set; }
@@ -49,7 +52,7 @@ internal sealed class OperationExecutor
     {
         "project.update_settings", "project.update_custom_code", "timeline.update",
         "main.add_media", "main.add_blank", "main.add_group", "main.update_segment", "main.set_transition",
-        "main.move", "main.split", "main.delete", "main.trim_before", "main.trim_after", "main.ungroup",
+        "main.move", "main.split", "main.split_by_scene", "main.delete", "main.trim_before", "main.trim_after", "main.ungroup",
         "overlay.add_media", "overlay.add_box", "overlay.add_blur", "overlay.update", "overlay.delete",
         "text.add", "text.update", "text.delete",
         "audio.add", "audio.update", "audio.delete",
@@ -77,7 +80,7 @@ internal sealed class OperationExecutor
 
     public IReadOnlyList<OperationOutcome> Outcomes => _outcomes;
 
-    public List<OperationOutcome> Run()
+    public async Task<List<OperationOutcome>> RunAsync(CancellationToken cancellationToken = default)
     {
         for (int i = 0; i < _operations.Count; i++)
         {
@@ -88,7 +91,9 @@ internal sealed class OperationExecutor
                 if (!KnownOps.Contains(opName))
                     throw new OperationException($"Unknown operation '{opName}'.", "unknownOperation");
                 string? alias = ParseAlias(opName, el);
-                var outcome = ExecuteOne(i, opName, alias, el);
+                var outcome = opName == "main.split_by_scene"
+                    ? await MainSplitBySceneAsync(i, opName, alias, el, cancellationToken).ConfigureAwait(false)
+                    : ExecuteOne(i, opName, alias, el);
                 if (alias != null)
                 {
                     string? primary = outcome.SegmentId ?? outcome.OverlayId ?? outcome.TextId ?? outcome.AudioId;
@@ -138,6 +143,7 @@ internal sealed class OperationExecutor
             "main.set_transition" => MainSetTransition(index, opName, alias, el),
             "main.move" => MainMove(index, opName, alias, el),
             "main.split" => MainSplit(index, opName, alias, el),
+            "main.split_by_scene" => throw new InvalidOperationException("main.split_by_scene is async."),
             "main.delete" => MainDelete(index, opName, alias, el),
             "main.trim_before" => MainTrim(index, opName, alias, el, before: true),
             "main.trim_after" => MainTrim(index, opName, alias, el, before: false),
@@ -807,6 +813,69 @@ internal sealed class OperationExecutor
         outcome.SplitSegmentIds = [original.Id, second.Id];
         outcome.CreatedIds.Add(second.Id);
         outcome.ChangedIds.Add(original.Id);
+        outcome.ChangedFields.Add("out");
+        return outcome;
+    }
+
+    private async Task<OperationOutcome> MainSplitBySceneAsync(int index, string opName, string? alias,
+        JsonElement el, CancellationToken cancellationToken)
+    {
+        Allowed(el, "segmentId", "threshold");
+        AutomationJson.EnsureNonNullWhenPresent(el, "segmentId", "threshold");
+        EnsureFormatDecided("Splitting by scene");
+        var (tl, timelineId) = ResolveTimeline(el);
+        string id = ResolveId(RequiredId(el, "segmentId"));
+        var (segIndex, seg) = FindSegment(tl, id, timelineId);
+        if (seg.IsGroup)
+            throw new OperationException("Group clips cannot be split by scene.", "invalidState");
+        if (seg.IsBlank)
+            throw new OperationException("Blank clips cannot be split by scene.", "invalidState");
+        if (seg.Loops > 1)
+            throw new OperationException("Looped clips cannot be split by scene.", "invalidState");
+        if (_ctx.Project.FindMedia(seg.MediaId) is not { Kind: MediaKind.Video } media)
+            throw new OperationException("Only video clips can be split by scene.", "invalidState");
+        if (!File.Exists(media.Path))
+            throw new OperationException($"Media file for segment '{id}' was not found.", "invalidState");
+        if (string.IsNullOrEmpty(_ctx.FfmpegPath) || !File.Exists(_ctx.FfmpegPath))
+            throw new OperationException("ffmpeg.exe was not found. Configure it in File → Options.", "invalidState");
+
+        double threshold = AutomationJson.OptionalNumber(el, "threshold", SceneDetection.DefaultThreshold,
+            min: 0.05, max: 0.95);
+        var (scanStart, scanDuration) = SceneDetection.TrimmedScanRange(_ctx.Project.Settings.Fps, seg.In, seg.Out);
+        SceneDetectionResult detected;
+        try
+        {
+            detected = await SceneDetection.DetectAsync(_ctx.FfmpegPath, media.Path, media.IsScript,
+                threshold, scanStart, scanDuration, progress: null, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw new OperationException("Scene detection was cancelled.", "operationFailed");
+        }
+        if (detected.Error != null)
+            throw new OperationException($"Scene detection failed: {detected.Error}", "operationFailed");
+
+        var sourceFrames = detected.Timestamps
+            .Select(t => SceneDetection.FrameForTime(t, _ctx.Project.Settings.Fps))
+            .Where(f => f > seg.In && f <= seg.Out)
+            .Distinct()
+            .OrderBy(f => f)
+            .ToList();
+        int cuts = Edits.SplitSegmentAtSourceFrames(_ctx.Project, tl, segIndex, sourceFrames);
+
+        var outcome = Outcome(index, opName, alias, timelineId);
+        outcome.SegmentId = seg.Id;
+        outcome.SplitSegmentIds.Add(seg.Id);
+        if (cuts == 0)
+        {
+            outcome.Warnings.Add(
+                $"No scene changes found in segment '{seg.Id}' at threshold {threshold:0.###}.");
+            return outcome;
+        }
+        var created = tl.Main.Skip(segIndex + 1).Take(cuts).ToList();
+        outcome.SplitSegmentIds.AddRange(created.Select(s => s.Id));
+        outcome.CreatedIds.AddRange(created.Select(s => s.Id));
+        outcome.ChangedIds.Add(seg.Id);
         outcome.ChangedFields.Add("out");
         return outcome;
     }

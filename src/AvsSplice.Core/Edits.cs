@@ -121,8 +121,17 @@ public static partial class Edits
         if (!CanSplitAt(p, frame, tl)) return null;
         int idx = HitTest(p, frame, tl);
         var (starts, _) = tl.LayoutMain();
+        return SplitSegmentAtLocal(p, tl, idx, frame - starts[idx]);
+    }
+
+    /// <summary>Splits segment <paramref name="idx"/> before its local timeline frame <paramref name="k"/>.</summary>
+    private static Segment? SplitSegmentAtLocal(Project p, Timeline tl, int idx, int k)
+    {
+        if (idx < 0 || idx >= tl.Main.Count) return null;
         var a = tl.Main[idx];
-        int ks = a.SourceOffsetAt(frame - starts[idx]);
+        if (a.IsGroup || a.Loops > 1 || k <= 0 || k >= a.Length) return null;
+        int ks = a.SourceOffsetAt(k);
+        if (ks <= 0 || ks >= a.SourceLength) return null;
         var b = new Segment
         {
             Id = p.NewId("s"), MediaId = a.MediaId, In = a.In + ks, Out = a.Out, Fit = a.Fit, Label = a.Label,
@@ -133,6 +142,46 @@ public static partial class Edits
         a.TransitionOut = null;
         tl.Main.Insert(idx + 1, b);
         return b;
+    }
+
+    /// <summary>
+    /// Splits one ordinary segment at the scene cuts in <paramref name="sourceFrames"/> (normalized
+    /// source frame indices). Cuts outside the segment and frames not shown at its speed are
+    /// ignored. Returns the number of new segments created (cuts performed).
+    /// </summary>
+    public static int SplitSegmentAtSourceFrames(Project p, Timeline? timeline, int index, IEnumerable<int> sourceFrames)
+    {
+        var tl = timeline ?? p.Timeline;
+        if (index < 0 || index >= tl.Main.Count) return 0;
+        var seg = tl.Main[index];
+        if (seg.IsGroup || seg.IsBlank || seg.Loops > 1) return 0;
+        var targets = sourceFrames.Where(f => f > seg.In && f <= seg.Out).Distinct().OrderBy(f => f).ToList();
+        if (targets.Count == 0) return 0;
+
+        int cuts = 0;
+        int currentIndex = index;
+        foreach (int target in targets)
+        {
+            var current = tl.Main[currentIndex];
+            if (target <= current.In || target > current.Out) continue;
+            int length = current.Length;
+            if (length < 2) continue;
+            int lastSource = current.In + current.SourceOffsetAt(length - 1);
+            if (lastSource < target) continue;
+            // First timeline offset in this segment showing target or a later source frame.
+            int lo = 1, hi = length - 1, k = -1;
+            while (lo <= hi)
+            {
+                int mid = lo + (hi - lo) / 2;
+                if (current.In + current.SourceOffsetAt(mid) >= target) { k = mid; hi = mid - 1; }
+                else lo = mid + 1;
+            }
+            if (k < 0) continue;
+            if (SplitSegmentAtLocal(p, tl, currentIndex, k) is not { } second) continue;
+            currentIndex = tl.Main.IndexOf(second);
+            cuts++;
+        }
+        return cuts;
     }
 
     public static void Move(Project p, int from, int to, Timeline? timeline = null)

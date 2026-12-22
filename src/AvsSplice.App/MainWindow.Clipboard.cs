@@ -24,6 +24,7 @@ public partial class MainWindow
         bool overlayRefused = _clipboard?.Kind == TimelineClipKind.Overlay && SimpleMode;
         EditCopy.IsEnabled = EditCut.IsEnabled = EditDuplicate.IsEnabled = hasItem;
         EditPaste.IsEnabled = _clipboard != null && !_matchFirstClip && !overlayRefused;
+        UpdateSplitBySceneMenu();
     }
 
     private static TimelineClipKind ClipboardKind(TimelineItemKind kind) => kind switch

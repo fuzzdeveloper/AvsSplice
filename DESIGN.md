@@ -50,8 +50,9 @@ through editor interfaces; the shell owns project context, undo and coordination
   multi-band onsets and energy sections; `get_audio_envelope` for bounded peak/RMS
   buckets and silence intervals, targeting a media item, rendered timeline/group mix or
   isolated timeline clip mapped into project frames), editing/navigation (`apply_operations` over project
-  settings, custom code, timeline fades, main-track clips and groups, overlays, text,
-  audio and motion keyframes; `undo`/`redo` with optional `ifRevision`; `select_items`;
+  settings, custom code, timeline fades, main-track clips (including `main.split_by_scene`
+  ffmpeg scene splitting over a clip's trimmed range) and groups, overlays, text, audio and
+  motion keyframes; `undo`/`redo` with optional `ifRevision`; `select_items`;
   `set_playhead`; `open_group`/`close_group`; `project_new`/`project_open`/`project_save`/
   `project_save_as`), media management (`media_import`/`media_refresh`/`media_relink`
   jobs, `media_remove` with explicit use removal, `media_set_audio_replacement`) and
@@ -96,7 +97,10 @@ through editor interfaces; the shell owns project context, undo and coordination
   clone, committed once (checkpoint + `ProjectChanged` + regeneration flush), and atomic
   failure leaves the live project/history untouched. Non-atomic partial failures commit
   only completed operations and report `partial: true`; `dryRun` never commits and returns
-  predicted ids. Per-op failures wrap as `operationFailed` with details/reason; `project.update_settings`
+  predicted ids. `main.split_by_scene` blocks the call until its ffmpeg scan and split
+  complete (dry-run scans against the clone), and project changes during an async scan abort
+  the batch with `revisionMismatch` without committing. Per-op failures wrap as
+  `operationFailed` with details/reason; `project.update_settings`
   and `project.update_custom_code` reject `timelineId`. Group navigation delegates to the
   app's group path/view rules; group creation/ungroup and motion operations use `Edits`
   helpers and report affected ids/structured refusals. Project replacement requires
@@ -157,6 +161,11 @@ through editor interfaces; the shell owns project context, undo and coordination
 - The same editor handles the project and open groups via CurrentTimeline. Breadcrumbs
   navigate ancestors; playheads map through trim/speed/loops, while zoom/scroll restore.
   Save and export always generate the whole project, even while editing a group.
+- Edit → Split by scene is available for one selected ordinary video clip (not a group,
+  blank, looped clip or other lane item). A modal dialog sets the ffmpeg scene threshold
+  (default 0.30, lower = more sensitive), scans only the clip's trimmed source range,
+  shows progress/cancel and closes on success; matching cuts inside the clip are applied
+  as one undo step.
 - Timeline row order: video, overlays, text, audio. Show used lanes (at least one per
   visible kind). Main-track items reorder and trim from the right only; other kinds
   move between their lanes and trim both ends without changing source In.

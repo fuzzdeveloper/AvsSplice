@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 fuzzdeveloper
 
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
@@ -2898,6 +2899,156 @@ public sealed class AutomationAppTests : IDisposable
             Cleanup(window);
         }
     });
+
+    [Fact]
+    public void McpBridgeSplitBySceneBlocksAndSplitsTrimmedClip() => OnStaAsync(async () =>
+    {
+        string? ffmpeg = TestSourceTools.Ffmpeg();
+        if (string.IsNullOrEmpty(ffmpeg)) return;
+        string video = Path.Combine(_dir.FullName, "scenes.avi");
+        if (!WriteSceneVideo(ffmpeg, video)) return;
+
+        var previousTools = Tools.Settings;
+        var window = new MainWindow();
+        string folder = Path.Combine(_dir.FullName, "instances-scene");
+        try
+        {
+            SettingsOf(window).SimpleMode = false;
+            SettingsOf(window).AutosaveSeconds = 0;
+            SettingsOf(window).FfmpegPath = ffmpeg;
+            var fps = new Rational(10, 1);
+            var project = new Project
+            {
+                Settings = new ProjectSettings
+                {
+                    Width = 64,
+                    Height = 64,
+                    Fps = fps,
+                    PixelType = PixelType.YV12,
+                    SourceLoader = SourceLoader.FFMS2,
+                },
+            };
+            project.Media.Add(new MediaItem
+            {
+                Id = "m1",
+                Path = video,
+                Kind = MediaKind.Video,
+                FrameCount = 60,
+                FrameCountFps = fps,
+                Info = new MediaInfo
+                {
+                    HasVideo = true,
+                    DurationSeconds = 6.0,
+                    Width = 64,
+                    Height = 64,
+                    Fps = fps,
+                },
+            });
+            // Trimmed clip 1.0..4.9 s; source cuts at 2.0 s (frame 20) and 4.0 s (frame 40).
+            project.Timeline.Main.Add(new Segment { Id = "clip", MediaId = "m1", In = 10, Out = 49 });
+            UseProject(window, project, Path.Combine(_dir.FullName, "scene.avsproj"));
+            Assert.True(window.StartAutomationServer(folder));
+            var bridge = new BridgeSession(folder);
+
+            var before = ParseEnvelope(await bridge.CallToolAsync("get_state", Args(
+                ("include", new[] { "revisions", "timelines" }))));
+            long initialRev = before.GetProperty("data").GetProperty("revisions")
+                .GetProperty("projectRevision").GetInt64();
+
+            var badThreshold = ParseEnvelope(await bridge.CallToolAsync("apply_operations", Args(
+                ("operations", new[] { Op("main.split_by_scene", ("segmentId", "clip"), ("threshold", 1.0)) }))));
+            Assert.False(badThreshold.GetProperty("ok").GetBoolean());
+            Assert.Equal("operationFailed", badThreshold.GetProperty("error").GetProperty("code").GetString());
+            Assert.Equal("invalidParams", badThreshold.GetProperty("error").GetProperty("details")
+                .GetProperty("reason").GetString());
+
+            var dry = ParseEnvelope(await bridge.CallToolAsync("apply_operations", Args(
+                ("operations", new[] { Op("main.split_by_scene", ("segmentId", "clip"), ("threshold", 0.3)) }),
+                ("dryRun", true))));
+            Assert.True(dry.GetProperty("ok").GetBoolean(), dry.ToString());
+            var dryData = dry.GetProperty("data");
+            Assert.True(dryData.GetProperty("dryRun").GetBoolean());
+            Assert.Equal(2, dryData.GetProperty("createdIds").GetArrayLength());
+            Assert.Equal(3, dryData.GetProperty("operations")[0].GetProperty("splitSegmentIds").GetArrayLength());
+            var afterDry = ParseEnvelope(await bridge.CallToolAsync("get_state", Args(
+                ("include", new[] { "revisions", "timelines" }))));
+            Assert.Equal(initialRev, afterDry.GetProperty("data").GetProperty("revisions")
+                .GetProperty("projectRevision").GetInt64());
+            Assert.Equal(1, RootMain(afterDry).GetArrayLength());
+
+            var wet = ParseEnvelope(await bridge.CallToolAsync("apply_operations", Args(
+                ("operations", new[] { Op("main.split_by_scene", ("segmentId", "clip"), ("threshold", 0.3)) }),
+                ("label", "Split by scene"))));
+            Assert.True(wet.GetProperty("ok").GetBoolean(), wet.ToString());
+            var wetData = wet.GetProperty("data");
+            Assert.Equal("Split by scene", wetData.GetProperty("label").GetString());
+            var op = wetData.GetProperty("operations")[0];
+            Assert.Equal("main.split_by_scene", op.GetProperty("op").GetString());
+            Assert.Equal("clip", op.GetProperty("segmentId").GetString());
+            var splitIds = op.GetProperty("splitSegmentIds").EnumerateArray().Select(x => x.GetString()).ToList();
+            Assert.Equal(3, splitIds.Count);
+            Assert.Equal("clip", splitIds[0]);
+            Assert.Equal(3, splitIds.Distinct().Count());
+            Assert.Equal(splitIds.Skip(1), wetData.GetProperty("createdIds").EnumerateArray().Select(x => x.GetString()));
+            Assert.Equal(0, op.GetProperty("warnings").GetArrayLength());
+
+            var afterWet = ParseEnvelope(await bridge.CallToolAsync("get_state", Args(
+                ("include", new[] { "undo", "timelines" }))));
+            var main = RootMain(afterWet);
+            Assert.Equal(3, main.GetArrayLength());
+            for (int i = 0; i < splitIds.Count; i++) Assert.Equal(splitIds[i], main[i].GetProperty("id").GetString());
+            Assert.Equal((10, 19), (main[0].GetProperty("in").GetInt32(), main[0].GetProperty("out").GetInt32()));
+            Assert.Equal((20, 39), (main[1].GetProperty("in").GetInt32(), main[1].GetProperty("out").GetInt32()));
+            Assert.Equal((40, 49), (main[2].GetProperty("in").GetInt32(), main[2].GetProperty("out").GetInt32()));
+            Assert.Equal("Split by scene", afterWet.GetProperty("data").GetProperty("undo")
+                .GetProperty("undoLabel").GetString());
+        }
+        finally
+        {
+            Cleanup(window);
+            Tools.Settings = previousTools;
+        }
+    });
+
+    private static JsonElement RootMain(JsonElement stateEnvelope) =>
+        stateEnvelope.GetProperty("data").GetProperty("timelines").EnumerateArray()
+            .Single(t => t.GetProperty("id").GetString() == "root").GetProperty("main");
+
+    private static bool WriteSceneVideo(string ffmpeg, string path)
+    {
+        var psi = new ProcessStartInfo(ffmpeg)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (string arg in new[]
+        {
+            "-hide_banner", "-nostdin", "-y", "-loglevel", "error",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "64x64", "-r", "10", "-i", "-",
+            "-c:v", "mjpeg", "-q:v", "2", path,
+        }) psi.ArgumentList.Add(arg);
+        using var make = Process.Start(psi)!;
+        byte[] frame = new byte[64 * 64 * 3];
+        for (int f = 0; f < 60; f++)
+        {
+            byte r = f < 20 ? (byte)255 : (byte)0;
+            byte g = f >= 40 ? (byte)255 : (byte)0;
+            byte b = f >= 20 && f < 40 ? (byte)255 : (byte)0;
+            for (int i = 0; i < frame.Length; i += 3)
+            {
+                frame[i] = r;
+                frame[i + 1] = g;
+                frame[i + 2] = b;
+            }
+            make.StandardInput.BaseStream.Write(frame);
+        }
+        make.StandardInput.Close();
+        make.WaitForExit();
+        return make.ExitCode == 0;
+    }
 
     private static void WriteBeatWav(string path, double bpm, double durationSeconds)
     {

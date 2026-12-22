@@ -196,7 +196,7 @@ internal sealed class AutomationService
                 bool dryRun = OptionalBool(parameters, "dryRun") ?? false;
                 long? ifRevision = OptionalLong(parameters, "ifRevision");
                 return ToElement(await _window.AutomationApplyOperationsAsync(operations.Clone(), timelineId, label,
-                    atomic, dryRun, ifRevision).ConfigureAwait(true));
+                    atomic, dryRun, ifRevision, cancellationToken).ConfigureAwait(true));
             }
             case AutomationProtocol.Methods.Undo:
             {

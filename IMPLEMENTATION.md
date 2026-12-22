@@ -92,6 +92,7 @@ not pipe payloads. Native text bounds/canvas measurement is in-process, outside 
 | `Edits.Clipboard.cs` | `TimelineClip`, single-item copy/paste/duplicate, media resolution, fresh group ids/labels and cross-fps rescaling. |
 | `Media/MediaProber.cs` | ffprobe JSON parsing, kind/VFR/range/alpha/audio metadata. |
 | `Media/Waveform.cs` | Peak envelope and ffmpeg extraction. |
+| `Media/SceneDetection.cs` | ffmpeg scene-change scan (`select` scene score + metadata timestamps) over an optional seek/duration trimmed range, progress over a pass-through output, timestamp-to-project-frame mapping. |
 | `Media/AudioAnalysis.cs` | Streaming STFT spectral-flux feature extraction (`ffmpeg` PCM), Ellis DP beat/bar/onset/section analyzer, bounded peak/RMS/silence envelope and timeline clip-mapping helpers. |
 | `Import/AvsImporter.cs` | Symbolic AviSynth+ importer (`AvsLexer`/`AvsParser`/`AvsInterpreter`/`AvsNormalizer`/`AvsProjectBuilder`) turning `.avs` scripts into native editable `Project`s with diagnostics. |
 | `Autosave.cs` | Recovery serialization with absolute media paths, atomic writes, read/discard/prune. |
@@ -187,6 +188,7 @@ extracted inspector/bin controls.
 | `MainWindow.Relink.cs` | Locate/replace, kind/path validation, batch missing-file matching and remeasurement. |
 | `MainWindow.CustomCode.cs` | Project/item code targets and undoable Apply/OK commits. |
 | `MainWindow.Export.cs` | Whole-project ExportSource snapshot, modeless dialog and single-window command gate. |
+| `MainWindow.SplitByScene.cs` | Edit-menu scene split for the selected ordinary video clip: modal scan dialog, source-frame mapping and one undo step. |
 | `Automation/AutomationServer.cs`, `Automation/AutomationService.cs`, `Automation/AutomationOperationExecutor.cs`, `Automation/AutomationJson.cs`, `MainWindow.Automation.cs`, `MainWindow.AutomationEditor.cs` | Named-pipe listener/discovery/status, UI-thread command adapter, state/capture/view and modal-dialog detection; `apply_operations` catalog validation/execution, atomic/dry-run batch commit, undo/redo, selection/playhead and project lifecycle/save paths. |
 | `Automation/AutomationJobRegistry.cs`, `Automation/AutomationExport.cs`, `MainWindow.AutomationJobs.cs`, `MainWindow.AutomationMedia.cs`, `MainWindow.AutomationExport.cs`, `MainWindow.AutomationAudio.cs` | In-memory job registry/polling/cancel; media import/refresh/relink jobs using shared `MeasureItemAsync`; remove/audio replacement; export settings validation/merge and `export_start` orchestration through the single Export window; audio beat/onset/section and envelope analysis (`analyze_beats`, `get_audio_envelope`). `Dialogs/ExportDialog.xaml.cs` exposes `PrepareAutomationExport`/`StartPreparedAutomationExport` callbacks and cancel so automation reuses the visible UI path. |
 | `MainWindow.Autosave.cs` | Dirty-only timer, unchanged-write suppression, startup recovery/adoption and discard lifecycle. |
@@ -225,7 +227,9 @@ dialogs are detected and reported as `blockedByDialog`, never answered.
 `apply_operations` executes on a cloned `Project` using `AutomationOperationExecutor`
 (strict per-operation field validation, aliases scoped to the batch, `Edits`-backed
 mutations including groups, motion keyframes and custom code on project and all item
-kinds), then commits once on
+kinds). `main.split_by_scene` awaits `SceneDetection.DetectAsync` over the clip's trimmed
+range, so the command blocks until the scan and split complete; the commit rejects a
+project revision change that happened while awaiting. Batches then commit once on
 success: checkpoint, swap project/view context, restore selection and playhead, run
 `ProjectChanged` and regenerate problems. Atomic failure leaves the live project/history
 unchanged; non-atomic partial failure commits completed operations; dry runs never commit.
@@ -278,6 +282,7 @@ counters in `Project` (`ReserveExistingIds` seeds from loaded/manual projects in
 | `Dialogs/CustomCodeDialog.xaml(.cs)` | Plain-text drafts, project Start/End switching, Apply/OK/Cancel. |
 | `Dialogs/AvsImportReportDialog.xaml(.cs)` | Summary and warning report shown after `File → Import .avs as project…`. |
 | `Dialogs/ExportDialog.xaml(.cs)` | Export drafts/availability/range validation, run/progress/details and cancellation lifecycle. |
+| `Dialogs/SplitBySceneDialog.xaml(.cs)` | Modal scene-sensitivity slider, ffmpeg progress/cancel and success-only auto-close. |
 | `Controls/ColorHexBox.cs`, `Dialogs/NativeColorDialog.cs` | Hex field + swatch/button, native ChooseColor dialog. |
 | `Assets/Icons/` | App/project icons and regeneration script. |
 

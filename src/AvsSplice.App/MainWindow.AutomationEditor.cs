@@ -40,9 +40,11 @@ public partial class MainWindow
     // ---- apply_operations --------------------------------------------------------------
 
     internal async Task<ApplyOperationsResult> AutomationApplyOperationsAsync(JsonElement operations,
-        string? defaultTimelineId, string? label, bool atomic, bool dryRun, long? ifRevision)
+        string? defaultTimelineId, string? label, bool atomic, bool dryRun, long? ifRevision,
+        CancellationToken cancellationToken = default)
     {
         EnsureAutomationNoDialog();
+        long startRevision = _projectRevision;
         if (ifRevision is long expected && expected != _projectRevision)
             throw new AutomationCommandException(AutomationProtocol.ErrorCodes.RevisionMismatch,
                 "The project changed since the expected revision.",
@@ -92,15 +94,18 @@ public partial class MainWindow
             ActiveTimelineId = ActiveTimelineId,
             Playhead = Timeline.Playhead,
             FormatPending = _matchFirstClip,
+            FfmpegPath = Tools.Ffmpeg,
         };
         var executor = new OperationExecutor(ops, ctx);
         List<OperationOutcome> outcomes;
         try
         {
-            outcomes = executor.Run();
+            outcomes = await executor.RunAsync(cancellationToken).ConfigureAwait(true);
         }
         catch (OperationBatchFailure failure)
         {
+            if (_projectRevision != startRevision)
+                ThrowConcurrentProjectChange(startRevision);
             bool partialCommit = !dryRun && !atomic && failure.Outcomes.Count > 0;
             if (partialCommit)
             {
@@ -121,6 +126,9 @@ public partial class MainWindow
                 });
         }
 
+        if (_projectRevision != startRevision)
+            ThrowConcurrentProjectChange(startRevision);
+
         if (dryRun)
         {
             var script = GenerateScriptForProject(working, ctx.ActiveTimelineId, false);
@@ -129,6 +137,11 @@ public partial class MainWindow
         }
         return await CommitOperationBatchAsync(working, outcomes, labelText, ctx).ConfigureAwait(true);
     }
+
+    private void ThrowConcurrentProjectChange(long startRevision) =>
+        throw new AutomationCommandException(AutomationProtocol.ErrorCodes.RevisionMismatch,
+            "The project changed while the operations were running; no changes were committed.",
+            new { startRevision, projectRevision = _projectRevision, viewRevision = _viewRevision });
 
     private async Task<ApplyOperationsResult> CommitOperationBatchAsync(Project working,
         List<OperationOutcome> outcomes, string label, OperationExecutionContext ctx)
@@ -239,6 +252,7 @@ public partial class MainWindow
             "main.set_transition" => "change transition",
             "main.move" => "move segment",
             "main.split" => "split segment",
+            "main.split_by_scene" => "split by scene",
             "main.delete" => "delete segment",
             "main.trim_before" => "trim before",
             "main.trim_after" => "trim after",

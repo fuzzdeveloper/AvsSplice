@@ -72,6 +72,7 @@
                 <Separator />
                 <MenuItem Header="_Delete selected" InputGestureText="Del" Click="OnDeleteSegment" />
                 <MenuItem Header="_Split at playhead" InputGestureText="Ctrl+K" Click="OnSplit" />
+                <MenuItem x:Name="EditSplitByScene" Header="Split by scene…" IsEnabled="False" Click="OnSplitByScene" />
                 <MenuItem Header="Trim _before playhead" InputGestureText="Q" Click="OnTrimBefore" />
                 <MenuItem Header="Trim _after playhead" InputGestureText="W" Click="OnTrimAfter" />
                 <MenuItem x:Name="EditGroup" Header="_Group selection" InputGestureText="Ctrl+G" Click="OnGroupSelection" />
