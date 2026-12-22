@@ -119,7 +119,16 @@ public sealed class AutomationContractTests : IDisposable
         Assert.Contains(all.Operations, o => o.Name == "main.ungroup");
         Assert.Equal(7, all.Operations.Count(o => o.Category == "motion"));
         Assert.Contains(all.Operations, o => o.Name == "overlay.add_media" && o.Fields.Any(f => f.Name == "in"));
-        Assert.Contains(all.Operations, o => o.Name == "main.update_segment" && o.Fields.Any(f => f.Name == "blankColor"));
+        var updateSeg = all.Operations.Single(o => o.Name == "main.update_segment");
+        var updateSegPatch = updateSeg.Fields.Single(f => f.Name == "patch");
+        Assert.NotNull(updateSegPatch.Properties);
+        Assert.Contains(updateSegPatch.Properties!, f => f.Name == "blankColor");
+        Assert.DoesNotContain(updateSeg.Fields, f => f.Name == "blankColor");
+        var setTrans = all.Operations.Single(o => o.Name == "main.set_transition");
+        var transField = setTrans.Fields.Single(f => f.Name == "transition");
+        Assert.NotNull(transField.Properties);
+        Assert.Contains(transField.Properties!, f => f.Name == "kind");
+        Assert.DoesNotContain(setTrans.Fields, f => f.Name == "kind");
         var audio = all.Operations.Single(o => o.Name == "audio.add");
         Assert.Contains(audio.Fields, f => f.Name == "in");
         Assert.DoesNotContain(audio.Fields, f => f.Name == "out");
@@ -147,6 +156,12 @@ public sealed class AutomationContractTests : IDisposable
         Assert.True(singleWithCommon.Common.ContainsKey("keyframes"));
         Assert.True(singleWithCommon.Common.ContainsKey("outcome"));
         Assert.True(singleWithCommon.Common.ContainsKey("categories"));
+        Assert.True(singleWithCommon.Common.ContainsKey("composition"));
+        Assert.True(singleWithCommon.Common.ContainsKey("enums"));
+        Assert.Contains("itemId", singleWithCommon.Common["aliases"]!.ToString());
+        var allJson = JsonSerializer.SerializeToElement(all, AutomationProtocol.Json);
+        Assert.All(allJson.GetProperty("operations").EnumerateArray(), op =>
+            Assert.False(op.TryGetProperty("notes", out _)));
         var compact = OperationCatalog.Describe(compact: true);
         Assert.True(compact.Compact);
         Assert.Null(compact.Common);
@@ -163,32 +178,41 @@ public sealed class AutomationContractTests : IDisposable
             Assert.True(op.TryGetProperty("returns", out _));
         });
         Assert.All(all.Operations, o => Assert.NotEmpty(o.Fields));
-        Assert.All(all.Operations.SelectMany(o => o.Fields), f =>
+        static IEnumerable<OperationField> Flatten(IEnumerable<OperationField> fields)
+        {
+            foreach (var f in fields)
+            {
+                yield return f;
+                if (f.Properties != null)
+                    foreach (var sub in Flatten(f.Properties))
+                        yield return sub;
+            }
+        }
+        Assert.All(all.Operations.SelectMany(o => Flatten(o.Fields)), f =>
             Assert.False(string.IsNullOrWhiteSpace(f.Description)));
         var updateSettings = all.Operations.Single(o => o.Name == "project.update_settings");
         Assert.DoesNotContain(updateSettings.Fields, f => f.Name == "as");
         Assert.DoesNotContain(updateSettings.Fields, f => f.Name == "timelineId");
+        var updateSettingsPatch = updateSettings.Fields.Single(f => f.Name == "patch").Properties!;
         var addMedia = all.Operations.Single(o => o.Name == "main.add_media");
         Assert.Equal(0, addMedia.Fields.Single(f => f.Name == "in").Default);
         Assert.Equal(1.0, addMedia.Fields.Single(f => f.Name == "volume").Default);
         Assert.Contains("get_state", addMedia.Fields.Single(f => f.Name == "mediaId").Description);
-        var pixel = all.Operations.Single(o => o.Name == "project.update_settings")
-            .Fields.Single(f => f.Name == "pixelType").Enum!;
+        var pixel = updateSettingsPatch.Single(f => f.Name == "pixelType").Enum!;
         Assert.Contains("yV12", pixel);
         Assert.DoesNotContain(all.Operations.Single(o => o.Name == "project.update_custom_code").Fields,
             f => f.Name == "timelineId");
-        Assert.Contains(all.Operations.Single(o => o.Name == "main.update_segment").Fields, f => f.Name == "customCode");
+        Assert.Contains(updateSegPatch.Properties!, f => f.Name == "customCode");
         Assert.Contains(all.Operations.Single(o => o.Name == "text.add").Fields, f => f.Name == "customCode");
-        Assert.Contains(all.Operations.Single(o => o.Name == "overlay.update").Fields, f => f.Name == "customCode");
-        Assert.Contains(all.Operations.Single(o => o.Name == "audio.update").Fields, f => f.Name == "customCode");
+        Assert.Contains(all.Operations.Single(o => o.Name == "overlay.update").Fields.Single(f => f.Name == "patch").Properties!, f => f.Name == "customCode");
+        Assert.Contains(all.Operations.Single(o => o.Name == "audio.update").Fields.Single(f => f.Name == "patch").Properties!, f => f.Name == "customCode");
         var setPosition = all.Operations.Single(o => o.Name == "motion.set_position");
         Assert.Equal(["linear", "easeIn", "easeOut", "smooth"],
             setPosition.Fields.Single(f => f.Name == "easing").Enum);
         Assert.Equal(["overlay", "text"],
             setPosition.Fields.Single(f => f.Name == "itemKind").Enum);
         Assert.Equal("yV12", JsonNamingPolicy.CamelCase.ConvertName(nameof(PixelType.YV12)));
-        var loader = all.Operations.Single(o => o.Name == "project.update_settings")
-            .Fields.Single(f => f.Name == "sourceLoader").Enum!;
+        var loader = updateSettingsPatch.Single(f => f.Name == "sourceLoader").Enum!;
         Assert.Contains(JsonNamingPolicy.CamelCase.ConvertName(nameof(SourceLoader.FFMS2)), loader);
         Assert.Contains(JsonNamingPolicy.CamelCase.ConvertName(nameof(SourceLoader.LSMASHWorks)), loader);
     }
@@ -367,6 +391,15 @@ public sealed class AutomationContractTests : IDisposable
         Assert.Contains("NOT the source file's native-fps frame count", getState.Description);
         Assert.Contains("source probe duration in seconds", getState.Description);
         Assert.DoesNotContain("intrinsic video frame count", getState.Description);
+        Assert.DoesNotContain("stays 8 as a placeholder", getState.Description);
+        var exportOptions = AutomationTools.All().Single(t => t.Name == "export_options");
+        Assert.Contains("fdkAac", exportOptions.Description);
+        Assert.Contains("ffmpegAac", exportOptions.Description);
+        Assert.Contains("flac", exportOptions.Description);
+        Assert.DoesNotContain("\"fdk\"", exportOptions.Description);
+        var selectItems = AutomationTools.All().Single(t => t.Name == "select_items");
+        Assert.DoesNotContain("empty items with both false is a no-op", selectItems.Description);
+        Assert.Equal(1, applyProperties.GetProperty("operations").GetProperty("minItems").GetInt32());
         var mediaImport = AutomationTools.All().Single(t => t.Name == "media_import");
         Assert.Contains("ok:true is only envelope success", mediaImport.Description);
         Assert.Contains("state failed or cancelled", mediaImport.Description);
