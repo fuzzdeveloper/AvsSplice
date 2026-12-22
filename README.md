@@ -60,7 +60,9 @@ readable `.avs` script, and preview and export both render the same composition.
 For AviSynth users, this means a visual editing workflow without leaving the
 scripting ecosystem behind:
 
-- Import video-producing `.avs` files as sources.
+- Import video-producing `.avs` files as a new AvsSplice project.
+- Import video-producing `.avs` files like normal video sources (to be used
+  within the project).
 - Inspect the generated script, and add custom AviSynth code to individual items
   or to the start/end of the project.
 - Use filters and plugins to achieve effects beyond what the built-in editing
