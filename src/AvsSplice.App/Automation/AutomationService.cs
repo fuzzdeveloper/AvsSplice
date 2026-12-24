@@ -377,8 +377,9 @@ internal sealed class AutomationService
             {
                 RejectUnknownParams(parameters,
                     "mediaId", "timelineId", "itemId", "startFrame", "endFrame",
-                    "minBpm", "maxBpm", "bpmHint", "beatsPerBar", "downbeatOffset",
-                    "includeOnsets", "onsetBand", "minOnsetStrength", "includeSections");
+                    "minBpm", "maxBpm", "bpmHint", "beatsPerBar", "downbeatOffset", "downbeatsOnly",
+                    "includeOnsets", "onsetBand", "minOnsetStrength", "includeSections",
+                    "outputPath", "overwrite");
                 string? mediaId = OptionalString(parameters, "mediaId");
                 string? timelineId = OptionalString(parameters, "timelineId");
                 string? itemId = OptionalString(parameters, "itemId");
@@ -398,6 +399,7 @@ internal sealed class AutomationService
                 if (downbeatOffset is int dbo && dbo >= beatsPerBar)
                     throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
                         $"downbeatOffset ({dbo}) must be < beatsPerBar ({beatsPerBar}).");
+                bool downbeatsOnly = OptionalBool(parameters, "downbeatsOnly") ?? false;
                 bool includeOnsets = OptionalBool(parameters, "includeOnsets") ?? false;
                 string? onsetBandStr = OptionalString(parameters, "onsetBand");
                 OnsetBand onsetBand = (onsetBandStr?.Trim().ToLowerInvariant()) switch
@@ -411,6 +413,8 @@ internal sealed class AutomationService
                 };
                 double minOnsetStrength = OptionalDouble(parameters, "minOnsetStrength", 0.30, minimum: 0.01, maximum: 1.0);
                 bool includeSections = OptionalBool(parameters, "includeSections") ?? false;
+                string? outputPath = OptionalString(parameters, "outputPath");
+                bool overwrite = OptionalBool(parameters, "overwrite") ?? false;
 
                 var options = new BeatAnalysisOptions
                 {
@@ -425,7 +429,8 @@ internal sealed class AutomationService
                     IncludeSections = includeSections,
                 };
                 return ToElement(await _window.AutomationAnalyzeBeatsAsync(
-                    mediaId, timelineId, itemId, startFrame, endFrame, options, cancellationToken)
+                    mediaId, timelineId, itemId, startFrame, endFrame, options,
+                    downbeatsOnly, outputPath, overwrite, cancellationToken)
                     .ConfigureAwait(true));
             }
             case AutomationProtocol.Methods.GetAudioEnvelope:

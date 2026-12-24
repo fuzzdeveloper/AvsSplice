@@ -2816,6 +2816,68 @@ public sealed class AutomationAppTests : IDisposable
             Assert.True(mediaData.GetProperty("onsets").GetArrayLength() >= 8);
             Assert.True(mediaData.GetProperty("sections").GetArrayLength() >= 1);
 
+            // 1b. downbeatsOnly returns only bar downbeats, renumbered from 0.
+            var downbeatRes = ParseEnvelope(await bridge.CallToolAsync("analyze_beats", Args(
+                ("mediaId", "m1"), ("downbeatsOnly", true))));
+            Assert.True(downbeatRes.GetProperty("ok").GetBoolean());
+            var downbeatList = downbeatRes.GetProperty("data").GetProperty("beats").EnumerateArray().ToList();
+            Assert.NotEmpty(downbeatList);
+            Assert.True(downbeatList.Count < mediaData.GetProperty("beats").GetArrayLength());
+            Assert.All(downbeatList, b => Assert.True(b.GetProperty("isDownbeat").GetBoolean()));
+            Assert.All(downbeatList, b => Assert.True(b.GetProperty("bar").GetInt32() >= 1));
+            Assert.Equal(downbeatList.Select(b => b.GetProperty("index").GetInt32()),
+                Enumerable.Range(0, downbeatList.Count));
+
+            // 1c. outputPath writes full JSON and returns a compact summary.
+            string nestedJson = Path.Combine(_dir.FullName, "nested", "out", "beats-full.json");
+            var savedRes = ParseEnvelope(await bridge.CallToolAsync("analyze_beats", Args(
+                ("mediaId", "m1"),
+                ("downbeatsOnly", true),
+                ("includeOnsets", true),
+                ("includeSections", true),
+                ("outputPath", nestedJson))));
+            Assert.True(savedRes.GetProperty("ok").GetBoolean());
+            var savedData = savedRes.GetProperty("data");
+            Assert.Equal(nestedJson, savedData.GetProperty("outputPath").GetString());
+            Assert.True(File.Exists(nestedJson));
+            Assert.Equal(new FileInfo(nestedJson).Length, savedData.GetProperty("bytes").GetInt64());
+            Assert.False(savedData.TryGetProperty("beats", out _));
+            var keys = savedData.GetProperty("keys").EnumerateArray().Select(k => k.GetString()).ToList();
+            Assert.Contains("beats", keys);
+            Assert.Contains("onsets", keys);
+            Assert.Contains("sections", keys);
+            Assert.Contains("target", keys);
+            using (var savedDoc = JsonDocument.Parse(File.ReadAllText(nestedJson)))
+            {
+                var savedRoot = savedDoc.RootElement;
+                var savedBeats = savedRoot.GetProperty("beats").EnumerateArray().ToList();
+                Assert.Equal(savedBeats.Count, savedData.GetProperty("counts").GetProperty("beats").GetInt32());
+                Assert.Equal(savedBeats.Count, savedData.GetProperty("counts").GetProperty("downbeats").GetInt32());
+                Assert.Equal(savedRoot.GetProperty("onsets").GetArrayLength(),
+                    savedData.GetProperty("counts").GetProperty("onsets").GetInt32());
+                Assert.Equal(savedRoot.GetProperty("sections").GetArrayLength(),
+                    savedData.GetProperty("counts").GetProperty("sections").GetInt32());
+                Assert.InRange(savedRoot.GetProperty("bpm").GetDouble(), 117.0, 123.0);
+            }
+
+            // Existing target fails unless overwrite:true; relative path resolves against the project folder.
+            var existsRes = await bridge.CallToolAsync("analyze_beats", Args(
+                ("mediaId", "m1"), ("outputPath", Path.Combine("nested", "out", "beats-full.json"))));
+            Assert.True(existsRes.IsError);
+            Assert.Equal("targetExists", ParseEnvelope(existsRes).GetProperty("error").GetProperty("code").GetString());
+            var relSaved = ParseEnvelope(await bridge.CallToolAsync("analyze_beats", Args(
+                ("mediaId", "m1"), ("outputPath", "rel-beats.json"))));
+            Assert.True(relSaved.GetProperty("ok").GetBoolean(), relSaved.ToString());
+            Assert.Equal(Path.Combine(_dir.FullName, "rel-beats.json"),
+                relSaved.GetProperty("data").GetProperty("outputPath").GetString());
+            var overwriteRes = ParseEnvelope(await bridge.CallToolAsync("analyze_beats", Args(
+                ("mediaId", "m1"), ("outputPath", nestedJson), ("overwrite", true))));
+            Assert.True(overwriteRes.GetProperty("ok").GetBoolean());
+            var dirRes = await bridge.CallToolAsync("analyze_beats", Args(
+                ("mediaId", "m1"), ("outputPath", _dir.FullName)));
+            Assert.True(dirRes.IsError);
+            Assert.Equal("invalidParams", ParseEnvelope(dirRes).GetProperty("error").GetProperty("code").GetString());
+
             // 2. Analyze specific AudioClip on timeline -> beats mapped into timeline frames [60..179].
             var clipBeats = ParseEnvelope(await bridge.CallToolAsync("analyze_beats", Args(
                 ("timelineId", "root"),

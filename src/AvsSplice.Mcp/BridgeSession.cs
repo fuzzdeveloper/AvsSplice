@@ -420,8 +420,9 @@ public sealed class BridgeSession
     {
         args.RejectUnknown(
             "mediaId", "timelineId", "itemId", "startFrame", "endFrame",
-            "minBpm", "maxBpm", "bpmHint", "beatsPerBar", "downbeatOffset",
-            "includeOnsets", "onsetBand", "minOnsetStrength", "includeSections", "instanceId");
+            "minBpm", "maxBpm", "bpmHint", "beatsPerBar", "downbeatOffset", "downbeatsOnly",
+            "includeOnsets", "onsetBand", "minOnsetStrength", "includeSections",
+            "outputPath", "overwrite", "instanceId");
         string? instanceId = args.OptionalString("instanceId");
         var payload = new Dictionary<string, object?>();
         if (args.OptionalString("mediaId") is { } mediaId) payload["mediaId"] = mediaId;
@@ -434,10 +435,13 @@ public sealed class BridgeSession
         if (args.OptionalNumber("bpmHint", minimum: 30) is { } bpmHint) payload["bpmHint"] = bpmHint;
         if (args.OptionalInt("beatsPerBar", minimum: 1) is { } beatsPerBar) payload["beatsPerBar"] = beatsPerBar;
         if (args.OptionalInt("downbeatOffset", minimum: 0) is { } downbeatOffset) payload["downbeatOffset"] = downbeatOffset;
+        if (args.OptionalBool("downbeatsOnly") is { } downbeatsOnly) payload["downbeatsOnly"] = downbeatsOnly;
         if (args.OptionalBool("includeOnsets") is { } includeOnsets) payload["includeOnsets"] = includeOnsets;
         if (args.OptionalString("onsetBand") is { } onsetBand) payload["onsetBand"] = onsetBand;
         if (args.OptionalNumber("minOnsetStrength", minimum: 0.01) is { } minOnsetStrength) payload["minOnsetStrength"] = minOnsetStrength;
         if (args.OptionalBool("includeSections") is { } includeSections) payload["includeSections"] = includeSections;
+        if (args.OptionalString("outputPath") is { } outputPath) payload["outputPath"] = outputPath;
+        if (args.OptionalBool("overwrite") is { } overwrite) payload["overwrite"] = overwrite;
         return await ForwardAsync(instanceId, AutomationProtocol.Methods.AnalyzeBeats, payload, ct).ConfigureAwait(false);
     }
 

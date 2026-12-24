@@ -372,10 +372,16 @@ public sealed class AutomationContractTests : IDisposable
         foreach (string property in new[]
         {
             "mediaId", "timelineId", "itemId", "startFrame", "endFrame",
-            "minBpm", "maxBpm", "bpmHint", "beatsPerBar", "downbeatOffset",
-            "includeOnsets", "onsetBand", "minOnsetStrength", "includeSections", "instanceId",
+            "minBpm", "maxBpm", "bpmHint", "beatsPerBar", "downbeatOffset", "downbeatsOnly",
+            "includeOnsets", "onsetBand", "minOnsetStrength", "includeSections",
+            "outputPath", "overwrite", "instanceId",
         })
             Assert.True(analyzeBeatsProps.TryGetProperty(property, out _), property);
+        var analyzeBeats = AutomationTools.All().Single(t => t.Name == "analyze_beats");
+        Assert.Contains("~50k tokens", analyzeBeats.Description);
+        Assert.Contains("outputPath", analyzeBeats.Description);
+        Assert.Contains("targetExists", analyzeBeats.Description);
+        Assert.Contains("first media-bin item's folder", analyzeBeatsProps.GetProperty("outputPath").GetProperty("description").GetString());
 
         var envelopeProps = AutomationTools.All().Single(t => t.Name == "get_audio_envelope").InputSchema.GetProperty("properties");
         foreach (string property in new[]
@@ -388,6 +394,7 @@ public sealed class AutomationContractTests : IDisposable
         var getState = AutomationTools.All().Single(t => t.Name == "get_state");
         Assert.Contains("project.path is null while the project is untitled", getState.Description);
         Assert.Contains("first media-bin item's folder", getState.Description);
+        Assert.Contains("analyze_beats outputPath", getState.Description);
         Assert.Contains("NOT the source file's native-fps frame count", getState.Description);
         Assert.Contains("source probe duration in seconds", getState.Description);
         Assert.DoesNotContain("intrinsic video frame count", getState.Description);

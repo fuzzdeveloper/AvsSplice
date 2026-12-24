@@ -39,7 +39,7 @@ public static class AutomationTools
             "Read compact live editor state: revisions, project { path, title, dirty, formatPending }, settings, media summary, all timelines/items with computed main-track layout, " +
             "current timeline and group path, selection, playhead, view tab/mode, undo/redo labels, script problems, jobs, blocking dialog. " +
             "project.path is null while the project is untitled (no .avsproj exists on disk yet, e.g. after project_new or before the first project_save_as) and non-null after open/save. " +
-            "Relative-path tools (media_import, media_relink, export_start) resolve against the folder containing project.path when it is set; while project.path is null they resolve against the first media-bin item's folder if the bin is non-empty, otherwise the app process current directory (never the MCP client's working directory). The untitled base can therefore change after the first media import; prefer absolute paths while untitled. " +
+            "Relative-path tools (media_import, media_relink, export_start, analyze_beats outputPath) resolve against the folder containing project.path when it is set; while project.path is null they resolve against the first media-bin item's folder if the bin is non-empty, otherwise the app process current directory (never the MCP client's working directory). The untitled base can therefore change after the first media import; prefer absolute paths while untitled. " +
             "The JSON field currentTimeline is the active timeline; problems are for that active timeline. Flushes pending regeneration before answering. " +
             "media.items[].id are the mediaId values accepted by apply_operations (file paths are not accepted as mediaId). " +
             "dirty is conservative: it is true after edits, undo or redo since the last open/new/save and is not recomputed by comparing content to the save point. " +
@@ -606,13 +606,16 @@ public static class AutomationTools
         Tool("analyze_beats",
             "Analyze audio rhythm using multi-band spectral flux and dynamic-programming beat tracking to return exact project frame coordinates for syncing edits to musical beats. " +
             "Works reliably even on heavily compressed/limited music where raw amplitude waveforms look flat. Results are cached per file or generated timeline script so re-querying ranges or parameters does not re-run ffmpeg. " +
+            "Output size: this tool is almost always large — 3 minutes of audio typically produces 400+ beats and can easily reach ~50k tokens, especially with includeOnsets/includeSections. Prefer outputPath (full result JSON written to disk; response returns a compact summary with the resolved absolute outputPath, byte size, top-level keys and counts, not the arrays) when you intend to script against the data, and downbeatsOnly=true or a narrow startFrame..endFrame range for inline use. " +
+            "Detection types (one cached analysis; re-querying with different flags or ranges is cheap and does not re-run ffmpeg): beats[] is the default periodic grid — use beat.frame for cuts, keyframes, overlay/text timing and motion; downbeatsOnly=true returns only the first beat of each bar (the bar anchors), which is what most music-synced edits need and is roughly beatsPerBar times smaller. includeOnsets=true is OPT-IN and only useful for transient impacts (SFX hits, off-beat accents, snare fills, claps, flashes on drum hits): onsets are independent transient events, NOT a subset of beats, and onsets[] is often as large as or larger than beats[] (hundreds to 1000+ entries for a few minutes of music) — do not request it for ordinary beat-grid edits. includeSections=true is OPT-IN for coarse energy/novelty regions (intro, verse, drop/chorus, breakdown, outro) snapped to beats, useful for choosing which regions to use rather than for exact frame timing. " +
             "Target selection (mutually exclusive): pass mediaId to analyze a media bin item (respects audioReplacementId; returns source-relative frames at settings.fps), OR pass timelineId (\"root\" or a group id; omitted defaults to the active timeline) with optional itemId. " +
             "When itemId is omitted, analyzes the rendered audio mix of timelineId via AviSynth; when itemId names an audio clip or main-track segment on that timeline, analyzes that clip's audio in isolation and maps beats directly into timeline frames (accounting for clip Start, In/Out trim, Speed and Loops; effective BPM scales with Speed; group clips render and analyze the group composition; blank segments return hasSignal=false). Overlay/text itemIds and image mediaIds fail invalidParams; silent clips/videos return hasSignal=false with empty beats. " +
             "Returns { target: { kind: media|timeline|audio|segment, mediaId?, timelineId?, itemId? }, fps, durationSeconds, totalFrames, rangeStartFrame, rangeEndFrame, hasSignal, bpm, bpmConfidence (0..1), alternateBpms (number[]), beatsPerBar, beats[], onsets?, sections?, revisions }. " +
             "Each beat is { index, bar, beatInBar, frame, time, strength, isDownbeat }: index is 0-based within the returned beats[] array, bar is 1-based from the source track (0 for pickup beats before bar 1), beatInBar is 1..beatsPerBar, frame is the exact integer project frame at settings.fps (avoids cumulative rounding drift across long tracks), and strength is 0..1. " +
-            "When includeOnsets=true, onsets[] entries are { frame, time, strength, band }. When includeSections=true, sections[] entries are { startFrame, endFrame, startTime, endTime, avgEnergy, peakEnergy, avgRmsDb, changeScore }. If bpmHint falls outside minBpm..maxBpm, the search window expands to include it. " +
+            "When includeOnsets=true, onsets[] entries are { frame, time, strength (normalized 0..1, same scale as beats), band }. When includeSections=true, sections[] entries are { startFrame, endFrame, startTime, endTime, avgEnergy, peakEnergy, avgRmsDb, changeScore }. If bpmHint falls outside minBpm..maxBpm, the search window expands to include it. " +
+            "When outputPath is set the response is a summary only: { outputPath (resolved absolute), bytes, keys[] (top-level keys present in the file), counts { beats, downbeats, onsets, sections }, target, fps, durationSeconds, totalFrames, rangeStartFrame, rangeEndFrame, hasSignal, bpm, bpmConfidence, alternateBpms, beatsPerBar, revisions } — the file contains the full result object in the same shape as the inline result. " +
             "Editing alignment note: hard cuts, overlays, text and motion keyframes align directly on beat.frame; in AvsSplice dissolves overlap neighbouring main segments, so centre a dissolve around beat.frame if you want its midpoint on the beat. " +
-            "Fails with invalidParams, itemNotFound, timelineNotFound, fileNotFound, scriptError, noFrames, invalidState (missing ffmpeg) or operationFailed.",
+            "Fails with invalidParams, itemNotFound, timelineNotFound, fileNotFound, scriptError, noFrames, invalidState (missing ffmpeg), targetExists or operationFailed.",
             Schema(new Dictionary<string, object?>
             {
                 ["mediaId"] = new Dictionary<string, object?>
@@ -676,28 +679,43 @@ public static class AutomationTools
                     ["minimum"] = 0,
                     ["description"] = "Optional explicit beat index offset (0..beatsPerBar-1) to override automatic bar-1 downbeat detection.",
                 },
+                ["downbeatsOnly"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "When true return only bar downbeats (isDownbeat=true, one per bar; bar >= 1), excluding pickup beats (bar = 0) and all non-downbeat beats. beats[] is roughly beatsPerBar times smaller and beats[].index is renumbered 0..n-1 within the returned array; bar/beatInBar/frame/strength/isDownbeat are unchanged. Default false. Recommended for most music-synced edits.",
+                },
                 ["includeOnsets"] = new Dictionary<string, object?>
                 {
                     ["type"] = "boolean",
-                    ["description"] = "Include detected transient onsets (for off-beat hits, snare fills, claps or SFX impacts). Default false.",
+                    ["description"] = "Opt-in; not needed for beat-grid edits (beat.frame already gives cut/keyframe timing). Adds onsets[] (independent transient events, not a subset of beats), which is usually the dominant part of the output: expect hundreds to 1000+ entries for a few minutes of music. Use only for transient-impact work (SFX hits, off-beat accents, snare fills, claps, flashes on hits); narrow with onsetBand/minOnsetStrength or write with outputPath. Default false.",
                 },
                 ["onsetBand"] = new Dictionary<string, object?>
                 {
                     ["type"] = "string",
                     ["enum"] = new[] { "all", "low", "mid", "high" },
-                    ["description"] = "Frequency band for onsets when includeOnsets=true: all (broadband), low (kick/bass ~22-150 Hz), mid (snare/vocals ~170-2500 Hz), high (hi-hats/percussion ~2500-10000 Hz). Default \"all\".",
+                    ["description"] = "Frequency band for onsets when includeOnsets=true: all (broadband), low (kick/bass ~22-150 Hz), mid (snare/vocals ~170-2500 Hz), high (hi-hats/percussion ~2500-10000 Hz). Has no effect unless includeOnsets=true. Default \"all\".",
                 },
                 ["minOnsetStrength"] = new Dictionary<string, object?>
                 {
                     ["type"] = "number",
                     ["minimum"] = 0.01,
                     ["maximum"] = 1.0,
-                    ["description"] = "Minimum normalized onset strength (0.01..1.0) when includeOnsets=true. Default 0.30.",
+                    ["description"] = "Minimum normalized onset strength (0.01..1.0) when includeOnsets=true. Has no effect unless includeOnsets=true. Default 0.30.",
                 },
                 ["includeSections"] = new Dictionary<string, object?>
                 {
                     ["type"] = "boolean",
-                    ["description"] = "Include coarse energy/novelty section boundaries (intro, verse, drop/chorus, breakdown, outro) snapped to beats. Default false.",
+                    ["description"] = "Opt-in. Include coarse energy/novelty section boundaries (intro, verse, drop/chorus, breakdown, outro) snapped to beats for choosing which regions to cut/highlight; not for exact frame timing. Default false.",
+                },
+                ["outputPath"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "string",
+                    ["description"] = "Optional path to write the full result JSON to (same shape as the inline result). Absolute, or relative to the project working directory (folder containing project.path when saved; while untitled the first media-bin item's folder if non-empty, else the app process current directory — never the MCP client's working directory; prefer absolute while untitled). Missing parent directories are created automatically. A directory path fails invalidParams. Fails targetExists if the file exists and overwrite is not true. When set, the response returns a compact summary instead of the arrays.",
+                },
+                ["overwrite"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "Allow outputPath to replace an existing file. Default false (targetExists).",
                 },
                 ["instanceId"] = InstanceId(),
             })),

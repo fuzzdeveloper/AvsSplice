@@ -2,6 +2,8 @@
 // Copyright (C) 2026 fuzzdeveloper
 
 using System.IO;
+using System.Text;
+using System.Text.Json;
 using AvsSplice.App.Automation;
 using AvsSplice.App.Preview;
 using AvsSplice.Automation.Contracts;
@@ -24,15 +26,19 @@ public partial class MainWindow
         string? ScriptText,
         string? ScriptTag);
 
-    internal async Task<AnalyzeBeatsResult> AutomationAnalyzeBeatsAsync(
+    internal async Task<object> AutomationAnalyzeBeatsAsync(
         string? mediaId,
         string? timelineId,
         string? itemId,
         int? startFrame,
         int? endFrame,
         BeatAnalysisOptions options,
+        bool downbeatsOnly,
+        string? outputPath,
+        bool overwrite,
         CancellationToken cancellationToken)
     {
+        string? fullOutputPath = outputPath == null ? null : ResolveAnalysisOutputPath(outputPath, overwrite);
         var fps = _project.Settings.Fps;
         var resolved = ResolveAudioSource(mediaId, timelineId, itemId, fps);
         var (features, totalFrames, durationSeconds) = await ExtractFeaturesAsync(resolved, fps, cancellationToken)
@@ -42,7 +48,7 @@ public partial class MainWindow
 
         if (features == null || !features.HasSignal || totalFrames <= 0)
         {
-            return new AnalyzeBeatsResult
+            var silentResult = new AnalyzeBeatsResult
             {
                 Target = resolved.Target,
                 Fps = ToFpsInfo(fps),
@@ -60,6 +66,7 @@ public partial class MainWindow
                 Sections = options.IncludeSections ? [] : null,
                 Revisions = CurrentRevisions,
             };
+            return FinishAnalyzeBeatsResult(silentResult, downbeatsOnly, fullOutputPath);
         }
 
         // Run pure DSP off the UI thread.
@@ -70,7 +77,7 @@ public partial class MainWindow
             return AudioAnalyzer.MapBeatsToTimeline(raw, timeMap, fps, rangeStart, rangeEnd);
         }, cancellationToken).ConfigureAwait(true);
 
-        return new AnalyzeBeatsResult
+        var result = new AnalyzeBeatsResult
         {
             Target = resolved.Target,
             Fps = ToFpsInfo(fps),
@@ -112,6 +119,96 @@ public partial class MainWindow
                 ChangeScore = s.ChangeScore,
             }).ToList(),
             Revisions = CurrentRevisions,
+        };
+        return FinishAnalyzeBeatsResult(result, downbeatsOnly, fullOutputPath);
+    }
+
+    private string ResolveAnalysisOutputPath(string outputPath, bool overwrite)
+    {
+        if (string.IsNullOrWhiteSpace(outputPath))
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                "outputPath must not be empty.");
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(Path.IsPathRooted(outputPath)
+                ? outputPath
+                : Path.Combine(ProjectWorkingDirectory, outputPath));
+        }
+        catch (Exception ex)
+        {
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                $"outputPath is not valid: {ex.Message}");
+        }
+        if (Directory.Exists(fullPath))
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.InvalidParams,
+                "outputPath points to a directory; provide a file path.");
+        if (File.Exists(fullPath) && !overwrite)
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.TargetExists,
+                $"{Path.GetFileName(fullPath)} already exists; pass overwrite: true to replace it.",
+                new { path = fullPath });
+        return fullPath;
+    }
+
+    private static object FinishAnalyzeBeatsResult(AnalyzeBeatsResult result, bool downbeatsOnly, string? fullOutputPath)
+    {
+        if (downbeatsOnly)
+        {
+            int index = 0;
+            result.Beats = result.Beats
+                .Where(b => b.IsDownbeat)
+                .Select(b =>
+                {
+                    b.Index = index++;
+                    return b;
+                })
+                .ToList();
+        }
+        if (fullOutputPath == null)
+            return result;
+
+        string json = JsonSerializer.Serialize(result, AutomationProtocol.Json);
+        byte[] bytes = new UTF8Encoding(false).GetBytes(json);
+        try
+        {
+            string? dir = Path.GetDirectoryName(fullOutputPath);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+            File.WriteAllBytes(fullOutputPath, bytes);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            throw new AutomationCommandException(AutomationProtocol.ErrorCodes.OperationFailed,
+                $"Could not write outputPath '{fullOutputPath}': {ex.Message}",
+                new { path = fullOutputPath });
+        }
+        List<string> keys;
+        using (var doc = JsonDocument.Parse(json))
+            keys = doc.RootElement.EnumerateObject().Select(p => p.Name).ToList();
+        return new AnalyzeBeatsSavedResult
+        {
+            OutputPath = fullOutputPath,
+            Bytes = bytes.LongLength,
+            Keys = keys,
+            Counts = new AnalyzeBeatsCounts
+            {
+                Beats = result.Beats.Count,
+                Downbeats = result.Beats.Count(b => b.IsDownbeat),
+                Onsets = result.Onsets?.Count ?? 0,
+                Sections = result.Sections?.Count ?? 0,
+            },
+            Target = result.Target,
+            Fps = result.Fps,
+            DurationSeconds = result.DurationSeconds,
+            TotalFrames = result.TotalFrames,
+            RangeStartFrame = result.RangeStartFrame,
+            RangeEndFrame = result.RangeEndFrame,
+            HasSignal = result.HasSignal,
+            Bpm = result.Bpm,
+            BpmConfidence = result.BpmConfidence,
+            AlternateBpms = result.AlternateBpms,
+            BeatsPerBar = result.BeatsPerBar,
+            Revisions = result.Revisions,
         };
     }
 

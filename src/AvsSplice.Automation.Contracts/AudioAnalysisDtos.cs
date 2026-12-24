@@ -68,6 +68,34 @@ public sealed class AnalyzeBeatsResult
     public AutomationRevisions Revisions { get; set; } = new();
 }
 
+public sealed class AnalyzeBeatsCounts
+{
+    public int Beats { get; set; }
+    public int Downbeats { get; set; }
+    public int Onsets { get; set; }
+    public int Sections { get; set; }
+}
+
+public sealed class AnalyzeBeatsSavedResult
+{
+    public string OutputPath { get; set; } = "";
+    public long Bytes { get; set; }
+    public List<string> Keys { get; set; } = [];
+    public AnalyzeBeatsCounts Counts { get; set; } = new();
+    public AudioTargetInfo Target { get; set; } = new();
+    public FpsInfo Fps { get; set; } = new();
+    public double DurationSeconds { get; set; }
+    public int TotalFrames { get; set; }
+    public int RangeStartFrame { get; set; }
+    public int RangeEndFrame { get; set; }
+    public bool HasSignal { get; set; }
+    public double Bpm { get; set; }
+    public double BpmConfidence { get; set; }
+    public List<double> AlternateBpms { get; set; } = [];
+    public int BeatsPerBar { get; set; } = 4;
+    public AutomationRevisions Revisions { get; set; } = new();
+}
+
 public sealed class EnvelopeBucketDto
 {
     public int StartFrame { get; set; }
